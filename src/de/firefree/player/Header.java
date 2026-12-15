@@ -1,0 +1,210 @@
+package de.firefree.player;
+
+import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Top bar of every page (preview .nav): wordmark or round back button on the left, pill tabs in the middle, search and avatar
+ * buttons on the right. A black shade under it fades in once the page is scrolled.
+ */
+final class Header extends FrameLayout {
+    static final String[] TABS = {"Startseite", "Filme", "Serien", "Musik"};
+
+    interface Cb {
+        void tab(int i); void search(); void avatar(); void back();
+        /** Focus rests on tab i (after a short pause): show that page now. Return true if handled (then the white pill follows the focus). */
+        default boolean tabFocus(int i) { return false; }
+    }
+
+    final List<View> focusables = new ArrayList<>();
+    final View avatar;
+    private final List<TextView> tabs = new ArrayList<>();
+    private final View brand;
+    private int active;
+    private boolean scrolled;
+    private final Cb cb;
+    private final View pillBg;
+    private final LinearLayout pill;
+    private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+    private android.animation.ValueAnimator slide;
+    private float pillX = -1, pillW;
+
+    Header(Activity a, boolean back, int active, Cb cb) {
+        super(a);
+        this.active = active;
+        this.cb = cb;
+        setClipChildren(false);
+        FrameLayout bar = new FrameLayout(a);
+        bar.setClipChildren(false);
+        LayoutParams bl = new LayoutParams(-1, Ui.dp(Dim.BAR), Gravity.TOP); // room for the round buttons' focus scale + ring
+        bl.leftMargin = Ui.dp(Dim.EDGE);
+        bl.rightMargin = Ui.dp(Dim.EDGE);
+        bl.topMargin = Ui.dp(Dim.BAR_TOP);
+        addView(bar, bl);
+
+        if (back) {
+            IconView b = new IconView(a, IconView.BACK, Dim.ICON);
+            b.setBackground(Glass.circle());
+            Focus.make(b, Dim.CTRL / 2f);
+            Press.click(b, Focus.SCALE, .94f, cb::back);
+            bar.addView(b, new LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL), Gravity.START | Gravity.CENTER_VERTICAL));
+            brand = b;
+            focusables.add(b);
+        } else {
+            Logo w = new Logo(a, 20);
+            bar.addView(w, new LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
+            brand = w;
+        }
+
+        FrameLayout pillBox = new FrameLayout(a);
+        pillBox.setClipChildren(false);
+        pillBg = new View(a);
+        pillBg.setBackground(Ui.box(0xFFFFFFFF, (Dim.CTRL - 6) / 2f, 0, 0));
+        pillBg.setVisibility(INVISIBLE);
+        pill = new LinearLayout(a);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setClipChildren(false);
+        pill.setPadding(Ui.dp(Dim.U3), Ui.dp(Dim.U3), Ui.dp(Dim.U3), Ui.dp(Dim.U3));
+        // dark glass as the box's own background: drawn under the white pill, and the box still wraps the tabs
+        pillBox.setBackground(Glass.pill(Dim.CTRL));
+        LayoutParams pbl = new LayoutParams(Ui.dp(Dim.U10), Ui.dp(Dim.CTRL - 6));
+        pbl.topMargin = Ui.dp(Dim.U3);
+        pillBox.addView(pillBg, pbl);
+        pillBox.addView(pill, new LayoutParams(-2, Ui.dp(Dim.CTRL)));
+        bar.addView(pillBox, new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.CENTER));
+        for (int i = 0; i < TABS.length; i++) {
+            final int idx = i;
+            TextView t = Ui.text(a, TABS[i], Dim.T_TAB, 0xCCFFFFFF, Ui.MEDIUM);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(Dim.S2), 0, Ui.dp(Dim.S2), 0);
+            t.setFocusable(true);
+            t.setClickable(true);
+            t.setOnFocusChangeListener((v, f) -> {
+                h.removeCallbacksAndMessages(null);
+                if (f && Focus.kb && idx != Header.this.active) {
+                    // the page follows the focus after a short pause (quick passes load nothing)
+                    final int was = Header.this.active;
+                    setActive(idx); // the pill moves at once; it used to wait for the 120 ms pause plus the page build
+                    h.postDelayed(() -> { if (v.isFocused() && !cb.tabFocus(idx)) setActive(was); }, 120);
+                }
+                paint();
+            });
+            Press.click(t, 1f, 1f, () -> cb.tab(idx)); // tabs: no scale, the sliding white pill is the focus signal
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL - 6));
+            if (i > 0) lp.leftMargin = Ui.dp(Dim.RING); // gap between tabs inside the pill
+            pill.addView(t, lp);
+            tabs.add(t);
+            focusables.add(t);
+        }
+
+        LinearLayout right = new LinearLayout(a);
+        right.setOrientation(LinearLayout.HORIZONTAL);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+        right.setClipChildren(false);
+        bar.addView(right, new LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        {
+            IconView b = new IconView(a, IconView.SEARCH, Dim.ICON);
+            b.setBackground(Glass.circle());
+            Focus.make(b, Dim.CTRL / 2f);
+            Press.click(b, Focus.SCALE, .94f, cb::search);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
+            right.addView(b, rp);
+            focusables.add(b);
+        }
+        avatar = PhoneSettings.avatar(a, new Jf(a), Dim.CTRL); // user picture from Jellyfin, else the initial, on glass
+        avatar.setContentDescription("Profil und Einstellungen");
+        Focus.make(avatar, Dim.CTRL / 2f);
+        Press.click(avatar, Focus.SCALE, .94f, cb::avatar);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
+        ap.leftMargin = Ui.dp(Dim.S1);
+        right.addView(avatar, ap);
+        focusables.add(avatar);
+        paint();
+    }
+
+    /** Index in `focusables` of the tab `i`. */
+    int tabView(int i) { return i < 0 || i >= tabs.size() ? focusables.indexOf(tabs.get(0)) : focusables.indexOf(tabs.get(i)); }
+
+    void setActive(int i) {
+        if (i == active && pillX >= 0) return;
+        active = i;
+        paint();
+        moveBg(true);
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (changed || pillX < 0) post(() -> moveBg(false));
+    }
+
+    /** The single white pill slides to the active tab (translation + width, 180 ms). */
+    private void moveBg(boolean animate) {
+        if (active < 0 || active >= tabs.size()) { pillBg.setVisibility(INVISIBLE); return; }
+        TextView t = tabs.get(active);
+        if (t.getWidth() == 0) return;
+        float x = t.getLeft() + pill.getLeft(), w = t.getWidth();
+        pillBg.setVisibility(VISIBLE);
+        if (slide != null) slide.cancel();
+        if (!animate || pillX < 0) { applyBg(x, w); return; }
+        final float x0 = pillX, w0 = pillW;
+        slide = android.animation.ValueAnimator.ofFloat(0f, 1f).setDuration(180);
+        slide.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        slide.addUpdateListener(an -> { float f = (float) an.getAnimatedValue(); applyBg(x0 + (x - x0) * f, w0 + (w - w0) * f); });
+        slide.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) { applyBg(x, w); } // settles the real layout width once
+        });
+        slide.start();
+    }
+
+    private void applyBg(float x, float w) {
+        pillX = x; pillW = w;
+        pillBg.setTranslationX(x - pillBg.getLeft());
+        pillBg.setRight(pillBg.getLeft() + Math.round(w)); // width without a layout pass per frame (that made the slide stutter)
+        android.view.ViewGroup.LayoutParams lp = pillBg.getLayoutParams();
+        if (lp.width != Math.round(w) && (slide == null || !slide.isRunning())) { lp.width = Math.round(w); pillBg.setLayoutParams(lp); }
+    }
+
+    /** Page scrolled by y px: the wordmark follows continuously (no snapping). */
+    public void setScrollY(int y) {
+        float f = Math.max(0f, Math.min(1f, y / (float) Ui.dp(Dim.S4 + Dim.S3)));
+        if (!(brand instanceof IconView)) brand.setAlpha(1f - f);
+    }
+
+    private boolean hidden;
+
+    /** Slides the bar up and fades it out (focus went down into the rows) or brings it back; 200 ms. Focus never lands in it while hidden: the Zoner decides. */
+    void setHidden(boolean h) {
+        if (h == hidden) return;
+        hidden = h;
+        animate().cancel();
+        animate().translationY(h ? -Math.max(getHeight(), Ui.dp(Dim.HEADER)) : 0f).alpha(h ? 0f : 1f).setDuration(200)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    void setScrolled(boolean s) {
+        if (s == scrolled) return;
+        scrolled = s;
+        if (!(brand instanceof IconView)) brand.animate().alpha(s ? 0f : 1f).setDuration(200).start(); // the wordmark fades, a back button stays
+    }
+
+    private void paint() {
+        for (int i = 0; i < tabs.size(); i++) {
+            TextView t = tabs.get(i);
+            boolean on = i == active, f = t.isFocused() && Focus.kb;
+            t.setBackground(!on && f ? Ui.box(0x38FFFFFF, (Dim.CTRL - 6) / 2f, 0, 0) : null);
+            t.setTextColor(on ? 0xFF000000 : f ? 0xFFFFFFFF : 0xCCFFFFFF);
+        }
+    }
+
+    /** Re-paints after the keyboard look switched on. */
+    void refresh() { paint(); }
+}

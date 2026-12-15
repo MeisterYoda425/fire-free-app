@@ -1,0 +1,398 @@
+package de.firefree.player;
+
+import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Phone host (portrait, touch). Tabs Start · Filme · Serien · Musik in a floating pill bar at the bottom, a mini player
+ * above it, pushed pages (title page, grid, search, album, Läuft gerade) on a back stack. On a TV it hands over to
+ * MainActivity. The phone screens are Screen subclasses (handleKey returns false: touch only) and use P for sizes.
+ */
+public final class PhoneActivity extends Activity implements Nav {
+    static final String[] TABS = {"Start", "Filme", "Serien", "Musik", "Bibliothek"};
+
+    Jf jf;
+    private FrameLayout root, host;
+    private LinearLayout bar;
+    private PhoneMini mini;
+    private final Map<Integer, Screen> tabs = new HashMap<>();
+    private final List<Screen> stack = new ArrayList<>(); // pushed pages above the current tab
+    private Overlay overlay;
+    private int tab = -1;
+    private boolean resumed, built;
+
+    static boolean isTv(Context c) {
+        UiModeManager m = (UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
+        return m != null && m.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (isTv(this)) { startActivity(new Intent(this, MainActivity.class)); finish(); return; }
+        Ui.SCALE = 1f; // phone layouts are plain dp (TV uses 1.06)
+        Ui.init(this);
+        jf = new Jf(this);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        getWindow().setStatusBarColor(0);
+        getWindow().setNavigationBarColor(0);
+        if (android.os.Build.VERSION.SDK_INT >= 28) { // draw behind the camera cutout too, else Android keeps a black band at the top
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.BG);
+        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            P.top = in.getSystemWindowInsetTop();
+            boolean kb = in.getSystemWindowInsetBottom() > Ui.dp(160); // keyboard open: hide bar + mini instead of lifting them over it
+            if (!kb) P.bottom = in.getSystemWindowInsetBottom();
+            if (!built) { built = true; build(); openFromNotification(getIntent()); } else placeBottom();
+            if (kb != keyboard) { keyboard = kb; chrome(chromeOn); }
+            return in.consumeSystemWindowInsets();
+        });
+        setContentView(root);
+    }
+
+    private void build() {
+        host = new FrameLayout(this);
+        root.addView(host, new FrameLayout.LayoutParams(-1, -1));
+        mini = new PhoneMini(this);
+        root.addView(mini, new FrameLayout.LayoutParams(-1, Ui.dp(P.MINI_H), Gravity.BOTTOM));
+        bar = makeBar();
+        root.addView(bar, new FrameLayout.LayoutParams(-1, Ui.dp(P.BAR_H), Gravity.BOTTOM));
+        placeBottom();
+        if (jf.connected()) goTab(0); else showLogin();
+        offBanner = Ui.text(this, "Offline \u00b7 deine Downloads", P.T_META, 0xFF000000, Ui.BOLD);
+        offBanner.setGravity(Gravity.CENTER);
+        offBanner.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+        offBanner.setBackground(Ui.box(0xFFF5C542, 14, 0, 0));
+        offBanner.setVisibility(View.GONE);
+        offBanner.setOnClickListener(v -> { if (!(current() instanceof PhoneDownloads)) push(new PhoneDownloads(this, null)); });
+        FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, Ui.dp(28), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        ol.topMargin = P.top + Ui.dp(4);
+        root.addView(offBanner, ol);
+        checkServer();
+    }
+
+    // ------------------------------------------------------------------ offline mode
+    // The server is asked at start, on every return to the app and every 20 s while offline. Offline: a yellow banner on top
+    // (tap = Downloads) and the Downloads page opens by itself once; back online: "Wieder online" and the page reloads.
+    private TextView offBanner;
+    private boolean offline;
+    private final android.os.Handler offUi = new android.os.Handler();
+    private final Runnable recheck = this::checkServer;
+
+    private void checkServer() {
+        offUi.removeCallbacks(recheck);
+        if (jf == null || !jf.connected()) return;
+        new Thread(() -> {
+            boolean off;
+            // only no network / no answer counts; an HTTP error (proxy 502, server restarting) means the network is there
+            try { jf.http("GET", "/System/Info/Public", null, 4000); off = false; } catch (java.io.IOException e) { off = true; } catch (Exception e) { off = false; }
+            final boolean o = off;
+            runOnUiThread(() -> { if (!isDestroyed()) setOffline(o); });
+        }, "ff-online").start();
+    }
+
+    private void setOffline(boolean off) {
+        if (resumed) offUi.postDelayed(recheck, off ? 20_000 : 60_000); // while the app is in front
+        if (off == offline || offBanner == null) return;
+        offline = off;
+        offBanner.setVisibility(off ? View.VISIBLE : View.GONE);
+        if (off) {
+            if (Downloads.usedBytes(this) > 0 && !PhoneDownloads.autoShown) { PhoneDownloads.autoShown = true; push(new PhoneDownloads(this, null)); }
+        } else {
+            android.widget.Toast.makeText(this, "Wieder online", android.widget.Toast.LENGTH_SHORT).show();
+            Screen sc = current(); if (sc != null) sc.resume();
+        }
+    }
+
+    private void placeBottom() {
+        if (bar == null) return;
+        FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) bar.getLayoutParams();
+        bl.leftMargin = bl.rightMargin = Ui.dp(P.BAR_SIDE);
+        bl.bottomMargin = P.bottom + Ui.dp(P.BAR_SIDE);
+        bar.setLayoutParams(bl);
+        FrameLayout.LayoutParams ml = (FrameLayout.LayoutParams) mini.getLayoutParams();
+        ml.leftMargin = ml.rightMargin = Ui.dp(P.BAR_SIDE);
+        ml.bottomMargin = bl.bottomMargin + Ui.dp(P.BAR_H + P.MINI_GAP);
+        mini.setLayoutParams(ml);
+    }
+
+    // ------------------------------------------------------------------ bottom bar
+
+    private final List<TextView> labels = new ArrayList<>();
+    private final List<TabIcon> icons = new ArrayList<>();
+
+    private LinearLayout makeBar() {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setBackground(Glass.pill(P.BAR_H)); // same glass pill as the mini player above it
+        for (int i = 0; i < TABS.length; i++) {
+            final int idx = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            TabIcon ic = new TabIcon(this, i);
+            cell.addView(ic, new LinearLayout.LayoutParams(Ui.dp(P.ICON + 2), Ui.dp(P.ICON + 2)));
+            TextView t = Ui.text(this, TABS[i], P.T_TAB, Ui.INK3, Ui.MEDIUM);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+            tl.topMargin = Ui.dp(2);
+            cell.addView(t, tl);
+            cell.setOnClickListener(v -> { if (idx == tab) toTop(); else goTab(idx); });
+            b.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
+            labels.add(t);
+            icons.add(ic);
+        }
+        return b;
+    }
+
+    private void paintBar() {
+        for (int i = 0; i < labels.size(); i++) {
+            boolean on = i == tab;
+            labels.get(i).setTextColor(on ? Ui.TEXT : Ui.INK3);
+            icons.get(i).setOn(on);
+        }
+    }
+
+    /** Tapping the active tab again: pop its pushed pages, else scroll it back to the top. */
+    private void toTop() {
+        if (!stack.isEmpty()) { while (!stack.isEmpty()) pop(); return; }
+        Screen s = tabs.get(tab);
+        if (s instanceof PhoneHome) ((PhoneHome) s).scrollTop();
+        else if (s instanceof PhoneBrowse) ((PhoneBrowse) s).scrollTop();
+    }
+
+    /** Bar + mini player hidden for full-screen pages (Läuft gerade, login). */
+    private boolean keyboard, chromeOn = true;
+
+    void chrome(boolean on) {
+        chromeOn = on;
+        boolean show = on && !keyboard;
+        bar.setVisibility(show ? View.VISIBLE : View.GONE);
+        mini.setVisibility(show && mini.active() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Called by PhoneMini when playback starts or ends. */
+    void miniChanged() {
+        boolean full = !stack.isEmpty() && (stack.get(stack.size() - 1) instanceof PhoneNowPlaying || stack.get(stack.size() - 1) instanceof PhoneRemote);
+        mini.setVisibility(!full && bar.getVisibility() == View.VISIBLE && mini.active() ? View.VISIBLE : View.GONE);
+    }
+
+    // ------------------------------------------------------------------ screens
+
+    private Screen current() { return !stack.isEmpty() ? stack.get(stack.size() - 1) : tabs.get(tab); }
+
+    private Screen makeTab(int i) {
+        switch (i) {
+            case 1: return new PhoneBrowse(this, false);
+            case 2: return new PhoneBrowse(this, true);
+            case 3: return new PhoneMusic(this);
+            case 4: return new PhoneLibrary(this);
+            default: return new PhoneHome(this);
+        }
+    }
+
+    @Override public void goTab(int i) {
+        while (!stack.isEmpty()) pop();
+        Screen old = tabs.get(tab);
+        if (old != null && i != tab) { old.pause(); old.trim(); old.setVisibility(View.GONE); }
+        tab = i;
+        Screen s = tabs.get(i);
+        if (s == null) { s = makeTab(i); tabs.put(i, s); host.addView(s, new FrameLayout.LayoutParams(-1, -1)); }
+        s.setVisibility(View.VISIBLE);
+        if (resumed) s.resume();
+        chrome(true);
+        paintBar();
+    }
+
+    /** Puts a page on top (title page, grid, album, Läuft gerade ...). */
+    void push(Screen s) {
+        Screen old = current();
+        if (old != null) { old.pause(); old.trim(); old.setVisibility(View.GONE); }
+        stack.add(s);
+        host.addView(s, new FrameLayout.LayoutParams(-1, -1));
+        if (s instanceof PhoneNowPlaying || s instanceof PhoneRemote) chrome(false);
+        if (resumed) s.resume();
+    }
+
+    private void pop() {
+        Screen s = stack.remove(stack.size() - 1);
+        s.pause();
+        s.destroy();
+        host.removeView(s);
+        Screen now = current();
+        if (now != null) { now.setVisibility(View.VISIBLE); if (resumed) now.resume(); }
+        if (s instanceof PhoneNowPlaying || s instanceof PhoneRemote) chrome(!(now instanceof PhoneNowPlaying || now instanceof PhoneRemote));
+    }
+
+    void openNowPlaying() { if (!(current() instanceof PhoneNowPlaying)) push(new PhoneNowPlaying(this)); }
+
+    /** Tap on the music notification / lock-screen player: straight to "Läuft gerade". */
+    @Override protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (built) openFromNotification(i);
+    }
+
+    private void openFromNotification(android.content.Intent i) {
+        if (i == null || !i.getBooleanExtra("openNowPlaying", false) || !jf.connected()) return;
+        i.removeExtra("openNowPlaying"); // once: a later recreate must not open it again
+        openNowPlaying();
+    }
+
+    @Override public void openDetail(String itemId) { push(new PhoneDetail(this, itemId)); }
+    /** Series page with that season selected ("Zur Staffel"). */
+    void openDetail(String seriesId, String seasonId) { push(new PhoneDetail(this, seriesId, seasonId)); }
+    void openSettings() { if (!(current() instanceof PhoneSettings)) push(new PhoneSettings(this)); }
+    @Override public void openGrid(Grid spec) { push(new PhoneGrid(this, spec)); }
+    @Override public void openSearch() { push(new PhoneSearch(this)); }
+    @Override public void back() { onBackPressed(); }
+
+    @Override public void showOverlay(Overlay o) {
+        closeOverlay();
+        overlay = o;
+        root.addView(o, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    @Override public void closeOverlay() {
+        if (overlay == null) return;
+        root.removeView(overlay);
+        overlay = null;
+    }
+
+    @Override public void logout() {
+        AudioPlayer p = AudioPlayer.peek();
+        if (p != null) p.stop(); // the old account's music must not play on
+        jf.logout();
+        showLogin();
+    }
+
+    /** Token revoked (Jf dropped the session on a worker thread): back to the login, the server address stays. tab == -1: login is showing. */
+    private final Runnable signedOut = () -> runOnUiThread(() -> { if (!isDestroyed() && built && tab != -1) showLogin(); });
+
+    @Override public void addServer() { showLogin(); }
+
+    private void showLogin() {
+        closeOverlay();
+        while (!stack.isEmpty()) pop();
+        for (Screen s : tabs.values()) { s.pause(); s.destroy(); host.removeView(s); }
+        tabs.clear();
+        tab = -1;
+        chrome(false);
+        host.addView(new PhoneLogin(this, () -> { host.removeAllViews(); goTab(0); }), new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (overlay != null) { closeOverlay(); return; }
+        Screen s = current();
+        if (s != null && s.handleKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))) return; // a page closes its own panel first
+        if (!stack.isEmpty()) { pop(); return; }
+        if (tab > 0) { goTab(0); return; }
+        super.onBackPressed();
+    }
+
+    @Override protected void onStart() { super.onStart(); if (jf != null) { Remote.hold(this, jf); Remote.setNav(this); } }
+    @Override protected void onStop() { Remote.clearNav(this); Remote.drop(this); super.onStop(); }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (jf == null) return; // handed over to MainActivity (TV)
+        Jf.onSignedOut = signedOut;
+        if (built && tab != -1 && !jf.connected()) { showLogin(); return; } // signed out while in the background (login not already showing)
+        Screen s = current(); if (s != null) s.resume(); if (mini != null) mini.refresh();
+        if (built) checkServer();
+    }
+    @Override protected void onPause() { resumed = false; Screen s = current(); if (s != null) s.pause(); super.onPause(); }
+
+    @Override
+    protected void onDestroy() {
+        offUi.removeCallbacksAndMessages(null);
+        if (Jf.onSignedOut == signedOut) Jf.onSignedOut = null;
+        for (Screen s : stack) s.destroy();
+        for (Screen s : tabs.values()) s.destroy();
+        if (mini != null) mini.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= 10) Img.MEM.evictAll();
+    }
+
+    /** Line icons of the bar: home, film, tv, note (stroke 1.8, 24 grid like the preview). */
+    static final class TabIcon extends View {
+        private final int kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        TabIcon(Context c, int kind) {
+            super(c);
+            this.kind = kind;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            setOn(false);
+        }
+
+        void setOn(boolean on) { p.setColor(on ? Ui.TEXT : Ui.INK3); invalidate(); }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float s = getWidth() / 24f;
+            p.setStrokeWidth(1.8f); // path units: the canvas is scaled below
+            path.reset();
+            switch (kind) {
+                case 0: // home
+                    path.moveTo(4, 11); path.lineTo(12, 4); path.lineTo(20, 11); path.lineTo(20, 20); path.lineTo(4, 20); path.close();
+                    path.moveTo(10, 20); path.lineTo(10, 14); path.lineTo(14, 14); path.lineTo(14, 20);
+                    break;
+                case 1: // film: rounded screen with a play triangle
+                    path.addRoundRect(3, 5, 21, 19, 2.5f, 2.5f, Path.Direction.CW);
+                    path.moveTo(10, 9); path.lineTo(15, 12); path.lineTo(10, 15); path.close();
+                    break;
+                case 2: // tv: screen on a foot
+                    path.addRoundRect(3, 4, 21, 16, 2f, 2f, Path.Direction.CW);
+                    path.moveTo(8, 20); path.lineTo(16, 20); path.moveTo(12, 16); path.lineTo(12, 20);
+                    break;
+                case 4: // library: two books and a leaning one (Spotify-like)
+                    path.moveTo(5, 4); path.lineTo(5, 20); path.moveTo(10, 4); path.lineTo(10, 20);
+                    path.moveTo(14, 5); path.lineTo(19, 19.5f);
+                    break;
+                default: // note
+                    path.moveTo(9, 17); path.lineTo(9, 5); path.lineTo(19, 3); path.lineTo(19, 15);
+                    path.addCircle(7, 17, 2.2f, Path.Direction.CW);
+                    path.addCircle(17, 15, 2.2f, Path.Direction.CW);
+                    break;
+            }
+            c.save();
+            c.scale(s, s);
+            c.drawPath(path, p);
+            c.restore();
+        }
+    }
+}

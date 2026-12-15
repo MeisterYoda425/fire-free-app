@@ -1,0 +1,159 @@
+package de.firefree.player;
+
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * The menu of one track (long press on a row, the ··· of Läuft gerade), like Spotify: Als Nächstes abspielen, Zur Warteschlange hinzufügen,
+ * Zum Album, Zum Künstler, Favorit, Radio starten. The caller can add rows (remove from the queue, sleep timer) and a hook that runs
+ * before a page is opened (Läuft gerade closes itself first). Network calls run on a worker thread.
+ */
+final class PhoneTrackMenu {
+    private PhoneTrackMenu() {}
+
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-menu"); t.setDaemon(true); return t; });
+
+    /** Artist id of a track from its item JSON, null when the list query did not carry it. */
+    static String artistId(AudioPlayer.Track t) {
+        if (t.raw == null) return null;
+        for (String key : new String[] {"ArtistItems", "AlbumArtists"}) {
+            JSONArray ar = t.raw.optJSONArray(key);
+            if (ar != null && ar.length() > 0 && ar.optJSONObject(0) != null && !ar.optJSONObject(0).optString("Id").isEmpty()) return ar.optJSONObject(0).optString("Id");
+        }
+        return null;
+    }
+
+    /**
+     * @param beforeNav runs on the main thread right before Zum Album / Zum Künstler push their page (may be null)
+     * @param extra     adds more rows after the standard ones (may be null)
+     * @param trackRows false: only the extra rows (audiobooks have no album, artist or favourite)
+     */
+    static void show(PhoneActivity a, AudioPlayer.Track t, boolean trackRows, Runnable beforeNav, Consumer<PhoneSheet> extra) {
+        AudioPlayer ap = AudioPlayer.get(a, a.jf);
+        PhoneSheet s = PhoneSheet.of(a).header(t.it, t.title, t.artist.isEmpty() ? t.album : t.artist);
+        if (trackRows) {
+            s.row(PhoneNowIcon.NEXT_UP, "Als Nächstes abspielen", null, () -> {
+                if (ap.hasTrack()) ap.playNext(t); else single(ap, t);
+                say(a, "Wird als Nächstes gespielt");
+            });
+            s.row(PhoneNowIcon.QUEUE, "Zur Warteschlange hinzufügen", null, () -> {
+                if (ap.hasTrack()) ap.addToQueue(t); else single(ap, t);
+                say(a, "Zur Warteschlange hinzugefügt");
+            });
+            String albumId = t.it.albumId, artistId = artistId(t);
+            if (albumId != null && !albumId.isEmpty()) s.row(PhoneNowIcon.ALBUM, "Zum Album", null, () -> open(a, PhoneAlbum.ALBUM, albumId, beforeNav));
+            if (artistId != null) s.row(PhoneNowIcon.ARTIST, "Zum Künstler", null, () -> open(a, PhoneAlbum.ARTIST, artistId, beforeNav));
+            boolean fav = PhoneFav.is(t);
+            s.row(PhoneNowIcon.HEART, fav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> PhoneFav.toggle(a, a.jf, t))
+                    .filled(fav).iconColor(fav ? 0xFF1ED760 : 0xFFD0D0D6);
+            s.row(PhoneNowIcon.PLUS, "Zur Playlist hinzufügen", null, () -> pickPlaylist(a, java.util.Collections.singletonList(t.id())));
+            s.row(PhoneNowIcon.RADIO, "Radio starten", null, () -> radio(a, t));
+            int dl = Downloads.agg(a, t.id()).state;
+            if (dl == DownloadLogic.DONE) s.row(PhoneNowIcon.CLOSE, "Download entfernen", null, () -> Downloads.remove(a, java.util.Collections.singletonList(t.id())));
+            else if (dl != DownloadLogic.NONE) s.row(PhoneNowIcon.CLOSE, "Download abbrechen", null, () -> Downloads.remove(a, java.util.Collections.singletonList(t.id())));
+            else s.row(PhoneSheet.DL, "Herunterladen", null, () -> DlButton.start(a, t.title, java.util.Collections.singletonList(Downloads.of(t))));
+        }
+        if (extra != null) extra.accept(s);
+        s.show();
+    }
+
+    private static void single(AudioPlayer ap, AudioPlayer.Track t) {
+        List<AudioPlayer.Track> l = new ArrayList<>();
+        l.add(t);
+        ap.playList(l, 0, false);
+    }
+
+    static void say(PhoneActivity a, String s) { Toast.makeText(a, s, Toast.LENGTH_SHORT).show(); }
+
+    /** Fetches the album / artist item, then opens its page. */
+    private static void open(PhoneActivity a, int kind, String id, Runnable beforeNav) {
+        IO.execute(() -> {
+            try {
+                JSONObject o = new MusicApi(a.jf).detail(id);
+                a.runOnUiThread(() -> {
+                    if (a.isDestroyed()) return;
+                    if (beforeNav != null) beforeNav.run();
+                    a.push(new PhoneAlbum(a, kind, o));
+                });
+            } catch (Exception e) {
+                a.runOnUiThread(() -> say(a, "Keine Verbindung zum Server."));
+            }
+        });
+    }
+
+    /** Radio: the track itself, then Jellyfin's instant mix (similar tracks) from the server. */
+    static void radio(PhoneActivity a, AudioPlayer.Track seed) {
+        say(a, "Radio wird gestartet …");
+        IO.execute(() -> {
+            List<AudioPlayer.Track> out = new ArrayList<>();
+            out.add(seed);
+            try {
+                List<JSONObject> mix = new MusicApi(a.jf).list("/Items/" + seed.id() + "/InstantMix?userId=" + a.jf.user() + "&Limit=50&Fields=MediaSources,Genres" + MusicApi.ART);
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                seen.add(seed.id());
+                for (JSONObject o : mix) if (seen.add(o.optString("Id"))) out.add(AudioPlayer.Track.of(o));
+            } catch (Exception ignored) {}
+            a.runOnUiThread(() -> {
+                if (a.isDestroyed()) return;
+                if (out.size() < 2) { say(a, "Für diesen Titel gibt es kein Radio."); return; }
+                AudioPlayer.get(a, a.jf).playList(out, 0, false);
+            });
+        });
+    }
+
+    /** Spotify's "Zur Playlist hinzufügen": a sheet with "Neue Playlist" and the user's playlists. */
+    static void pickPlaylist(PhoneActivity a, java.util.List<String> ids) {
+        IO.execute(() -> {
+            java.util.List<org.json.JSONObject> pl;
+            try { pl = new MusicApi(a.jf).playlists(300); } catch (Exception e) { a.runOnUiThread(() -> say(a, "Keine Verbindung zum Server.")); return; }
+            a.runOnUiThread(() -> {
+                PhoneSheet s = PhoneSheet.of(a);
+                s.row(PhoneNowIcon.PLUS, "Neue Playlist", null, () -> newPlaylist(a, ids));
+                for (org.json.JSONObject o : pl) {
+                    final String id = o.optString("Id"), name = o.optString("Name");
+                    int n = o.optInt("ChildCount");
+                    s.row(PhoneNowIcon.QUEUE, name, n + " Titel", () -> IO.execute(() -> {
+                        try {
+                            MusicApi api = new MusicApi(a.jf);
+                            api.addToPlaylist(id, ids);
+                            api.dc().remove(api.pageKey(PhoneAlbum.PLAYLIST, id)); // the playlist page shows the new track at once
+                            a.runOnUiThread(() -> say(a, "Zu \u201e" + name + "\u201c hinzugefügt")); }
+                        catch (Exception e) { a.runOnUiThread(() -> say(a, "Hinzufügen hat nicht geklappt.")); }
+                    }));
+                }
+                s.show();
+            });
+        });
+    }
+
+    /** Asks for a name and creates a playlist with the tracks (ids may be empty). */
+    static void newPlaylist(PhoneActivity a, java.util.List<String> ids) { newPlaylist(a, ids, null); }
+
+    static void newPlaylist(PhoneActivity a, java.util.List<String> ids, Runnable done) {
+        android.widget.EditText in = new android.widget.EditText(a);
+        in.setHint("Name der Playlist");
+        in.setSingleLine(true);
+        int pad = Ui.dp(20);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(a);
+        box.setPadding(pad, Ui.dp(8), pad, 0);
+        box.addView(in);
+        new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Neue Playlist").setView(box)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Erstellen", (d, w) -> {
+                    String name = in.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    IO.execute(() -> {
+                        try { new MusicApi(a.jf).createPlaylist(name, ids); a.runOnUiThread(() -> { say(a, "Playlist \u201e" + name + "\u201c erstellt"); if (done != null) done.run(); }); }
+                        catch (Exception e) { a.runOnUiThread(() -> say(a, "Erstellen hat nicht geklappt.")); }
+                    });
+                }).show();
+        in.requestFocus();
+    }
+}

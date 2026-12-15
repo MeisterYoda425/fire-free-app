@@ -1,0 +1,372 @@
+package de.firefree.player;
+
+import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+/**
+ * "Alle anzeigen" (preview f-alle): title with count, segment Alle / Ungesehen / Gesehen / Favoriten, Genres and sort menus,
+ * and a grid of 8 posters per line with title and year. OK on a poster opens its title page.
+ */
+final class LibraryView extends Screen implements Zoner.Host {
+    static final int MARGIN = Dim.EDGE, PAGE = 80;
+    static final String[] SEG = {"Alle", "Ungesehen", "Gesehen", "Favoriten"}, SEG_FILTER = {"", "IsUnplayed", "IsPlayed", "IsFavorite"};
+    static final String[][] SORTS = {{"Titel", "SortName"}, {"Datum der Hinzufügung", "DateCreated"}, {"Veröffentlichungsdatum", "PremiereDate"},
+            {"Bewertung", "CommunityRating"}, {"Laufzeit", "Runtime"}, {"Zufällig", "Random"}};
+
+    private final Activity act;
+    private final Jf jf;
+    private final Nav nav;
+    private final Grid spec;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
+    private final Zoner zoner = new Zoner(this);
+
+    private final Page page;
+    private final Header header;
+    private final TextView count, genrePill, sortPill;
+    private final List<TextView> seg = new ArrayList<>();
+    private final Zoner.Zone headerZone = new Zoner.Zone("header"), ctlZone = new Zoner.Zone("ctl"), gridZone;
+    private final int cols;
+    private final Zoner.Zone shuffleZone = new Zoner.Zone("shuffle");
+    private final LinearLayout gridBox;
+    private final List<RoundImage> pics = new ArrayList<>();
+    private final List<Jf.Item> shown = new ArrayList<>();
+    private int segment, total, run;
+    private boolean destroyed, loading, more;
+    private LinearLayout line;
+    private View savedFocus;
+    private boolean navigated;
+
+    /**
+     * Music video grid (4 columns of wide cards, shuffle button) as a screen of its own. Entry point for the Musik page:
+     * `Screen s = LibraryView.musicVideos(act, jf, nav);` then show it like any other screen (its header highlights Musik).
+     */
+    static Screen musicVideos(Activity a, Jf jf, Nav nav) {
+        Grid g = new Grid();
+        g.title = "Musikvideos"; g.types = "MusicVideo"; g.video = true; g.tab = 3; g.sortBy = "Random";
+        return new LibraryView(a, jf, nav, g);
+    }
+
+    LibraryView(Activity a, Jf jf, Nav nav, Grid spec) {
+        super(a);
+        this.act = a;
+        this.jf = jf;
+        this.nav = nav;
+        this.spec = spec;
+        cols = Dim.cols(spec.video ? Dim.WIDE_W : Dim.POSTER_W);
+        gridZone = new Zoner.Zone("grid").cols(cols);
+        setBackgroundColor(Ui.BG);
+        setClipChildren(false);
+
+        page = new Page(a);
+        page.setFillViewport(false);
+        page.viewport = true; // cards disappear at the top edge instead of sliding under the title and filter row
+        FrameLayout.LayoutParams pp = new LayoutParams(-1, -1);
+        pp.topMargin = Ui.dp(Dim.U166);
+        addView(page, pp);
+        gridBox = new LinearLayout(a);
+        gridBox.setOrientation(LinearLayout.VERTICAL);
+        gridBox.setClipChildren(false);
+        gridBox.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.U14), Ui.dp(MARGIN), Ui.dp(Dim.U60));
+        page.content.addView(gridBox, new LinearLayout.LayoutParams(-1, -2));
+
+        // title block and controls (fixed, below the header)
+        TextView t = Ui.text(a, spec.title, Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LayoutParams tl = new LayoutParams(Ui.dp(Dim.U400), -2, Gravity.TOP | Gravity.START);
+        tl.leftMargin = Ui.dp(MARGIN);
+        tl.topMargin = Ui.dp(Dim.U106);
+        addView(t, tl);
+        count = Ui.text(a, "", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        LayoutParams cl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        cl.leftMargin = Ui.dp(MARGIN);
+        cl.topMargin = Ui.dp(Dim.U143);
+        addView(count, cl);
+
+        LinearLayout ctl = new LinearLayout(a);
+        ctl.setOrientation(LinearLayout.HORIZONTAL);
+        ctl.setGravity(Gravity.CENTER_VERTICAL);
+        ctl.setClipChildren(false);
+        LayoutParams ql = new LayoutParams(-2, Ui.dp(Dim.U36), Gravity.TOP | Gravity.END);
+        ql.rightMargin = Ui.dp(MARGIN);
+        ql.topMargin = Ui.dp(Dim.U110);
+        addView(ctl, ql);
+        LinearLayout sg = new LinearLayout(a);
+        sg.setOrientation(LinearLayout.HORIZONTAL);
+        sg.setGravity(Gravity.CENTER_VERTICAL);
+        sg.setClipChildren(false);
+        sg.setPadding(Ui.dp(Dim.U3), Ui.dp(Dim.U3), Ui.dp(Dim.U3), Ui.dp(Dim.U3));
+        sg.setBackground(Ui.box(Ui.BAR, Dim.CTRL / 2f, Ui.BAR_LINE, Math.max(1, Ui.dp(Dim.HAIR))));
+        for (int i = 0; i < SEG.length; i++) {
+            final int idx = i;
+            TextView s = Ui.text(a, SEG[i], Dim.T_CAPTION, 0xBFFFFFFF, Ui.BOLD);
+            s.setGravity(Gravity.CENTER);
+            s.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+            s.setFocusable(true);
+            s.setClickable(true);
+            s.setOnFocusChangeListener((v, f) -> { float sc = f && Focus.kb ? Focus.SCALE : 1f; v.animate().scaleX(sc).scaleY(sc).setDuration(Focus.MS).start(); paintSeg(); });
+            Press.click(s, Focus.SCALE, .94f, () -> { segment = idx; paintSeg(); reload(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.U26));
+            if (i > 0) lp.leftMargin = Ui.dp(Dim.RING);
+            sg.addView(s, lp);
+            seg.add(s);
+            ctlZone.v.add(s);
+        }
+        ctl.addView(sg, new LinearLayout.LayoutParams(-2, -2));
+        genrePill = pill("Genres");
+        sortPill = pill("\u21C5 " + sortName(spec.sortBy));
+        boolean fixed = spec.staticJson != null; // a fixed list cannot be re-queried: no genre / sort menus
+        if (!fixed && spec.genre == null) {
+            ctl.addView(genrePill, pillLp());
+            ctlZone.v.add(genrePill);
+            Press.click(genrePill, Focus.SCALE, .94f, this::genreMenu);
+        }
+        if (!fixed) {
+            ctl.addView(sortPill, pillLp());
+            ctlZone.v.add(sortPill);
+            Press.click(sortPill, Focus.SCALE, .94f, this::sortMenu);
+        }
+        paintSeg();
+        if (spec.video) { // round white shuffle button, bottom right: plays a random music video
+            IconView sh = new IconView(a, IconView.SHUFFLE, 22);
+            sh.setColor(0xFF000000);
+            sh.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
+            Focus.make(sh, Dim.SHUFFLE / 2f);
+            Press.click(sh, Focus.SCALE, .94f, this::shuffle);
+            LayoutParams sl = new LayoutParams(Ui.dp(Dim.SHUFFLE), Ui.dp(Dim.SHUFFLE), Gravity.BOTTOM | Gravity.END);
+            sl.rightMargin = Ui.dp(MARGIN);
+            sl.bottomMargin = Ui.dp(Dim.U22);
+            addView(sh, sl);
+            shuffleZone.v.add(sh);
+        }
+
+        header = new Header(a, false, spec.tab, new Header.Cb() {
+            @Override public void tab(int i) { nav.goTab(i); }
+            @Override public boolean tabFocus(int i) { nav.goTab(i); return true; }
+            @Override public void search() { nav.openSearch(); }
+            @Override public void avatar() { nav.showOverlay(Overlays.account(act, jf, nav)); }
+            @Override public void back() { nav.back(); }
+        });
+        addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
+        headerZone.v.addAll(header.focusables);
+        page.setOnScrollChangeListener((v, x, y, ox, oy) -> { windowSoon(); maybeMore(); });
+        page.addOnLayoutChangeListener((v, l, tt, r, b, ol, ot, or, ob) -> windowSoon());
+        reload();
+        if (spec.staticJson == null) io.execute(() -> { if (spec.video) jf.musicVideoGenres(true); else jf.genres(true); });
+    }
+
+    private TextView pill(String text) {
+        TextView p = Ui.text(act, text, Dim.T_CAPTION, Ui.TEXT, Ui.MEDIUM);
+        p.setGravity(Gravity.CENTER);
+        p.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+        p.setBackground(Ui.box(Ui.CARD, Dim.CTRL / 2f, Ui.LINE, Math.max(1, Ui.dp(Dim.HAIR))));
+        Focus.make(p, Dim.CTRL / 2f);
+        return p;
+    }
+
+    private LinearLayout.LayoutParams pillLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.U32));
+        lp.leftMargin = Ui.dp(Dim.S1);
+        return lp;
+    }
+
+    private void paintSeg() {
+        for (int i = 0; i < seg.size(); i++) {
+            TextView s = seg.get(i);
+            boolean on = i == segment, f = s.isFocused() && Focus.kb;
+            s.setBackground(on ? Ui.box(0xFFFFFFFF, Dim.CTRL / 2f, 0, 0) : f ? Ui.box(0x38FFFFFF, Dim.CTRL / 2f, 0, 0) : null);
+            s.setTextColor(on ? 0xFF000000 : f ? 0xFFFFFFFF : 0xBFFFFFFF);
+        }
+    }
+
+    static String sortName(String key) {
+        for (String[] s : SORTS) if (s[1].equals(key)) return s[0];
+        return SORTS[1][0];
+    }
+
+    private void genreMenu() {
+        List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(new Overlays.Row("Alle Genres", null, () -> { spec.genre = null; genrePill.setText("Genres"); reload(); }).checked(spec.genre == null));
+        for (String g : spec.video ? jf.musicVideoGenres(false) : jf.genres(false)) {
+            rows.add(new Overlays.Row(g, null, () -> { spec.genre = g; genrePill.setText(g); reload(); }).checked(g.equals(spec.genre)));
+        }
+        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, MARGIN, 148, 300));
+    }
+
+    private void sortMenu() {
+        List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(Overlays.Row.head("Sortieren"));
+        for (String[] s : SORTS) rows.add(new Overlays.Row(s[0], null, () -> { spec.sortBy = s[1]; sortPill.setText("\u21C5 " + s[0]); reload(); }).checked(s[1].equals(spec.sortBy)));
+        rows.add(Overlays.Row.head("Reihenfolge"));
+        rows.add(new Overlays.Row("Aufsteigend", null, () -> { spec.ascending = true; reload(); }).checked(spec.ascending));
+        rows.add(new Overlays.Row("Abwärts", null, () -> { spec.ascending = false; reload(); }).checked(!spec.ascending));
+        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, MARGIN, 148, 340));
+    }
+
+    // ------------------------------------------------------------------ data
+
+    /** Starts over (new segment / genre / sort): the grid is cleared and the first page asked for. */
+    private void reload() {
+        run++;
+        shown.clear();
+        gridZone.v.clear();
+        pics.clear();
+        gridBox.removeAllViews();
+        line = null;
+        total = 0;
+        more = false;
+        loading = false;
+        count.setText("");
+        page.scrollTo(0, 0);
+        fetch();
+    }
+
+    private void fetch() {
+        if (loading) return;
+        loading = true;
+        final int g = run, start = shown.size();
+        io.execute(() -> {
+            try {
+                String json = jf.library(spec, SEG_FILTER[segment], start, "Random".equals(spec.sortBy) ? 300 : PAGE);
+                List<Jf.Item> items = Jf.parse(json);
+                int tot = spec.staticJson != null ? items.size() : new JSONObject(json).optInt("TotalRecordCount", items.size());
+                if (spec.staticJson != null) { // a fixed list: filter here
+                    List<Jf.Item> f = new ArrayList<>();
+                    for (Jf.Item it : items) if (segment == 0 || segment == 1 && !it.isPlayed || segment == 2 && it.isPlayed || segment == 3 && it.isFav) f.add(it);
+                    items = f;
+                    tot = f.size();
+                }
+                final List<Jf.Item> fi = items;
+                final int ft = tot;
+                ui.post(() -> { if (g == run && !destroyed) add(fi, ft); });
+            } catch (Exception e) {
+                ui.post(() -> { if (g == run && !destroyed) { loading = false; count.setText("Konnte nicht geladen werden."); } });
+            }
+        });
+    }
+
+    private void add(List<Jf.Item> items, int tot) {
+        loading = false;
+        total = tot;
+        count.setText(String.format(java.util.Locale.GERMANY, "%,d", tot) + " Titel");
+        int gap = Ui.dp(Dim.GAP);
+        for (Jf.Item it : items) {
+            if (shown.size() % cols == 0 || line == null) {
+                line = new LinearLayout(act);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                line.setClipChildren(false);
+                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
+                ll.topMargin = Ui.dp(shown.isEmpty() ? 0 : 26);
+                gridBox.addView(line, ll);
+            }
+            int gapX = shown.size() % cols == cols - 1 ? 0 : gap;
+            Cards.C c = spec.video ? videoCard(it, gapX) : Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 2, true, gapX);
+            Press.click(c.focus, Focus.SCALE, .94f, () -> open(it));
+            line.addView(c.wrap);
+            shown.add(it);
+            gridZone.v.add(c.focus);
+            pics.add(c.pic);
+        }
+        more = spec.staticJson == null && !"Random".equals(spec.sortBy) && shown.size() < tot && !items.isEmpty();
+        windowSoon();
+        if (!navigated && !gridZone.v.isEmpty() && shown.size() == items.size()) zoner.focus(gridZone, 0, false); // first page: the first poster
+    }
+
+    /** 16:9 card of a music video: "Künstler - Titel" and "Künstler · Jahr". */
+    private Cards.C videoCard(Jf.Item it, int gapX) {
+        String a = it.artist == null ? "" : it.artist;
+        String name = a.isEmpty() || it.name.contains(" - ") ? it.name : a + " - " + it.name;
+        String sub = (a.isEmpty() ? "" : a) + (it.year > 0 ? (a.isEmpty() ? "" : " · ") + it.year : "");
+        Cards.C c = Cards.landscape(act, it, Jf.landscape(it, Dim.WIDE_W * 2), Dim.WIDE_W, Dim.WIDE_H, name, sub, gapX);
+        c.pic.cutBars(); // many video stills are 4:3 with black bars baked in
+        return c;
+    }
+
+    private void shuffle() {
+        io.execute(() -> {
+            try {
+                Grid g = new Grid();
+                g.types = spec.types; g.sortBy = "Random";
+                List<Jf.Item> l = Jf.parse(jf.library(g, "", 0, 1));
+                if (!l.isEmpty()) ui.post(() -> PlayerActivity.play(act, l.get(0).id, 0));
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void maybeMore() {
+        if (more && !loading && page.getScrollY() + page.getHeight() * 2 > gridBox.getHeight()) fetch();
+    }
+
+    private void open(Jf.Item it) {
+        if (spec.video) { PlayerActivity.play(act, it.id, 0); return; }
+        if ("BoxSet".equals(it.type)) {
+            Grid g = new Grid();
+            g.title = it.name; g.parentId = it.id; g.sortBy = "PremiereDate"; g.ascending = true;
+            nav.openGrid(g);
+        } else nav.openDetail(it.id);
+    }
+
+    // ------------------------------------------------------------------ picture window, zones
+
+    private final Runnable windowRun = this::runWindow;
+    private void runWindow() { Windowing.run(pics, page); }
+    void windowSoon() { ui.removeCallbacks(windowRun); ui.post(windowRun); }
+
+    @Override void trim() { for (RoundImage p : pics) p.release(); }
+    @Override void pause() { Press.reset(); }
+    @Override void resume() { windowSoon(); }
+    @Override void destroy() { destroyed = true; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override void rememberFocus() { savedFocus = act.getCurrentFocus(); }
+    @Override void restoreFocus() {
+        if (savedFocus != null && savedFocus.isAttachedToWindow() && savedFocus.getVisibility() == VISIBLE) savedFocus.requestFocus();
+        else zoner.focusFirst(1);
+    }
+
+    /** First focus after opening: the first poster (the controls are one arrow key up). */
+    void focusStart() { if (!gridZone.v.isEmpty()) zoner.focus(gridZone, 0, false); else zoner.focusFirst(1); }
+
+    @Override
+    public List<Zoner.Zone> zones() {
+        List<Zoner.Zone> out = new ArrayList<>();
+        if (!headerZone.v.contains(act.getCurrentFocus())) headerZone.last = header.tabView(spec.tab);
+        out.add(headerZone);
+        out.add(ctlZone);
+        out.add(gridZone);
+        if (spec.video) out.add(shuffleZone);
+        return out;
+    }
+
+    @Override
+    public void reveal(Zoner.Zone z, int idx, boolean vertical) {
+        if (z == shuffleZone) return;
+        if (z != gridZone) { if (vertical) page.glideTo(0); return; }
+        View v = z.v.get(idx);
+        View card = v;
+        int top = 0;
+        while (card != page.content) { top += card.getTop(); card = (View) card.getParent(); }
+        int y = page.getScrollY(), h = page.getHeight();
+        if (top - y < Ui.dp(Dim.U16)) page.glideTo(Math.max(0, top - Ui.dp(Dim.U16))); // room for the scaled card + ring above the first line
+        else if (top + v.getHeight() + Ui.dp(Dim.U40) - y > h) page.glideTo(top + v.getHeight() + Ui.dp(Dim.U40) - h);
+        maybeMore();
+    }
+
+    @Override
+    boolean handleKey(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) navigated = true;
+        return zoner.handleKey(e, act.getCurrentFocus());
+    }
+}

@@ -1,0 +1,130 @@
+package de.firefree.player;
+
+import android.app.Activity;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Panels above a screen: account menu, "Gemeinsam ansehen", and plain choice menus (sort, genre, "···"). */
+final class Overlays {
+    private Overlays() {}
+
+    /** One row of a menu. */
+    static final class Row {
+        final String label, small;
+        int color = Ui.TEXT;
+        boolean checked, header, first;
+        int icon = -1; // IconView kind left of the label, -1 = none
+        final Runnable action;
+        Row(String label, String small, Runnable action) { this.label = label; this.small = small; this.action = action; }
+        Row color(int c) { color = c; return this; }
+        Row checked(boolean b) { checked = b; return this; }
+        Row icon(int k) { icon = k; return this; }
+        /** Focus lands here when the menu opens (instead of the checked row). */
+        Row first() { first = true; return this; }
+        static Row head(String t) { Row r = new Row(t, null, null); r.header = true; return r; }
+    }
+
+    /** A dark rounded panel with rows; up/down move, OK runs the row and closes. rightDp/leftDp: which edge it hangs on. */
+    static Overlay menu(Activity a, Nav nav, List<Row> rows, int widthDp, int leftDp, int rightDp, int topDp, int maxHeightDp) {
+        final List<View> focusables = new ArrayList<>();
+        Overlay o = new Overlay(a) {
+            @Override boolean handleKey(KeyEvent e) {
+                int k = e.getKeyCode();
+                if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                        View f = a.getCurrentFocus();
+                        int i = focusables.indexOf(f) + (k == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
+                        if (i >= 0 && i < focusables.size()) focusables.get(i).requestFocus();
+                    }
+                    return true;
+                }
+                return k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
+            }
+            @Override View first() {
+                for (View v : focusables) if ("first".equals(v.getTag())) return v;
+                for (View v : focusables) if (v instanceof LinearLayout && ((LinearLayout) v).getTag() == Boolean.TRUE) return v;
+                return focusables.isEmpty() ? null : focusables.get(0);
+            }
+        };
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(Dim.U8), Ui.dp(Dim.U8), Ui.dp(Dim.U8), Ui.dp(Dim.U8));
+        for (Row r : rows) {
+            if (r.header) {
+                TextView h = Ui.text(a, r.label, Dim.T_CAPTION, Ui.INK3, Ui.BOLD);
+                h.setPadding(Ui.dp(Dim.U12), Ui.dp(Dim.U6), Ui.dp(Dim.U12), Ui.dp(Dim.U4));
+                col.addView(h, new LinearLayout.LayoutParams(-1, -2));
+                continue;
+            }
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+            if (r.icon >= 0) {
+                IconView ic = new IconView(a, r.icon, Dim.ICON);
+                LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(Dim.ICON), Ui.dp(Dim.ICON));
+                il.rightMargin = Ui.dp(Dim.S1H);
+                row.addView(ic, il);
+            }
+            TextView t = Ui.text(a, r.label, Dim.T_BODY, r.color, Ui.MEDIUM);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (r.small != null) {
+                TextView s = Ui.text(a, r.small, Dim.T_CAPTION, Ui.INK3, Ui.MEDIUM);
+                row.addView(s, new LinearLayout.LayoutParams(-2, -2));
+            }
+            if (r.checked) {
+                IconView c = new IconView(a, IconView.CHECK, 16);
+                row.addView(c, new LinearLayout.LayoutParams(Ui.dp(Dim.U16), Ui.dp(Dim.U16)));
+                row.setTag(Boolean.TRUE); // the first row to focus: the checked one
+            }
+            if (r.first) row.setTag("first");
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
+            Press.click(row, 1f, .97f, () -> { nav.closeOverlay(); if (r.action != null) r.action.run(); });
+            col.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.U38)));
+            focusables.add(row);
+        }
+        ScrollView sv = new ScrollView(a);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(col, new FrameLayout.LayoutParams(-1, -2));
+        sv.setBackground(Glass.menu(Dim.R_PANEL));
+        int h = Math.min(maxHeightDp, 16 + 38 * focusables.size() + 24 * (rows.size() - focusables.size()));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(widthDp), Ui.dp(h), (leftDp >= 0 ? Gravity.START : Gravity.END) | Gravity.TOP);
+        lp.topMargin = Ui.dp(topDp);
+        lp.leftMargin = Ui.dp(Math.max(0, leftDp));
+        lp.rightMargin = Ui.dp(rightDp);
+        o.addView(sv, lp);
+        return o;
+    }
+
+    /** Opens the settings page: the host activity's openSettings() (MainActivity, like PhoneActivity.openSettings); nothing happens if it has none. */
+    static void openSettings(Activity a) {
+        try {
+            java.lang.reflect.Method m = a.getClass().getDeclaredMethod("openSettings");
+            m.setAccessible(true);
+            m.invoke(a);
+        } catch (Exception ignored) {}
+    }
+
+    /** Account menu below the avatar button (preview .menu): current user, add server, log out. */
+    static Overlay account(Activity a, Jf jf, Nav nav) {
+        List<Row> rows = new ArrayList<>();
+        rows.add(Row.head("Konto wechseln"));
+        String u = jf.userName();
+        rows.add(new Row(u.isEmpty() ? "Angemeldet" : u, null, null).checked(true));
+        rows.add(new Row("Einstellungen", null, () -> openSettings(a)).icon(IconView.GEAR).first());
+        rows.add(new Row("Server hinzufügen", "+", nav::addServer));
+        rows.add(new Row("Abmelden", null, nav::logout).color(0xFFFF5B50));
+        return menu(a, nav, rows, Dim.PANEL_W, -1, 35, Dim.BAR_BOTTOM, 260); // hangs right under the header bar
+    }
+}

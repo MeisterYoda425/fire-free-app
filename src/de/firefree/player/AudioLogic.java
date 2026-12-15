@@ -1,0 +1,530 @@
+package de.firefree.player;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/** Pure logic of the music player (no Android): play queue, chapter math, time and quality texts. Self-test: java -ea AudioLogic. */
+final class AudioLogic {
+    private AudioLogic() {}
+
+    static final int REPEAT_OFF = 0, REPEAT_ALL = 1, REPEAT_ONE = 2;
+
+    /** Play queue with optional shuffle. `items` keeps the listed order; `order` is the play order (a permutation of item indexes). */
+    static final class Queue<T> {
+        final List<T> items = new ArrayList<>();
+        private int[] order = new int[0];
+        private int pos = -1;
+        boolean shuffle;
+        int repeat = REPEAT_OFF;
+        private final Random rnd;
+        /** Smart shuffle: artist and album of an item (null = plain Fisher-Yates). */
+        java.util.function.Function<T, String> artistOf, albumOf;
+
+        Queue(Random rnd) { this.rnd = rnd; }
+
+        int size() { return items.size(); }
+
+        /** The items in play order and the place in it: what is saved so the queue survives an app restart. */
+        List<T> inOrder() { List<T> l = new ArrayList<>(); for (int i : order) l.add(items.get(i)); return l; }
+        int orderPos() { return pos; }
+
+        /** Puts back a saved queue: `list` is already in play order, so the order is kept as it is (shuffle stays as a flag). */
+        void restore(List<T> list, int at, boolean shuffled) {
+            items.clear();
+            items.addAll(list);
+            order = new int[items.size()];
+            for (int i = 0; i < order.length; i++) order[i] = i;
+            pos = items.isEmpty() ? -1 : Math.max(0, Math.min(at, items.size() - 1));
+            shuffle = shuffled;
+        }
+        boolean empty() { return items.isEmpty(); }
+        /** Item index of the current track, -1 when empty. */
+        int index() { return pos < 0 || pos >= order.length ? -1 : order[pos]; }
+        T current() { int i = index(); return i < 0 ? null : items.get(i); }
+
+        /** Replaces the queue; `start` is an item index and plays first (also when shuffled). */
+        void set(List<T> list, int start, boolean shuffle) {
+            items.clear();
+            items.addAll(list);
+            this.shuffle = shuffle;
+            if (items.isEmpty()) { order = new int[0]; pos = -1; return; }
+            reorder(Math.max(0, Math.min(start, items.size() - 1)));
+        }
+
+        /** New play order with item `first` at the front (shuffle: the rest mixed; else the listed order from `first`'s place). */
+        private void reorder(int first) {
+            int n = items.size();
+            order = new int[n];
+            if (!shuffle) {
+                for (int i = 0; i < n; i++) order[i] = i;
+                pos = first;
+                return;
+            }
+            List<Integer> rest = new ArrayList<>();
+            for (int i = 0; i < n; i++) if (i != first) rest.add(i);
+            java.util.Collections.shuffle(rest, rnd);
+            if (artistOf != null) {
+                final List<T> it = items;
+                rest = smartShuffle(rest, i -> key(artistOf, it.get(i)), i -> key(albumOf, it.get(i)), key(artistOf, items.get(first)), rnd);
+            }
+            order[0] = first;
+            for (int i = 0; i < rest.size(); i++) order[i + 1] = rest.get(i);
+            pos = 0;
+        }
+
+        void setShuffle(boolean on) {
+            if (on == shuffle) return;
+            int cur = index();
+            shuffle = on;
+            if (cur >= 0) reorder(cur);
+        }
+
+        /** Item index that plays after the current one, -1 at the end. `auto`: the track ran out (repeat-one replays it). */
+        int peekNext(boolean auto) {
+            if (pos < 0) return -1;
+            if (auto && repeat == REPEAT_ONE) return order[pos];
+            if (pos + 1 < order.length) return order[pos + 1];
+            return repeat == REPEAT_ALL && !items.isEmpty() ? order[0] : -1;
+        }
+
+        /** Moves to the next track; false at the end (position stays). */
+        boolean advance(boolean auto) {
+            if (pos < 0) return false;
+            if (auto && repeat == REPEAT_ONE) return true;
+            if (pos + 1 < order.length) { pos++; return true; }
+            if (repeat == REPEAT_ALL && !items.isEmpty()) {
+                if (shuffle) reorder(order[pos] == order[0] && order.length > 1 ? order[order.length - 1] : order[0]);
+                pos = 0;
+                return true;
+            }
+            return false;
+        }
+
+        /** Previous track; at the first one it stays (repeat-all: wraps to the last). */
+        boolean back() {
+            if (pos < 0) return false;
+            if (pos > 0) { pos--; return true; }
+            if (repeat == REPEAT_ALL && order.length > 1) { pos = order.length - 1; return true; }
+            return false;
+        }
+
+        /** Makes item `i` the current one without changing the order of the others. */
+        void jump(int i) {
+            for (int k = 0; k < order.length; k++) if (order[k] == i) { pos = k; return; }
+        }
+
+        /** Plays `t` right after the current track. */
+        void insertNext(T t) {
+            items.add(t);
+            int id = items.size() - 1;
+            int[] n = new int[order.length + 1];
+            int at = Math.min(pos + 1, order.length);
+            System.arraycopy(order, 0, n, 0, at);
+            n[at] = id;
+            System.arraycopy(order, at, n, at + 1, order.length - at);
+            order = n;
+            if (pos < 0) pos = 0;
+        }
+
+        /** Plays `t` after everything that is queued. */
+        void append(T t) {
+            items.add(t);
+            int[] n = java.util.Arrays.copyOf(order, order.length + 1);
+            n[order.length] = items.size() - 1;
+            order = n;
+            if (pos < 0) pos = 0;
+        }
+
+        private static <T> String key(java.util.function.Function<T, String> f, T t) {
+            if (f == null || t == null) return "";
+            String k = f.apply(t);
+            return k == null ? "" : k.trim().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** Puts `t` at position `upPos` of upcoming() (0 = right after the current track; past the end = last): the undo of a remove. */
+        void insertAt(int upPos, T t) {
+            items.add(t);
+            int id = items.size() - 1;
+            int at = Math.max(pos + 1, Math.min(pos + 1 + Math.max(0, upPos), order.length));
+            int[] n = new int[order.length + 1];
+            System.arraycopy(order, 0, n, 0, at);
+            n[at] = id;
+            System.arraycopy(order, at, n, at + 1, order.length - at);
+            order = n;
+            if (pos < 0) pos = 0;
+        }
+
+        /** Removes every upcoming track (the current one and the played ones stay). */
+        void clearUpcoming() {
+            List<Integer> up = upcoming();
+            java.util.Collections.sort(up, java.util.Collections.reverseOrder());
+            for (int i : up) remove(i);
+        }
+
+        /** Item indexes after the current one, in play order. */
+        List<Integer> upcoming() {
+            List<Integer> r = new ArrayList<>();
+            for (int k = pos + 1; k >= 1 && k < order.length; k++) r.add(order[k]);
+            return r;
+        }
+
+        /** Removes item `i` (not the current one). */
+        boolean remove(int i) {
+            if (i == index() || i < 0 || i >= items.size()) return false;
+            int cur = index();
+            items.remove(i);
+            int[] n = new int[order.length - 1];
+            int w = 0;
+            for (int v : order) if (v != i) n[w++] = v > i ? v - 1 : v;
+            order = n;
+            pos = -1;
+            for (int k = 0; k < order.length; k++) if (order[k] == (cur > i ? cur - 1 : cur)) pos = k;
+            return true;
+        }
+    }
+
+    // ---- smart shuffle
+
+    /**
+     * Shuffle that spreads artists (and an artist's albums) over the list: each artist's songs sit at even distances with a random
+     * offset and a little jitter (Spotify's "balanced shuffle"), the songs of one artist alternate between that artist's albums
+     * the same way; a last pass swaps away any two neighbours of the same artist where a swap is possible. `in` is already shuffled
+     * (Fisher-Yates), so equal keys keep a random order. `prevArtist` = artist of the track before the list (current track).
+     */
+    static List<Integer> smartShuffle(List<Integer> in, java.util.function.IntFunction<String> artist, java.util.function.IntFunction<String> album,
+                                      String prevArtist, Random rnd) {
+        int n = in.size();
+        if (n < 3) return spreadFix(new ArrayList<>(in), artist, prevArtist);
+        java.util.Map<String, List<Integer>> by = new java.util.LinkedHashMap<>();
+        for (int i : in) by.computeIfAbsent(artist.apply(i), k -> new ArrayList<>()).add(i);
+        final double[] at = new double[n];
+        List<Integer> all = new ArrayList<>();
+        java.util.Map<Integer, Double> place = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, List<Integer>> en : by.entrySet()) {
+            List<Integer> songs = spreadAlbums(en.getValue(), album, rnd);
+            int m = songs.size();
+            // the artist that plays now does not start the list: its first song lands in the second half of its spacing
+            double off = (en.getKey().equals(prevArtist) ? .5 + .5 * rnd.nextDouble() : rnd.nextDouble()) / m;
+            for (int k = 0; k < m; k++) place.put(songs.get(k), off + (double) k / m + (rnd.nextDouble() - .5) * .2 / m);
+            all.addAll(songs);
+        }
+        java.util.Collections.sort(all, (x, y) -> Double.compare(place.get(x), place.get(y)));
+        return spreadFix(all, artist, prevArtist);
+    }
+
+    /** One artist's songs: albums take turns (each album's songs spread evenly), so two songs of one album rarely meet. */
+    private static List<Integer> spreadAlbums(List<Integer> g, java.util.function.IntFunction<String> album, Random rnd) {
+        if (g.size() < 3) return g;
+        java.util.Map<String, List<Integer>> by = new java.util.LinkedHashMap<>();
+        for (int i : g) by.computeIfAbsent(album.apply(i), k -> new ArrayList<>()).add(i);
+        if (by.size() < 2) return g;
+        java.util.Map<Integer, Double> place = new java.util.HashMap<>();
+        for (List<Integer> a : by.values()) {
+            double off = rnd.nextDouble() / a.size();
+            for (int k = 0; k < a.size(); k++) place.put(a.get(k), off + (double) k / a.size());
+        }
+        List<Integer> r = new ArrayList<>(g);
+        java.util.Collections.sort(r, (x, y) -> Double.compare(place.get(x), place.get(y)));
+        return r;
+    }
+
+    /** Swaps a song away from a neighbour of the same artist when another place fits both songs (greedy, ends always). */
+    private static List<Integer> spreadFix(List<Integer> l, java.util.function.IntFunction<String> artist, String prevArtist) {
+        // one artist with more than half of the songs cannot be kept apart: leave the spread order (also keeps big lists fast)
+        java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        int most = 0;
+        for (int i : l) most = Math.max(most, count.merge(artist.apply(i), 1, Integer::sum));
+        if (most > (l.size() + 1) / 2) return l;
+        for (int i = 0; i < l.size(); i++) {
+            if (!clash(l, i, artist, prevArtist)) continue;
+            for (int d = 1; d < Math.min(l.size(), 200); d++) { // nearest places first, after and before
+                int j = i + d, k = i - d;
+                if (j < l.size() && swapOk(l, i, j, artist, prevArtist)) break;
+                if (k >= 0 && swapOk(l, i, k, artist, prevArtist)) break;
+                if (d <= 40 && j < l.size() && moveOk(l, i, j, artist, prevArtist)) break;
+            }
+        }
+        return l;
+    }
+
+    /** Song at i has the same artist as the one before it (or as `prev` at the start). */
+    private static boolean clash(List<Integer> l, int i, java.util.function.IntFunction<String> artist, String prev) {
+        String b = i == 0 ? prev : artist.apply(l.get(i - 1));
+        return b != null && b.equals(artist.apply(l.get(i)));
+    }
+
+    /** Moves the song at i to place j (shifting the others) when that leaves no clash anywhere near; else undoes it. */
+    private static boolean moveOk(List<Integer> l, int i, int j, java.util.function.IntFunction<String> artist, String prev) {
+        List<Integer> copy = new ArrayList<>(l);
+        l.add(j, l.remove(i));
+        for (int x = Math.max(0, Math.min(i, j) - 1); x <= Math.min(l.size() - 1, Math.max(i, j) + 1); x++)
+            if (clash(l, x, artist, prev)) { l.clear(); l.addAll(copy); return false; }
+        return true;
+    }
+
+    /** Swaps i and j when that leaves no clash around either place; else leaves the list as it was. */
+    private static boolean swapOk(List<Integer> l, int i, int j, java.util.function.IntFunction<String> artist, String prev) {
+        java.util.Collections.swap(l, i, j);
+        int lo = Math.max(0, Math.min(i, j) - 1), hi = Math.min(l.size() - 1, Math.max(i, j) + 1);
+        boolean ok = true;
+        for (int x : new int[] {i, i + 1, j, j + 1}) if (x >= 0 && x < l.size() && x >= lo && x <= hi && clash(l, x, artist, prev)) { ok = false; break; }
+        if (!ok) java.util.Collections.swap(l, i, j);
+        return ok;
+    }
+
+    // ---- loudness (ReplayGain style, from Jellyfin's NormalizationGain / AlbumNormalizationGain in dB)
+
+    static final int RG_OFF = 0, RG_TRACK = 1, RG_ALBUM = 2;
+
+    /** Gain in dB for the mode: track mode prefers the track's value, album mode the album's; NaN = nothing known / off. */
+    static double pickGain(int mode, double trackDb, double albumDb) {
+        if (mode == RG_TRACK) return !Double.isNaN(trackDb) ? trackDb : albumDb;
+        if (mode == RG_ALBUM) return !Double.isNaN(albumDb) ? albumDb : trackDb;
+        return Double.NaN;
+    }
+
+    /**
+     * Volume factor of the player for a gain (dB) plus pre-amp (dB, e.g. -6): 10^(dB/20), never above 1 (MediaPlayer cannot amplify:
+     * loud tracks get quieter, quiet ones stay), never below 0.05; unknown gain = pre-amp alone; mode off = 1.
+     */
+    static float gainFactor(int mode, double gainDb, double preampDb) {
+        if (mode == RG_OFF) return 1f;
+        double db = (Double.isNaN(gainDb) || Double.isInfinite(gainDb) ? 0 : Math.max(-30, Math.min(30, gainDb))) + preampDb;
+        return (float) Math.max(.05, Math.min(1, Math.pow(10, db / 20)));
+    }
+
+    // ---- chapters
+
+    /** Index of the chapter that holds `posMs` (the last one that started); 0 before the first. */
+    static int chapterAt(long[] startsMs, long posMs) {
+        int r = 0;
+        for (int i = 0; i < startsMs.length; i++) if (startsMs[i] <= posMs) r = i;
+        return r;
+    }
+
+    /** Seek target of "back" in a chapter list: restart the chapter, or the one before when we are in its first 3 s. */
+    static long chapterBack(long[] startsMs, long posMs) {
+        int c = chapterAt(startsMs, posMs);
+        if (posMs - startsMs[c] > 3000 || c == 0) return startsMs[c];
+        return startsMs[c - 1];
+    }
+
+    // ---- audiobook resume record ("bk_<id>" in the prefs)
+
+    /** Resume record of a book: file index, position in the file, position in the whole book, time, optional "finished" mark. */
+    static final class BookPos {
+        final int idx;
+        final long pos, overall, ts;
+        final boolean done;
+
+        BookPos(int idx, long pos, long overall, long ts, boolean done) { this.idx = idx; this.pos = pos; this.overall = overall; this.ts = ts; this.done = done; }
+
+        /** Reads "idx|pos|overall|ts" or "idx|pos|overall|ts|1"; null when there is none or it is damaged. */
+        static BookPos parse(String s) {
+            if (s == null) return null;
+            String[] p = s.split("\\|");
+            if (p.length < 4) return null;
+            try {
+                return new BookPos(Integer.parseInt(p[0]), Long.parseLong(p[1]), Long.parseLong(p[2]), Long.parseLong(p[3]), p.length > 4 && p[4].equals("1"));
+            } catch (NumberFormatException e) { return null; }
+        }
+
+        /** Finished: marked, or within 30 s of the end of a book of known length. */
+        boolean finished(long totalMs) { return done || (totalMs > 0 && overall >= totalMs - 30_000); }
+
+        static String format(int idx, long pos, long overall, long ts, boolean done) {
+            return idx + "|" + pos + "|" + overall + "|" + ts + (done ? "|1" : "");
+        }
+
+        @Override public String toString() { return format(idx, pos, overall, ts, done); }
+    }
+
+    // ---- playback speed
+
+    static final float SPEED_MIN = .5f, SPEED_MAX = 2f, SPEED_STEP = .05f;
+
+    /** Speed of music/audiobooks: rounded to steps of 0.05 and kept in 0.5..2.0; NaN/infinite/garbage = 1 (normal). */
+    static float clampSpeed(float s) {
+        if (Float.isNaN(s) || Float.isInfinite(s)) return 1f;
+        float r = Math.round(s * 20f) / 20f;
+        return Math.max(SPEED_MIN, Math.min(SPEED_MAX, r));
+    }
+
+    // ---- texts
+
+    /** 192 s -> "3:12", 6130 s -> "1:42:10". */
+    static String clock(long ms) {
+        long s = Math.max(0, ms) / 1000;
+        long h = s / 3600, m = s / 60 % 60, x = s % 60;
+        return h > 0 ? h + ":" + (m < 10 ? "0" : "") + m + ":" + (x < 10 ? "0" : "") + x : m + ":" + (x < 10 ? "0" : "") + x;
+    }
+
+    /** "Noch 3 Std. 12 Min." / "Noch 40 Min." / "Noch 1 Min.". */
+    static String left(long ms) {
+        long min = Math.max(1, (ms + 59_999) / 60_000);
+        long h = min / 60;
+        return "Noch " + (h > 0 ? h + " Std. " + (min % 60 > 0 ? min % 60 + " Min." : "").trim() : min + " Min.").trim();
+    }
+
+    /** "2003 · 13 Titel · 36 Min." parts that are known (year 0, count 0, runMs 0 = unknown). */
+    static String albumLine(int year, int tracks, long runMs) {
+        StringBuilder sb = new StringBuilder();
+        if (year > 0) sb.append(year);
+        if (tracks > 0) sb.append(sb.length() > 0 ? " · " : "").append(tracks).append(tracks == 1 ? " Titel" : " Titel");
+        if (runMs > 0) sb.append(sb.length() > 0 ? " · " : "").append(Math.max(1, runMs / 60_000)).append(" Min.");
+        return sb.toString();
+    }
+
+    /** Short quality badge of the mini player and the cover page: "FLAC 24/96", "MP3 320", "AAC 256" (empty when nothing is known). */
+    static String badge(String codec, int bits, int hz, int kbps) {
+        if (codec == null || codec.isEmpty()) return "";
+        String c = codec.toUpperCase(java.util.Locale.ROOT);
+        if (c.equals("VORBIS")) c = "OGG";
+        boolean lossless = c.equals("FLAC") || c.equals("ALAC") || c.startsWith("PCM") || c.equals("WAV") || c.equals("DSD");
+        if (lossless && bits > 0 && hz > 0) {
+            String k = hz % 1000 == 0 ? String.valueOf(hz / 1000) : String.format(java.util.Locale.ROOT, "%.1f", hz / 1000f);
+            return c + " " + bits + "/" + k;
+        }
+        return kbps > 0 ? c + " " + kbps : c;
+    }
+
+    /** 2304000 bit/s -> "2.304 kbit/s" (German thousands dot). */
+    static String kbits(long bps) {
+        long k = Math.round(bps / 1000.0);
+        String s = String.valueOf(k);
+        return (k >= 1000 ? s.substring(0, s.length() - 3) + "." + s.substring(s.length() - 3) : s) + " kbit/s";
+    }
+
+    static String channels(int n) { return n == 1 ? "Mono" : n == 2 ? "Stereo" : n == 6 ? "5.1" : n == 8 ? "7.1" : n > 0 ? n + " Kanäle" : ""; }
+
+    /** First letter of a sort key for the A-Z bar: A..Z, everything else "#". */
+    static char letter(String s) {
+        if (s == null) return '#';
+        String t = java.text.Normalizer.normalize(s.trim(), java.text.Normalizer.Form.NFD);
+        if (t.isEmpty()) return '#';
+        char c = Character.toUpperCase(t.charAt(0));
+        return c >= 'A' && c <= 'Z' ? c : '#';
+    }
+
+    private static boolean near(float a, float b) { return Math.abs(a - b) < 1e-4f; }
+
+    public static void main(String[] x) {
+        Queue<String> q = new Queue<>(new Random(7));
+        List<String> l = new ArrayList<>(java.util.Arrays.asList("a", "b", "c", "d"));
+        q.set(l, 1, false);
+        assert q.current().equals("b") && q.peekNext(false) == 2 && q.upcoming().equals(java.util.Arrays.asList(2, 3));
+        assert q.advance(false) && q.current().equals("c") && q.back() && q.current().equals("b");
+        q.jump(3);
+        assert q.current().equals("d") && q.peekNext(true) == -1 && !q.advance(true) && q.current().equals("d");
+        q.repeat = REPEAT_ALL;
+        assert q.peekNext(true) == 0 && q.advance(true) && q.current().equals("a");
+        q.repeat = REPEAT_ONE;
+        assert q.peekNext(true) == 0 && q.advance(true) && q.current().equals("a") && q.peekNext(false) == 1;
+        q.repeat = REPEAT_OFF;
+        // insert and append
+        q.insertNext("n");
+        assert q.peekNext(false) == 4 && q.items.get(4).equals("n");
+        q.append("z");
+        assert q.upcoming().equals(java.util.Arrays.asList(4, 1, 2, 3, 5));
+        assert q.advance(false) && q.current().equals("n") && q.remove(5) && q.upcoming().equals(java.util.Arrays.asList(1, 2, 3));
+        assert !q.remove(q.index());
+        // shuffle keeps the current track first and every track once
+        q.setShuffle(true);
+        assert q.current().equals("n") && q.upcoming().size() == q.size() - 1;
+        List<Integer> seen = new ArrayList<>(q.upcoming());
+        seen.add(q.index());
+        java.util.Collections.sort(seen);
+        for (int i = 0; i < seen.size(); i++) assert seen.get(i) == i;
+        q.setShuffle(false);
+        assert q.current().equals("n") && q.index() == 4 && q.upcoming().isEmpty();
+        // shuffled start track + repeat-all keeps playing after the last
+        q.set(l, 2, true);
+        assert q.current().equals("c") && q.size() == 4;
+        q.repeat = REPEAT_ALL;
+        int steps = 0;
+        while (steps < 20 && q.advance(true)) steps++;
+        assert steps == 20;
+        // empty
+        q.set(new ArrayList<String>(), 0, false);
+        assert q.current() == null && q.peekNext(false) == -1 && !q.advance(false) && !q.back();
+        // chapters
+        long[] ch = {0, 60_000, 180_000};
+        assert chapterAt(ch, 0) == 0 && chapterAt(ch, 59_999) == 0 && chapterAt(ch, 60_000) == 1 && chapterAt(ch, 999_999) == 2;
+        assert chapterBack(ch, 100_000) == 60_000 && chapterBack(ch, 61_000) == 0 && chapterBack(ch, 1000) == 0;
+        // texts
+        assert clock(192_000).equals("3:12") && clock(6_130_000).equals("1:42:10") && clock(-5).equals("0:00");
+        assert left(11_520_000).equals("Noch 3 Std. 12 Min.") && left(3_600_000).equals("Noch 1 Std.") && left(10).equals("Noch 1 Min.") && left(2_400_000).equals("Noch 40 Min.");
+        assert albumLine(2003, 13, 36 * 60_000L).equals("2003 · 13 Titel · 36 Min.") && albumLine(0, 0, 0).isEmpty();
+        assert badge("flac", 24, 96000, 0).equals("FLAC 24/96") && badge("flac", 16, 44100, 0).equals("FLAC 16/44.1");
+        assert badge("mp3", 0, 0, 320).equals("MP3 320") && badge("", 0, 0, 0).isEmpty();
+        assert kbits(2_304_000).equals("2.304 kbit/s") && kbits(320_000).equals("320 kbit/s");
+        assert letter("Äpfel") == 'A' && letter("zebra") == 'Z' && letter("1989") == '#' && letter("") == '#';
+        // audiobook record
+        BookPos bk = BookPos.parse("2|5000|65000|123");
+        assert bk.idx == 2 && bk.pos == 5000 && bk.overall == 65000 && bk.ts == 123 && !bk.done && bk.toString().equals("2|5000|65000|123");
+        bk = BookPos.parse(BookPos.format(0, 0, 9_000_000, 77, true));
+        assert bk.done && bk.overall == 9_000_000 && bk.idx == 0;
+        assert bk.finished(0) && !BookPos.parse("0|0|100000|1").finished(1_000_000) && BookPos.parse("0|0|980000|1").finished(1_000_000);
+        assert BookPos.parse(null) == null && BookPos.parse("") == null && BookPos.parse("1|x|3|4") == null && BookPos.parse("1|2|3") == null;
+        // speed: clamped to 0.5..2, steps of 0.05
+        assert near(clampSpeed(1f), 1f) && near(clampSpeed(.3f), .5f) && near(clampSpeed(5f), 2f) && near(clampSpeed(-1f), .5f);
+        assert near(clampSpeed(1.23f), 1.25f) && near(clampSpeed(1.22f), 1.2f) && near(clampSpeed(.53f), .55f) && near(clampSpeed(1.974f), 1.95f);
+        assert near(clampSpeed(Float.NaN), 1f) && near(clampSpeed(Float.POSITIVE_INFINITY), 1f) && near(clampSpeed(2.03f), 2f);
+        for (float f = 0f; f < 3f; f += .013f) { float c = clampSpeed(f); assert c >= SPEED_MIN && c <= SPEED_MAX && near(c * 20f, Math.round(c * 20f)) : f; }
+        // loudness
+        assert Double.isNaN(pickGain(RG_OFF, -3, -4)) && pickGain(RG_TRACK, -3, -4) == -3 && pickGain(RG_ALBUM, -3, -4) == -4;
+        assert pickGain(RG_TRACK, Double.NaN, -4) == -4 && pickGain(RG_ALBUM, -3, Double.NaN) == -3 && Double.isNaN(pickGain(RG_ALBUM, Double.NaN, Double.NaN));
+        assert near(gainFactor(RG_OFF, -20, -6), 1f) && near(gainFactor(RG_TRACK, 0, 0), 1f) && near(gainFactor(RG_TRACK, 6, 0), 1f);
+        assert Math.abs(gainFactor(RG_TRACK, -6, 0) - .5012f) < 1e-3 && Math.abs(gainFactor(RG_ALBUM, -20, 0) - .1f) < 1e-3;
+        assert Math.abs(gainFactor(RG_TRACK, 3, -6) - .7079f) < 1e-3 && Math.abs(gainFactor(RG_TRACK, Double.NaN, -6) - .5012f) < 1e-3;
+        assert near(gainFactor(RG_TRACK, -80, 0), .1f * .1f * 10f * .5f) || gainFactor(RG_TRACK, -80, 0) >= .05f;
+        // insertAt / clearUpcoming (undo of a swipe-remove, "Warteschlange leeren")
+        q.set(new ArrayList<>(java.util.Arrays.asList("a", "b", "c", "d")), 1, false);
+        assert q.remove(q.items.indexOf("c"));
+        q.insertAt(0, "c");
+        assert q.items.get(q.upcoming().get(0)).equals("c") && q.items.get(q.upcoming().get(1)).equals("d") && q.current().equals("b");
+        q.insertAt(99, "z");
+        assert q.items.get(q.upcoming().get(q.upcoming().size() - 1)).equals("z");
+        q.clearUpcoming();
+        assert q.upcoming().isEmpty() && q.current().equals("b") && q.items.contains("a") && !q.items.contains("z");
+        // smart shuffle: a permutation, no two songs of one artist in a row when that is possible
+        for (int seed = 0; seed < 300; seed++) {
+            Random r = new Random(seed);
+            List<String> songs = new ArrayList<>();
+            for (int i = 0; i < 9; i++) songs.add("A|" + (i % 3) + "|" + i);   // artist A: 9 songs on 3 albums
+            for (int i = 0; i < 6; i++) songs.add("B|0|" + i);
+            for (int i = 0; i < 4; i++) songs.add("C|" + (i % 2) + "|" + i);
+            for (int i = 0; i < 3; i++) songs.add("D|0|" + i);
+            Queue<String> sq = new Queue<>(r);
+            sq.artistOf = t -> t.split("\\|")[0];
+            sq.albumOf = t -> t.split("\\|")[0] + t.split("\\|")[1];
+            sq.set(songs, 0, true);
+            List<Integer> up = sq.upcoming();
+            assert up.size() == songs.size() - 1 && sq.current().equals(songs.get(0));
+            java.util.Set<Integer> uniq = new java.util.HashSet<>(up);
+            assert uniq.size() == up.size() && !uniq.contains(0);
+            String prev = "A";
+            for (int i : up) { String a = songs.get(i).split("\\|")[0]; assert !a.equals(prev) : "seed " + seed + " " + up; prev = a; }
+        }
+        // one artist dominates: still ends, still a permutation
+        for (int seed = 0; seed < 50; seed++) {
+            List<String> songs = new ArrayList<>();
+            for (int i = 0; i < 12; i++) songs.add("A|0|" + i);
+            songs.add("B|0|0");
+            Queue<String> sq = new Queue<>(new Random(seed));
+            sq.artistOf = t -> t.split("\\|")[0];
+            sq.set(songs, 3, true);
+            assert sq.upcoming().size() == 12 && new java.util.HashSet<>(sq.upcoming()).size() == 12;
+        }
+        // big library: 5000 songs of 60 artists stay quick
+        List<String> big = new ArrayList<>();
+        for (int i = 0; i < 5000; i++) big.add((i * 7 % 60) + "|" + (i % 5) + "|" + i);
+        Queue<String> bq = new Queue<>(new Random(1));
+        bq.artistOf = t -> t.substring(0, t.indexOf('|'));
+        long t0 = System.nanoTime();
+        bq.set(big, 0, true);
+        assert bq.upcoming().size() == 4999 && (System.nanoTime() - t0) < 1_500_000_000L : (System.nanoTime() - t0) / 1e6 + " ms";
+        System.out.println("AudioLogic OK");
+    }
+}

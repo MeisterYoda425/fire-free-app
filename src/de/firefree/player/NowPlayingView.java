@@ -1,0 +1,932 @@
+package de.firefree.player;
+
+import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+/**
+ * "Läuft gerade" (preview frame "Fernseher · Läuft gerade"): cover-colored background, large cover, title block with quality chips,
+ * seek bar, transport row, and on the right the tabs Liedtext / Visualizer / Warteschlange / Info. For an audiobook the tabs are
+ * Kapitel / Info and the outer transport buttons jump back / forward by the configured seconds.
+ * Keys: ctl row (LEFT/RIGHT, UP to the seek bar), seek bar (LEFT/RIGHT seeks, UP to the tabs), tabs (LEFT/RIGHT switch, DOWN to the
+ * list or the transport row), list (UP/DOWN, OK plays that entry). BACK closes.
+ */
+final class NowPlayingView extends Screen implements AudioPlayer.Listener {
+    private static final Set<String> NO_WORDS = java.util.Collections.synchronizedSet(new HashSet<String>());
+    private static final ExecutorService WORDS = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-words"); t.setDaemon(true); return t; });
+    /** Word timing: after 3 failed requests in a row the sweep is skipped for 10 minutes, then it tries again. */
+    private static int wordFails;
+    private static volatile long wordsRetryAt;
+
+    private final Activity act;
+    private final Jf jf;
+    private final AudioPlayer ap;
+    private final MusicApi api;
+    private final Runnable onClose;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-np-net"); t.setDaemon(true); return t; });
+
+    private final Bg bg;
+    private final RoundImage cover;
+    private final TextView title, artist, album, tcur, ttot;
+    private final LinearLayout chips;
+    private final Seek seek;
+    private final Ico shuffle, prev, next, repeat;
+    private final Ico playBtn;
+    private final List<View> ctl = new ArrayList<>(), tabs = new ArrayList<>(), list = new ArrayList<>();
+    private final FrameLayout panes;
+    private final LyricsView lyr;
+    private final TextView lyrMsg, vizMsg;
+    private final Viz viz;
+    private final ScrollView qScroll, infoScroll;
+    private final LinearLayout qList, infoList;
+    private int tab = 0, accent = 0xFF7A3A6E, shownSec = -1;
+    private boolean resumed, destroyed, backDown, book;
+    private String trackId = "", lyricsFor = "";
+    private Lyrics lyrics;
+    /** Lyrics offset of the playing track (ms, + = text earlier), pref "lyr_off_<id>". */
+    private long lyricOffsetMs;
+    private final String[] names = new String[4];
+
+    NowPlayingView(Activity a, Jf jf, AudioPlayer ap, MusicApi api, Runnable onClose) {
+        super(a);
+        act = a;
+        this.jf = jf;
+        this.ap = ap;
+        this.api = api;
+        this.onClose = onClose;
+        setBackgroundColor(Ui.BG);
+        setClipChildren(false);
+
+        bg = new Bg(a);
+        addView(bg, new LayoutParams(-1, -1));
+        mvView = new MusicVideoView(a, jf); // the song's music video behind everything, in place of the blurred cover (pill "Musikvideo")
+        addView(mvView, new LayoutParams(-1, -1));
+        cover = new RoundImage(a, Ui.dp(Dim.R_PANEL));
+        LayoutParams cp = new LayoutParams(Ui.dp(Dim.NOW_COVER), Ui.dp(Dim.NOW_COVER));
+        cp.leftMargin = Ui.dp(Dim.EDGE);
+        cp.topMargin = Ui.dp(Dim.S3);
+        addView(cover, cp);
+
+        LinearLayout info = new LinearLayout(a);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setClipChildren(false);
+        LayoutParams ip = new LayoutParams(Ui.dp(Dim.NOW_COVER), -2);
+        ip.leftMargin = Ui.dp(Dim.EDGE);
+        ip.topMargin = Ui.dp(Dim.S3 + Dim.NOW_COVER + Dim.S1H);
+        addView(info, ip);
+        title = MusicUi.text(a, "", Dim.T_EPISODE, Ui.TEXT, Ui.BOLD);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE); // long titles scroll through instead of "I Don't Want To B…"
+        title.setMarqueeRepeatLimit(-1);
+        title.setHorizontalFadingEdgeEnabled(true);
+        title.setSelected(true); // marquee runs without focus
+        info.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        artist = MusicUi.text(a, "", Dim.T_LEAD, 0xFFD0D0D6, Ui.REGULAR);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
+        al.topMargin = Ui.dp(Dim.NUDGE);
+        info.addView(artist, al);
+        album = MusicUi.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+        bl.topMargin = Ui.dp(Dim.S0);
+        info.addView(album, bl);
+        chips = new LinearLayout(a);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams chl = new LinearLayout.LayoutParams(-1, -2);
+        chl.topMargin = Ui.dp(Dim.S1);
+        info.addView(chips, chl);
+        seek = new Seek(a);
+        seek.setFocusable(true);
+        seek.setClickable(true);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S2));
+        sl.topMargin = Ui.dp(Dim.S1);
+        info.addView(seek, sl);
+        LinearLayout times = new LinearLayout(a);
+        times.setOrientation(LinearLayout.HORIZONTAL);
+        tcur = Ui.text(a, "0:00", Dim.T_META, 0xFFB6B6BE, Ui.REGULAR);
+        ttot = Ui.text(a, "0:00", Dim.T_META, 0xFFB6B6BE, Ui.REGULAR);
+        ttot.setGravity(Gravity.END);
+        times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.addView(ttot, new LinearLayout.LayoutParams(0, -2, 1f));
+        info.addView(times, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTA + Dim.S1));
+        rl.topMargin = Ui.dp(Dim.S1);
+        info.addView(row, rl);
+        shuffle = ctlIcon(Ico.SHUFFLE, Dim.ICON_CTA);
+        prev = ctlIcon(Ico.PREV, Dim.ICON_CTA);
+        next = ctlIcon(Ico.NEXT, Dim.ICON_CTA);
+        repeat = ctlIcon(Ico.REPEAT, Dim.ICON_CTA);
+        playBtn = new Ico(a, Ico.PAUSE, Dim.ICON_CTA);
+        playBtn.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
+        playBtn.setColor(0xFF000000);
+        Focus.make(playBtn, (Dim.CTA + Dim.S1) / 2f);
+        for (View v : new View[] {shuffle, prev, playBtn, next, repeat}) {
+            FrameLayout cell = new FrameLayout(a);
+            cell.setClipChildren(false);
+            boolean big = v == playBtn;
+            cell.addView(v, new FrameLayout.LayoutParams(Ui.dp(big ? Dim.CTA + Dim.S1 : Dim.CTRL), Ui.dp(big ? Dim.CTA + Dim.S1 : Dim.CTRL), Gravity.CENTER));
+            row.addView(cell, new LinearLayout.LayoutParams(0, -1, big ? 1.3f : 1f));
+            ctl.add(v);
+        }
+        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book) ap.skipBy(-ap.backSec * 1000L); else ap.setShuffle(!ap.shuffle()); });
+        Press.click(prev, Focus.SCALE, .94f, ap::prev);
+        Press.click(playBtn, Focus.SCALE, .94f, ap::toggle);
+        Press.click(next, Focus.SCALE, .94f, ap::next);
+        Press.click(repeat, Focus.SCALE, .94f, () -> { if (book) ap.skipBy(ap.fwdSec * 1000L); else ap.cycleRepeat(); });
+        seek.setOnClickListener(v -> ap.toggle());
+
+        // ---- second row: speed, sound, sleep timer, lyrics offset (small glass pills)
+        LinearLayout ex = new LinearLayout(a);
+        ex.setOrientation(LinearLayout.HORIZONTAL);
+        ex.setGravity(Gravity.CENTER);
+        ex.setClipChildren(false);
+        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTRL));
+        el.topMargin = Ui.dp(Dim.S1);
+        info.addView(ex, el);
+        speedBtn = pill(ex, "1,0×", () -> AudioPanels.tvSpeed(act, ap));
+        pill(ex, "Klang", () -> AudioPanels.tvSound(act, ap));
+        sleepBtn = pill(ex, "Timer", () -> AudioPanels.tvSleep(act, ap));
+        offBtn = pill(ex, "Versatz", this::offsetPanel);
+        mvBtn = pill(ex, "Musikvideo", () -> { // Spotify-like, only if the library has one
+            // the video with its own sound in the full player (song paused); the muted background video stays for "Cover"
+            if (mvView.on()) mvView.stop();
+            else if (mv != null) { ap.pause(); PlayerActivity.play(getContext(), mv.id, 0); return; }
+            mvBtn.setText(mvView.on() ? "Cover" : "Musikvideo");
+        });
+        mvBtn.setVisibility(GONE);
+
+        // ---- right side: tabs and panes
+        FrameLayout rc = new FrameLayout(a);
+        rc.setClipChildren(false);
+        LayoutParams rp = new LayoutParams(-1, -1);
+        rp.leftMargin = Ui.dp(Dim.EDGE + Dim.NOW_COVER + Dim.S4);
+        rp.rightMargin = Ui.dp(Dim.EDGE);
+        addView(rc, rp);
+        panes = new FrameLayout(a);
+        rc.addView(panes, new LayoutParams(-1, -1));
+        lyr = new LyricsView(a, lyricSize());
+        lyr.words = jf.prefs.getBoolean("lyricWords", true);
+        lyr.setClock(new LyricsView.Clock() {
+            @Override public long ms() { return ap.smoothPositionMs() + lyricOffsetMs; }
+            @Override public boolean live() { return ap.playing(); }
+        });
+        lyr.setVisibility(GONE);
+        panes.addView(lyr, new LayoutParams(-1, -1));
+        lyrMsg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        lyrMsg.setGravity(Gravity.CENTER);
+        panes.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
+        viz = new Viz(a);
+        viz.setVisibility(GONE);
+        LayoutParams vp = new LayoutParams(-1, -1);
+        vp.topMargin = Ui.dp(PANE_TOP);
+        vp.bottomMargin = Ui.dp(Dim.CTRL);
+        panes.addView(viz, vp);
+        vizMsg = Ui.text(a, "Der Visualizer ist ausgeschaltet.", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        vizMsg.setVisibility(GONE);
+        panes.addView(vizMsg, new LayoutParams(-2, -2, Gravity.CENTER));
+        qScroll = pane(a);
+        qList = new LinearLayout(a);
+        qList.setOrientation(LinearLayout.VERTICAL);
+        qScroll.addView(qList, new FrameLayout.LayoutParams(-1, -2));
+        infoScroll = pane(a);
+        infoList = new LinearLayout(a);
+        infoList.setOrientation(LinearLayout.VERTICAL);
+        infoScroll.addView(infoList, new FrameLayout.LayoutParams(-1, -2));
+
+        LinearLayout tabRow = new LinearLayout(a);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setClipChildren(false);
+        LayoutParams tp = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.START);
+        tp.topMargin = Ui.dp(Dim.S3);
+        rc.addView(tabRow, tp);
+        tabRow.setTag("tabs");
+        tabsRow = tabRow;
+
+        ap.addListener(this);
+        bind(true);
+    }
+
+    private final List<View> extra = new ArrayList<>();
+    private TextView speedBtn, sleepBtn, offBtn;
+
+    private TextView mvBtn;
+    private MusicVideoView mvView;
+    private String mvFor;
+    private Jf.Item mv;
+
+    /** Looks up the playing song's music video once per track; the pill appears only if there is one. */
+    private void checkVideo(AudioPlayer.Track t) {
+        final String key = t.id();
+        if (key.equals(mvFor)) return;
+        mvFor = key;
+        mv = null;
+        if (mvBtn.hasFocus()) offBtn.requestFocus();
+        mvView.stop();
+        mvBtn.setText("Musikvideo");
+        mvBtn.setVisibility(GONE);
+        if (book) return;
+        final String title = t.title, artist = t.artist;
+        new Thread(() -> {
+            Jf.Item v = null;
+            try { v = jf.musicVideoFor(title, artist); } catch (Exception ignored) {}
+            android.util.Log.i("ffmusicvideo", v != null ? "found for this song" : "none for this song");
+            final Jf.Item f = v;
+            post(() -> { if (destroyed || f == null || !key.equals(mvFor)) return; mv = f; mvBtn.setVisibility(VISIBLE); });
+        }, "ff-musicvideo").start();
+    }
+
+    private TextView pill(LinearLayout row, String s, Runnable r) {
+        TextView t = Ui.text(act, s, Dim.T_META, 0xFFE8E8EC, Ui.MEDIUM);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setBackground(Ui.box(0x1FFFFFFF, Dim.CTRL / 2f, 0, 0));
+        t.setOnFocusChangeListener((v, f) -> v.setBackground(Ui.box(f && Focus.kb ? 0x4DFFFFFF : 0x1FFFFFFF, Dim.CTRL / 2f, 0, 0)));
+        Press.click(t, Focus.SCALE, .95f, r);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL - Dim.S0));
+        if (row.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
+        row.addView(t, lp);
+        extra.add(t);
+        return t;
+    }
+
+    private void paintExtra() {
+        speedBtn.setText(AudioPanels.speedText(ap.speed()));
+        int m = ap.sleepMode();
+        sleepBtn.setText(m == 0 ? "Timer" : m == 1 ? AudioLogic.clock(ap.sleepLeftMs() + 999) : "Timer ✓");
+        offBtn.setVisibility(book ? GONE : VISIBLE);
+        if (book && offBtn.isFocused()) speedBtn.requestFocus();
+    }
+
+    /** TV: shift the lyrics against the music in 0.5-s steps (kept per track). */
+    private void offsetPanel() {
+        List<AudioPanels.Item> l = new ArrayList<>();
+        l.add(new AudioPanels.Item("Liedtext-Versatz", () -> lyricOffsetMs == 0 ? "0,0 s" : (lyricOffsetMs > 0 ? "+" : "−") + String.format(java.util.Locale.GERMAN, "%.1f s", Math.abs(lyricOffsetMs) / 1000f),
+                d -> setOffset(lyricOffsetMs + d * 500), () -> setOffset(0)));
+        AudioPanels.tvPanel(act, "Liedtext", l);
+    }
+
+    private void setOffset(long ms) {
+        lyricOffsetMs = Math.max(-10_000, Math.min(10_000, ms));
+        if (lyricOffsetMs == 0) jf.prefs.edit().remove("lyr_off_" + trackId).apply();
+        else jf.prefs.edit().putLong("lyr_off_" + trackId, lyricOffsetMs).apply();
+        lyr.kick();
+    }
+
+    /** Room above the lists and the visualizer: the tab row. */
+    private static final int PANE_TOP = Dim.S4 + Dim.CTRL;
+    private LinearLayout tabsRow;
+
+    private ScrollView pane(Activity a) {
+        ScrollView s = new ScrollView(a);
+        s.setVerticalScrollBarEnabled(false);
+        s.setOverScrollMode(OVER_SCROLL_NEVER);
+        s.setClipToPadding(false);
+        s.setPadding(0, Ui.dp(PANE_TOP), 0, Ui.dp(Dim.CTRL));
+        s.setVisibility(GONE);
+        panes.addView(s, new LayoutParams(-1, -1));
+        return s;
+    }
+
+    private Ico ctlIcon(int kind, float dp) {
+        Ico v = new Ico(act, kind, dp);
+        v.setColor(0xFFE8E8EC);
+        Focus.make(v, Dim.CTRL / 2f);
+        return v;
+    }
+
+    private float lyricSize() { int s = jf.prefs.getInt("lyricSize", 1); return s == 0 ? Dim.T_ROW : s == 2 ? Dim.T_PAGE : Dim.T_EPISODE; }
+
+    // ------------------------------------------------------------------ lifecycle
+    @Override void resume() {
+        resumed = true;
+        ap.addListener(this);
+        changed(AudioPlayer.TRACK | AudioPlayer.STATE | AudioPlayer.QUEUE); // catch up with what happened while paused
+        ui.removeCallbacks(clock);
+        ui.post(clock);
+        viz.run(tab == 1 && ap.playing());
+    }
+
+    @Override void pause() {
+        resumed = false;
+        ap.removeListener(this); // nothing to show while paused: no redraws in the background
+        ui.removeCallbacks(clock);
+        viz.run(false);
+    }
+
+    @Override void destroy() {
+        destroyed = true;
+        mvView.stop();
+        ap.removeListener(this);
+        ui.removeCallbacksAndMessages(null);
+        viz.run(false);
+        io.shutdownNow();
+        lyr.set(null);
+    }
+
+    void focusDefault() { playBtn.requestFocus(); }
+
+    @Override public void changed(int what) {
+        if (destroyed) return;
+        String before = trackId;
+        if ((what & AudioPlayer.TRACK) != 0) bind(false); // builds the list itself when the track changed
+        if ((what & AudioPlayer.QUEUE) != 0 && (tab == 2 || book) && java.util.Objects.equals(before, trackId)) buildList();
+        paintPlay();
+        viz.run(resumed && tab == vizTab() && ap.playing());
+        if ((what & AudioPlayer.STATE) != 0) tick(true);
+    }
+
+    private int vizTab() { return book ? -1 : 1; }
+
+    private final Runnable clock = new Runnable() {
+        @Override public void run() {
+            if (!resumed || destroyed) return;
+            tick(false);
+            ui.postDelayed(this, 100); // the lyrics run on their own frame loop (LyricsView.setClock)
+        }
+    };
+
+    private void tick(boolean force) {
+        long pos = ap.positionMs(), dur = ap.durationMs();
+        if (mvView.on()) { if (force) mvView.jumped(); mvView.sync(pos, ap.playing()); } // song controls steer the video
+        seek.set(dur > 0 ? (float) pos / dur : 0);
+        int sec = (int) (pos / 1000);
+        if (sec != shownSec || force) {
+            shownSec = sec;
+            tcur.setText(AudioLogic.clock(pos));
+            ttot.setText(AudioLogic.clock(dur));
+            if (ap.sleepMode() == 1) paintExtra();
+        }
+        if (lyr.getVisibility() == VISIBLE && lyrics != null) lyr.kick();
+        if (book) { AudioPlayer.Track t = ap.current(); if (t != null && t.chapMs.length > 0) { int c = ap.chapter(); if (c != chapShown) { chapShown = c; bindTexts(t); } } }
+    }
+
+    private int chapShown = -2;
+
+    private void paintPlay() {
+        playBtn.setKind(ap.wantsPlay() ? Ico.PAUSE : Ico.PLAY);
+        paintExtra();
+        shuffle.setColor(!book && ap.shuffle() ? 0xFFFFFFFF : 0xFFE8E8EC);
+        repeat.setKind(book ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
+        repeat.setColor(!book && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFE8E8EC);
+        shuffle.setAlpha(!book && !ap.shuffle() ? .7f : 1f);
+        repeat.setAlpha(!book && ap.repeat() == AudioLogic.REPEAT_OFF ? .7f : 1f);
+    }
+
+    // ------------------------------------------------------------------ track data
+    private void bind(boolean first) {
+        AudioPlayer.Track t = ap.current();
+        if (t == null) { onClose.run(); return; }
+        boolean nb = t.isBook();
+        if (first || nb != book) { book = nb; buildTabs(); shuffle.setKind(nb ? Ico.BACK : Ico.SHUFFLE); shuffle.setLabel(nb ? String.valueOf(ap.backSec) : ""); repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : ""); }
+        paintPlay();
+        if (t.id().equals(trackId) && !first) { bindTexts(t); return; }
+        trackId = t.id();
+        chapShown = -2;
+        lyricOffsetMs = jf.prefs.getLong("lyr_off_" + trackId, 0);
+        bindTexts(t);
+        Img.into(cover, MusicUi.pic(t.it, Dim.NOW_COVER));
+        Img.get(act, MusicUi.pic(t.it, Dim.NOW_COVER).url, b -> {
+            if (b == null || destroyed || !t.id().equals(trackId)) return;
+            accent = MusicUi.accent(b);
+            bg.set(cropTiny(b));
+            seek.color(MusicUi.light(accent));
+            viz.color(accent);
+        });
+        loadLyrics(t);
+        checkVideo(t);
+        if (!book) fetchDetail(t);
+        buildList();
+        buildInfo();
+    }
+
+    private static Bitmap cropTiny(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight(), ch = Math.min(h, w * 9 / 16);
+        Paint f = new Paint(Paint.FILTER_BITMAP_FLAG);
+        Bitmap o = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888); // tiny = blurred; 565 showed colour bands
+        new Canvas(o).drawBitmap(b, new Rect(0, (h - ch) / 2, w, (h - ch) / 2 + ch), new Rect(0, 0, 32, 18), f);
+        for (int s = 64; s <= 256; s *= 2) { // enlarge in steps: one bilinear jump 32 -> 1920 px looked like coarse pixels
+            Bitmap n = Bitmap.createBitmap(s, s * 9 / 16, Bitmap.Config.ARGB_8888);
+            new Canvas(n).drawBitmap(o, null, new Rect(0, 0, n.getWidth(), n.getHeight()), f);
+            o.recycle();
+            o = n;
+        }
+        return o;
+    }
+
+    private void bindTexts(AudioPlayer.Track t) {
+        title.setText(t.title);
+        if (book) {
+            artist.setText(t.artist.isEmpty() ? t.album : t.artist);
+            int c = ap.chapter();
+            String line;
+            if (t.chapMs.length > 0 && c >= 0) line = (t.chapName[c].isEmpty() ? "Kapitel " + (c + 1) : t.chapName[c]) + " · " + (c + 1) + "/" + t.chapMs.length;
+            else line = "Kapitel " + (t.bookIndex + 1) + (ap.q.size() > 1 ? " von " + ap.q.size() : "");
+            album.setText(line);
+        } else {
+            artist.setText(t.artist);
+            album.setText((t.album.isEmpty() ? "" : t.album + " · ") + (t.transcoded || !t.directOk() ? "Transkodiert" : "Direkt"));
+        }
+        chips.removeAllViews();
+        if (!jf.prefs.getBoolean("showQuality", true)) return;
+        if (book) {
+            long left = t.bookTotalMs > 0 ? t.bookTotalMs - ap.bookPositionMs() : t.runMs - ap.positionMs();
+            if (left > 0) chip(AudioLogic.left(left));
+            return;
+        }
+        String c = t.codec == null ? "" : t.codec.toUpperCase(java.util.Locale.ROOT);
+        if (c.isEmpty()) return;
+        boolean lossless = c.equals("FLAC") || c.equals("ALAC") || c.startsWith("PCM") || c.equals("WAV");
+        String badge = AudioLogic.badge(t.codec, t.bits, t.hz, 0); // "FLAC 24/96", or just the codec for lossy
+        chip(t.bitrate > 0 ? badge + " · " + AudioLogic.kbits(t.bitrate) : badge);
+        if (lossless && (t.bits >= 24 || t.hz > 48000)) chip("Hi-Res");
+    }
+
+    private void chip(String s) {
+        TextView c = Ui.text(act, s, Dim.T_CAPTION, 0xFFDCDCE2, Ui.MEDIUM);
+        c.setSingleLine(true);
+        c.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.HAIR), Ui.dp(Dim.S1), Ui.dp(Dim.HAIR));
+        c.setBackground(Ui.box(0, Dim.R_TAG, 0x52FFFFFF, MusicUi.line()));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        if (chips.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
+        chips.addView(c, lp);
+    }
+
+    /** The queue only knows what the list query carried; the full item brings the codec, bit depth, rates and size. */
+    private void fetchDetail(AudioPlayer.Track t) {
+        if (t.codec != null && t.bits > 0 && t.size > 0) return;
+        io.execute(() -> {
+            try {
+                JSONObject o = api.detail(t.id());
+                ui.post(() -> { if (destroyed) return; t.fill(o); if (t.id().equals(trackId)) { bindTexts(t); buildInfo(); } });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    // ------------------------------------------------------------------ lyrics
+    private void loadLyrics(AudioPlayer.Track t) {
+        lyrics = null;
+        lyr.set(null);
+        lyricsFor = t.id();
+        lyrMsg.setText("");
+        if (book) { return; }
+        lyrMsg.setText("Lädt …");
+        final String id = t.id();
+        io.execute(() -> {
+            String json = jf.lyrics(id);
+            Lyrics l = json == null ? null : Lyrics.fromJson(json);
+            boolean none = json == null || !json.contains("\"Lyrics\"") || json.contains("\"Lyrics\":[]");
+            ui.post(() -> {
+                if (destroyed || !id.equals(lyricsFor)) return;
+                lyrics = l;
+                lyr.set(l);
+                lyrMsg.setText(l != null ? "" : none ? "Kein Liedtext vorhanden." : "Liedtext ohne Zeitangaben.");
+                lyrMsg.setVisibility(l != null || tab != 0 ? GONE : VISIBLE);
+                tick(true);
+                if (l != null) words(id, l);
+            });
+        });
+    }
+
+    /** Word timing from our server (<origin of the status address>/words/<id>); lines are shown first, words swap in when they arrive. */
+    private void words(String id, Lyrics base) {
+        if (NO_WORDS.contains(id) || SystemClock.elapsedRealtime() < wordsRetryAt || !lyr.words) return;
+        final String url = statusUrl();
+        if (url == null) return;
+        WORDS.execute(() -> {
+            Lyrics w = null;
+            boolean none = false;
+            try {
+                String j = Lyrics.fetchWords(url, id);
+                w = j == null ? null : base.withWordsJson(j);
+                none = w == null;
+                wordFails = 0;
+            } catch (Exception e) { if (++wordFails >= 3) { wordFails = 0; wordsRetryAt = SystemClock.elapsedRealtime() + 600_000; } } // network trouble: pause 10 min
+            if (none) NO_WORDS.add(id);
+            final Lyrics f = w;
+            if (f != null) ui.post(() -> { if (!destroyed && id.equals(lyricsFor) && lyrics == base) { lyrics = f; lyr.swap(f); tick(true); } });
+        });
+    }
+
+    /** Pref "statusUrl" (set by the host from its settings), else http://<jellyfin host>:8095/status.json. */
+    private String statusUrl() {
+        String s = jf.prefs.getString("statusUrl", "");
+        if (!s.isEmpty()) return s;
+        try {
+            java.net.URI u = new java.net.URI(Jf.base);
+            return u.getHost() == null ? null : "http://" + u.getHost() + ":8095/status.json";
+        } catch (Exception e) { return null; }
+    }
+
+    // ------------------------------------------------------------------ tabs
+    private void buildTabs() {
+        tabsRow.removeAllViews();
+        tabs.clear();
+        String[] n = book ? new String[] {"Kapitel", "Info"} : new String[] {"Liedtext", "Visualizer", "Warteschlange", "Info"};
+        for (int i = 0; i < 4; i++) names[i] = i < n.length ? n[i] : null;
+        for (int i = 0; i < n.length; i++) {
+            final int idx = i;
+            TextView t = Ui.text(act, n[i], Dim.T_META, 0xFFA4A4AE, Ui.MEDIUM);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
+            t.setFocusable(true);
+            t.setClickable(true);
+            t.setOnFocusChangeListener((v, f) -> { if (f) selectTab(idx); else paintTabs(); });
+            Press.click(t, 1f, .96f, () -> selectTab(idx));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL));
+            if (i > 0) lp.leftMargin = Ui.dp(Dim.S0);
+            tabsRow.addView(t, lp);
+            tabs.add(t);
+        }
+        tab = Math.min(tab, n.length - 1);
+        if (book) tab = 0;
+        showPane();
+    }
+
+    private void paintTabs() {
+        for (int i = 0; i < tabs.size(); i++) {
+            TextView t = (TextView) tabs.get(i);
+            boolean on = i == tab;
+            t.setBackground(on ? Ui.box(0x1FFFFFFF, Dim.CTRL / 2f, 0, 0) : t.isFocused() && Focus.kb ? Ui.box(0x14FFFFFF, Dim.CTRL / 2f, 0, 0) : null);
+            t.setTextColor(on ? 0xFFFFFFFF : 0xFFA4A4AE);
+        }
+    }
+
+    private void selectTab(int i) {
+        if (i == tab && panes.getChildCount() > 0 && paneOf(i) != null && paneOf(i).getVisibility() == VISIBLE) { paintTabs(); return; }
+        tab = i;
+        showPane();
+    }
+
+    /** Pane view that belongs to tab index i of the current tab set. */
+    private View paneOf(int i) {
+        if (book) return i == 0 ? qScroll : infoScroll;
+        return i == 0 ? lyr : i == 1 ? viz : i == 2 ? qScroll : infoScroll;
+    }
+
+    private void showPane() {
+        View[] all = {lyr, viz, qScroll, infoScroll, lyrMsg, vizMsg};
+        for (View v : all) v.setVisibility(GONE);
+        View p = paneOf(tab);
+        p.setVisibility(VISIBLE);
+        p.setAlpha(0f);
+        p.animate().alpha(1f).setDuration(200).start();
+        if (!book && tab == 0) lyrMsg.setVisibility(lyrics == null ? VISIBLE : GONE);
+        if (!book && tab == 1) {
+            boolean off = jf.prefs.getInt("vizStyle", 0) == 2;
+            viz.setVisibility(off ? GONE : VISIBLE);
+            vizMsg.setVisibility(off ? VISIBLE : GONE);
+        }
+        if (p == qScroll) buildList();
+        if (p == infoScroll) buildInfo();
+        paintTabs();
+        viz.run(resumed && !book && tab == 1 && ap.playing());
+        tick(true);
+    }
+
+    // ------------------------------------------------------------------ queue / chapters
+    private void buildList() {
+        qList.removeAllViews();
+        list.clear();
+        if (destroyed || qScroll.getVisibility() != VISIBLE && !(tab == 2 || book)) return;
+        AudioPlayer.Track cur = ap.current();
+        if (cur == null) return;
+        if (book) { buildChapters(cur); return; }
+        TextView h = Ui.text(act, "Als Nächstes", Dim.T_META, MusicUi.INK3, Ui.MEDIUM);
+        h.setPadding(Ui.dp(Dim.S0), 0, 0, Ui.dp(Dim.S1));
+        qList.addView(h, new LinearLayout.LayoutParams(-1, -2));
+        qList.addView(queueRow(cur, ap.q.index(), true), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
+        int n = 0;
+        List<Integer> up = ap.q.upcoming();
+        for (int i : up) {
+            if (n++ >= 80) break;
+            qList.addView(queueRow(ap.q.items.get(i), i, false), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
+        }
+        if (up.size() > 80) {
+            TextView more = Ui.text(act, "… und " + (up.size() - 80) + " weitere", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+            more.setPadding(Ui.dp(Dim.S0), Ui.dp(Dim.S1), 0, 0);
+            qList.addView(more, new LinearLayout.LayoutParams(-1, -2));
+        }
+        // what happens after the last track: a real switch (OK toggles "similar tracks" on or off)
+        TextView foot = Ui.text(act, footText(), Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        foot.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1), Ui.dp(Dim.S1H), Ui.dp(Dim.S1));
+        foot.setFocusable(true);
+        foot.setClickable(true);
+        foot.setOnFocusChangeListener((v, f) -> foot.setBackground(f && Focus.kb ? Ui.box(0x26FFFFFF, Dim.R_CARD, 0, 0) : null));
+        Press.click(foot, 1f, .97f, () -> { ap.setAutoMix(!ap.autoMix); foot.setText(footText()); });
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, -2);
+        fl.topMargin = Ui.dp(Dim.S1);
+        qList.addView(foot, fl);
+        list.add(foot);
+        // keep the current track's row first in the focus order: rows were added by queueRow
+    }
+
+    private String footText() { return ap.autoMix ? "Danach: Ähnliche Titel" : "Danach: Ende der Wiedergabe"; }
+
+    private View queueRow(AudioPlayer.Track t, int itemIdx, boolean current) {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(Ui.dp(Dim.S1), 0, Ui.dp(Dim.S1H), 0);
+        r.setBackground(current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null);
+        r.setFocusable(true);
+        r.setClickable(true);
+        r.setOnFocusChangeListener((v, f) -> r.setBackground(f && Focus.kb ? Ui.box(0x33FFFFFF, Dim.R_CARD, 0, 0) : current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
+        RoundImage c = MusicUi.cover(act, t.it, Dim.CTRL, Dim.R_SMALL);
+        r.addView(c, new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL)));
+        LinearLayout tx = new LinearLayout(act);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(MusicUi.text(act, t.title, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(MusicUi.text(act, t.artist, Dim.T_META, MusicUi.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
+        xl.leftMargin = Ui.dp(Dim.S1H);
+        r.addView(tx, xl);
+        TextView d = Ui.text(act, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        r.addView(d, new LinearLayout.LayoutParams(-2, -2));
+        Press.click(r, 1f, .97f, () -> { if (!current) ap.jumpTo(itemIdx); });
+        list.add(r);
+        return r;
+    }
+
+    /** Audiobook: chapters of the file (names and start times) or, for a book made of files, the files in order. */
+    private void buildChapters(AudioPlayer.Track cur) {
+        if (cur.chapMs.length > 0) {
+            int now = ap.chapter();
+            for (int i = 0; i < Math.min(cur.chapMs.length, 400); i++) {
+                final int k = i;
+                String nm = cur.chapName[i].isEmpty() ? "Kapitel " + (i + 1) : cur.chapName[i];
+                qList.addView(chapterRow(nm, AudioLogic.clock(cur.chapMs[i]), i == now, () -> ap.seekTo(cur.chapMs[k])), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTA)));
+            }
+        } else {
+            int now = ap.q.index();
+            for (int i = 0; i < Math.min(ap.q.size(), 400); i++) {
+                final int k = i;
+                AudioPlayer.Track t = ap.q.items.get(i);
+                qList.addView(chapterRow(t.title.isEmpty() ? "Kapitel " + (i + 1) : t.title, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", i == now, () -> ap.jumpTo(k)), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTA)));
+            }
+        }
+        if (!list.isEmpty()) {
+            int now = cur.chapMs.length > 0 ? Math.max(0, ap.chapter()) : Math.max(0, ap.q.index());
+            chapterFocus = Math.min(now, list.size() - 1);
+        }
+    }
+
+    private int chapterFocus;
+
+    private View chapterRow(String name, String time, boolean current, Runnable go) {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
+        r.setBackground(current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null);
+        r.setFocusable(true);
+        r.setClickable(true);
+        r.setOnFocusChangeListener((v, f) -> r.setBackground(f && Focus.kb ? Ui.box(0x33FFFFFF, Dim.R_CARD, 0, 0) : current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
+        TextView n = MusicUi.text(act, name, Dim.T_BODY, current ? 0xFFFFFFFF : 0xFFE0E0E4, current ? Ui.BOLD : Ui.MEDIUM);
+        r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(Ui.text(act, time, Dim.T_META, MusicUi.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        Press.click(r, 1f, .97f, go);
+        list.add(r);
+        return r;
+    }
+
+    // ------------------------------------------------------------------ info
+    private void buildInfo() {
+        infoList.removeAllViews();
+        AudioPlayer.Track t = ap.current();
+        if (t == null) return;
+        List<String[]> rows = new ArrayList<>();
+        if (book) {
+            rows.add(new String[] {"Titel", t.album.isEmpty() ? t.title : t.album});
+            if (!t.artist.isEmpty()) rows.add(new String[] {"Autor", t.artist});
+            if (t.it.year > 0) rows.add(new String[] {"Jahr", String.valueOf(t.it.year)});
+            if (t.bookTotalMs > 0) rows.add(new String[] {"Gesamtdauer", AudioLogic.clock(t.bookTotalMs)});
+            if (t.chapMs.length > 0) rows.add(new String[] {"Kapitel", String.valueOf(t.chapMs.length)});
+            else if (ap.q.size() > 1) rows.add(new String[] {"Kapitel", String.valueOf(ap.q.size())});
+        } else {
+            rows.add(new String[] {"Album", t.album});
+            rows.add(new String[] {"Künstler", t.artist});
+            if (t.it.year > 0) rows.add(new String[] {"Jahr", String.valueOf(t.it.year)});
+            rows.add(new String[] {"Genre", t.genre});
+        }
+        String codec = t.codec == null ? "" : t.codec.toUpperCase(java.util.Locale.ROOT);
+        rows.add(new String[] {"Format", codec.equals("VORBIS") ? "OGG" : codec});
+        if (t.bitrate > 0) rows.add(new String[] {"Bitrate", AudioLogic.kbits(t.bitrate)});
+        if (t.bits > 0) rows.add(new String[] {"Bittiefe", t.bits + " Bit"});
+        if (t.hz > 0) rows.add(new String[] {"Abtastrate", (t.hz % 1000 == 0 ? String.valueOf(t.hz / 1000) : String.format(java.util.Locale.GERMAN, "%.1f", t.hz / 1000f)) + " kHz"});
+        if (t.channels > 0) rows.add(new String[] {"Kanäle", AudioLogic.channels(t.channels)});
+        if (t.size > 0) rows.add(new String[] {"Dateigröße", String.format(java.util.Locale.GERMAN, "%.1f MB", t.size / 1048576.0)});
+        rows.add(new String[] {"Wiedergabe", t.transcoded || !t.directOk() ? "Transkodiert" : "Direkt"});
+        if (!book && t.plays > 0) rows.add(new String[] {"Wiedergaben", t.plays + "×"});
+        for (String[] r : rows) {
+            if (r[1] == null || r[1].isEmpty()) continue;
+            LinearLayout line = new LinearLayout(act);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            TextView k = Ui.text(act, r[0], Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+            TextView v = Ui.text(act, r[1], Dim.T_BODY, 0xFFF2F2F4, Ui.MEDIUM);
+            line.addView(k, new LinearLayout.LayoutParams(Ui.dp(Dim.PANEL_W / 2), -2));
+            LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(0, -2, 1f);
+            vl.leftMargin = Ui.dp(Dim.S1H);
+            line.addView(v, vl);
+            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
+            ll.leftMargin = Ui.dp(Dim.S0);
+            ll.bottomMargin = Ui.dp(Dim.S1);
+            infoList.addView(line, ll);
+        }
+    }
+
+    // ------------------------------------------------------------------ keys
+    @Override
+    boolean handleKey(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (k == KeyEvent.KEYCODE_BACK) {
+            if (down) { backDown = true; onClose.run(); return true; }
+            boolean r = backDown;
+            backDown = false;
+            return r;
+        }
+        switch (k) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: if (down && e.getRepeatCount() == 0) ap.toggle(); return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: if (down) ap.play(); return true;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: if (down) ap.pause(); return true;
+            case KeyEvent.KEYCODE_MEDIA_NEXT: if (down) ap.next(); return true;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (down) ap.prev(); return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) ap.skipBy(book ? ap.fwdSec * 1000L : 10_000); return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) ap.skipBy(book ? -ap.backSec * 1000L : -10_000); return true;
+            default:
+        }
+        if (!Dpad.isArrow(k)) return false;
+        if (!down) return true;
+        View f = act.getCurrentFocus();
+        if (f == null || !f.isAttachedToWindow() || !(ctl.contains(f) || f == seek || tabs.contains(f) || list.contains(f) || extra.contains(f))) { playBtn.requestFocus(); return true; }
+        if (ctl.contains(f)) {
+            int i = ctl.indexOf(f);
+            if (k == Dpad.LEFT && i > 0) ctl.get(i - 1).requestFocus();
+            else if (k == Dpad.RIGHT) { if (i < ctl.size() - 1) ctl.get(i + 1).requestFocus(); else if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
+            else if (k == Dpad.UP) seek.requestFocus();
+            else if (k == Dpad.DOWN) extra.get(0).requestFocus();
+        } else if (extra.contains(f)) {
+            List<View> vis = new ArrayList<>();
+            for (View v : extra) if (v.getVisibility() == VISIBLE) vis.add(v);
+            int i = vis.indexOf(f);
+            if (k == Dpad.LEFT && i > 0) vis.get(i - 1).requestFocus();
+            else if (k == Dpad.RIGHT) { if (i < vis.size() - 1) vis.get(i + 1).requestFocus(); else if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
+            else if (k == Dpad.UP) playBtn.requestFocus();
+        } else if (f == seek) {
+            if (k == Dpad.LEFT || k == Dpad.RIGHT) {
+                long step = book ? (k == Dpad.LEFT ? -ap.backSec : ap.fwdSec) * 1000L : (k == Dpad.LEFT ? -10_000 : 10_000);
+                ap.skipBy(step * (e.getRepeatCount() > 6 ? 3 : 1));
+                tick(true);
+            } else if (k == Dpad.UP) { if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
+            else playBtn.requestFocus();
+        } else if (tabs.contains(f)) {
+            int i = tabs.indexOf(f);
+            if (k == Dpad.LEFT) { if (i > 0) tabs.get(i - 1).requestFocus(); else playBtn.requestFocus(); }
+            else if (k == Dpad.RIGHT) { if (i < tabs.size() - 1) tabs.get(i + 1).requestFocus(); }
+            else if (k == Dpad.DOWN) {
+                if (!list.isEmpty() && paneOf(tab) == qScroll) list.get(book ? Math.min(chapterFocus, list.size() - 1) : 0).requestFocus();
+                else if (paneOf(tab) == infoScroll) infoScroll.smoothScrollBy(0, Ui.dp(Dim.PANEL_W / 2));
+                else playBtn.requestFocus();
+            }
+        } else { // list
+            int i = list.indexOf(f);
+            if (k == Dpad.UP) { if (i > 0) { list.get(i - 1).requestFocus(); keep(list.get(i - 1)); } else tabs.get(tab).requestFocus(); }
+            else if (k == Dpad.DOWN) { if (i < list.size() - 1) { list.get(i + 1).requestFocus(); keep(list.get(i + 1)); } }
+            else if (k == Dpad.LEFT) playBtn.requestFocus();
+        }
+        return true;
+    }
+
+    /** Scrolls the list so that `v` is fully visible. */
+    private void keep(View v) {
+        int top = v.getTop() - qScroll.getScrollY(), bottom = v.getBottom() - qScroll.getScrollY(), h = qScroll.getHeight() - Ui.dp(PANE_TOP + Dim.CTRL);
+        if (top < 0) qScroll.smoothScrollBy(0, top - Ui.dp(Dim.S1));
+        else if (bottom > h) qScroll.smoothScrollBy(0, bottom - h + Ui.dp(Dim.S1));
+    }
+
+    // ------------------------------------------------------------------ small views
+    /** Background: the cover shrunk to 32 x 18 and drawn up to full size (soft by itself), then 62 % black on top. */
+    private static final class Bg extends View {
+        private Bitmap bm;
+        private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Rect dst = new Rect();
+        Bg(android.content.Context c) { super(c); }
+        void set(Bitmap b) { bm = b; invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            if (bm != null) { dst.set(0, 0, getWidth(), getHeight()); c.drawBitmap(bm, null, dst, p); }
+            c.drawColor(0x9E000000);
+        }
+    }
+
+    /** Seek bar: 4 dp track (6 dp and a knob while focused). */
+    private static final class Seek extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private float frac;
+        private int fill = 0xE6E4A0D6;
+        Seek(android.content.Context c) { super(c); }
+        void set(float f) { f = Math.max(0, Math.min(1, f)); if (Math.abs(f - frac) < .0003f) return; frac = f; invalidate(); }
+        void color(int c) { fill = c; invalidate(); }
+        @Override protected void onFocusChanged(boolean g, int d, Rect rr) { super.onFocusChanged(g, d, rr); invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = Ui.dp(isFocused() && Focus.kb ? Dim.S0 + Dim.NUDGE : Dim.S0), y = (getHeight() - h) / 2f;
+            p.setColor(0x2EFFFFFF);
+            r.set(0, y, w, y + h);
+            c.drawRoundRect(r, h / 2, h / 2, p);
+            p.setColor(fill);
+            r.set(0, y, Math.max(h, w * frac), y + h);
+            c.drawRoundRect(r, h / 2, h / 2, p);
+            if (isFocused() && Focus.kb) { p.setColor(0xFFFFFFFF); c.drawCircle(Math.max(h / 2, w * frac), getHeight() / 2f, Ui.dp(Dim.S0 + Dim.NUDGE), p); }
+        }
+    }
+
+    /**
+     * Visualizer. Android's own Visualizer needs the RECORD_AUDIO permission (which a TV app cannot ask for), so this is the preview's
+     * soft animation of bars (or waves) in the cover colors: 30 frames per second at most, only while this pane is visible and music plays.
+     */
+    private final class Viz extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private float[] h = new float[40];
+        private boolean on, waves;
+        private int c0 = 0xFF6A1B62, c1 = 0xFFF06AD4;
+        private boolean built;
+        private final Runnable step = new Runnable() { @Override public void run() { if (!on) return; invalidate(); postDelayed(this, 33); } };
+
+        Viz(Activity a) { super(a); waves = jf.prefs.getInt("vizStyle", 0) == 1; p.setStrokeCap(Paint.Cap.ROUND); java.util.Arrays.fill(h, .05f); }
+        void color(int accent) { c0 = darker(accent); c1 = MusicUi.light(accent); built = false; invalidate(); }
+        private int darker(int c) { return android.graphics.Color.rgb(android.graphics.Color.red(c) * 6 / 10, android.graphics.Color.green(c) * 6 / 10, android.graphics.Color.blue(c) * 6 / 10); }
+        void run(boolean go) {
+            if (go == on) return;
+            on = go;
+            if (go) waves = jf.prefs.getInt("vizStyle", 0) == 1; // read once per start, not every frame
+            removeCallbacks(step);
+            if (go) post(step);
+            invalidate();
+        }
+        @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { built = false; }
+        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); }
+        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (on) post(step); }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), hh = getHeight();
+            if (w == 0) return;
+            if (!built) { p.setShader(new LinearGradient(0, hh, 0, 0, c0, c1, Shader.TileMode.CLAMP)); built = true; }
+            double t = SystemClock.uptimeMillis() / 1000.0;
+            int n = h.length;
+            double kick = Math.pow(Math.max(0, Math.sin(t * 2.1)), 3);
+            for (int i = 0; i < n; i++) {
+                double tg = on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
+                tg = Math.max(.05, Math.min(1, tg));
+                h[i] += (tg - h[i]) * .2f;
+            }
+            if (waves) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dp(Dim.S0));
+                path.reset();
+                for (int i = 0; i < n; i++) {
+                    float x = w * (i + .5f) / n, y = hh * (1 - h[i]) * .9f + hh * .05f;
+                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                }
+                c.drawPath(path, p);
+                return;
+            }
+            float gap = w / (float) n, lw = gap * .52f;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(lw);
+            for (int i = 0; i < n; i++) {
+                float x = gap * (i + .5f), base = hh - lw / 2 - 2, top = base - Math.max(0, h[i] * (hh - lw - 6) - lw);
+                c.drawLine(x, base, x, top, p);
+            }
+        }
+    }
+}

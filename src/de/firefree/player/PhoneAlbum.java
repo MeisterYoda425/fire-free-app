@@ -1,0 +1,488 @@
+package de.firefree.player;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+/**
+ * Album, artist or playlist page of the phone (not in the preview: derived from the TV page AlbumView, laid out like the other phone
+ * pages). Cover, title, Abspielen / Zufall / +, for an artist a row of albums, then the track list; a tap plays the list from there.
+ * Pushed with a.push(...); the back button at the top left pops it.
+ */
+final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
+    static final int ALBUM = 0, ARTIST = 1, PLAYLIST = 2, LIKED = 3, MIX = 4; // LIKED: "Lieblingssongs"; MIX: a smart mix (query in the id)
+
+    /** Smart mixes like Symfonium: name, subtitle, Jellyfin query, two gradient colours. */
+    static final String[][] MIXES = {
+            {"Meistgehört", "Deine Dauerbrenner", "&Filters=IsPlayed&SortBy=PlayCount&SortOrder=Descending&Limit=100", "FFE0503A", "FFF2A65A"},
+            {"Neu hinzugefügt", "Frisch in deiner Sammlung", "&SortBy=DateCreated&SortOrder=Descending&Limit=100", "FF1E8C6E", "FF7ED6B5"},
+            {"Nie gehört", "Entdecke deine eigene Musik", "&Filters=IsUnplayed&SortBy=Random&Limit=100", "FF2B5BE0", "FF8FB0F5"},
+            {"Zufallsmix", "100 Songs, jedes Mal neu", "&SortBy=Random&Limit=100", "FF8A2BE0", "FFE07ACF"},
+            {"Vergessene Perlen", "Lange nicht mehr gehört", "&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Ascending&Limit=100", "FF5A6270", "FFB8C0CC"},
+            {"60er", "Sechziger-Mix", "&Years=1960,1961,1962,1963,1964,1965,1966,1967,1968,1969&SortBy=Random&Limit=100", "FFC97A1E", "FFF0C36A"},
+            {"70er", "Siebziger-Mix", "&Years=1970,1971,1972,1973,1974,1975,1976,1977,1978,1979&SortBy=Random&Limit=100", "FFB5562B", "FFE8A06A"},
+            {"80er", "Achtziger-Mix", "&Years=1980,1981,1982,1983,1984,1985,1986,1987,1988,1989&SortBy=Random&Limit=100", "FFD02E7A", "FF6A3BD6"},
+            {"90er", "Neunziger-Mix", "&Years=1990,1991,1992,1993,1994,1995,1996,1997,1998,1999&SortBy=Random&Limit=100", "FF1E9AD0", "FF7A3BD6"},
+            {"2000er", "Nullerjahre-Mix", "&Years=2000,2001,2002,2003,2004,2005,2006,2007,2008,2009&SortBy=Random&Limit=100", "FF2BB07A", "FF1E6BD0"},
+            {"2010er", "Zehnerjahre-Mix", "&Years=2010,2011,2012,2013,2014,2015,2016,2017,2018,2019&SortBy=Random&Limit=100", "FFE0A82B", "FFE0503A"},
+            {"2020er", "Das Neueste", "&Years=2020,2021,2022,2023,2024,2025,2026,2027,2028,2029&SortBy=Random&Limit=100", "FF00A8A8", "FF8A2BE0"},
+    };
+
+    /** The item that opens mix i. */
+    static JSONObject mixItem(int i) {
+        try { return new JSONObject().put("Id", "mix:" + MIXES[i][2]).put("Name", MIXES[i][0]).put("Type", "Playlist").put("Mix", i); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    static android.graphics.drawable.GradientDrawable mixTile(int i, float radiusPx) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[] {(int) Long.parseLong(MIXES[i][3], 16), (int) Long.parseLong(MIXES[i][4], 16)});
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    /** The item that opens the Lieblingssongs page. */
+    static JSONObject likedItem() {
+        try { return new JSONObject().put("Id", "liked").put("Name", "Lieblingssongs").put("Type", "Playlist"); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    final PhoneActivity a;
+    private final AudioPlayer ap;
+    private final MusicApi api;
+    private final int kind;
+    private final JSONObject item;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-pa-net"); t.setDaemon(true); return t; });
+    private final MusicUi.Amb amb;
+    private final ListView list;
+    private final RoundImage cover;
+    private final TextView meta, msg, tracksLabel;
+    private final Ico plus;
+    private final LinearLayout albumsSec;
+    private final LinearLayout albumsRow;
+    private final List<AudioPlayer.Track> tracks = new ArrayList<>();
+    private final Adapter adapter = new Adapter();
+    private boolean destroyed, shownOnce, coverSet;
+
+    PhoneAlbum(PhoneActivity a, int kind, JSONObject item) {
+        super(a);
+        this.a = a;
+        this.kind = kind;
+        this.item = item;
+        ap = AudioPlayer.get(a, a.jf);
+        api = new MusicApi(a.jf);
+        setBackgroundColor(Ui.BG);
+        Jf.Item it = Jf.item(item);
+        if (kind == PLAYLIST) PhoneMusic.markSeen(a.jf, it.id); // "Zuletzt" order of the Playlists tab
+
+        amb = new MusicUi.Amb(a);
+        addView(amb, new LayoutParams(-1, Ui.dp(520), Gravity.TOP));
+
+        list = new ListView(a);
+        list.setDivider(null);
+        list.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        list.setVerticalScrollBarEnabled(false);
+        list.setOverScrollMode(OVER_SCROLL_NEVER);
+        list.setClipToPadding(false);
+        list.setPadding(0, 0, 0, P.pageEnd());
+        list.setCacheColorHint(0);
+        addView(list, new LayoutParams(-1, -1));
+
+        // ---- header (the first row of the list)
+        LinearLayout hd = new LinearLayout(a);
+        hd.setOrientation(LinearLayout.VERTICAL);
+        hd.setGravity(Gravity.CENTER_HORIZONTAL);
+        hd.setClipChildren(false);
+        hd.setPadding(Ui.dp(P.EDGE), P.top + Ui.dp(P.TOP_GAP + 52), Ui.dp(P.EDGE), 0);
+        int screenDp = Math.round(getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
+        int cw = Math.min(screenDp - 2 * P.EDGE - 24, kind == ARTIST ? 200 : 260);
+        cover = new RoundImage(a, Ui.dp(kind == ARTIST ? cw / 2f : 12));
+        FrameLayout cbox = new FrameLayout(a);
+        cbox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        hd.addView(cbox, new LinearLayout.LayoutParams(Ui.dp(cw), Ui.dp(cw)));
+        if (it.primaryTag != null || kind == ALBUM) {
+            Jf.Pic pic = MusicUi.pic(it, cw * 2);
+            Img.into(cover, pic);
+            Img.get(a, pic.url, b -> { if (b != null && !destroyed) amb.set(MusicUi.accent(b)); });
+        } else if (kind == ARTIST) { // no picture: initials on a round tile
+            cbox.setBackground(Ui.oval(Ui.TILE, 0, 0));
+            TextView ini = Ui.text(a, MusicUi.initials(it.name), 56, Ui.INK3, Ui.BOLD);
+            ini.setGravity(Gravity.CENTER);
+            cbox.addView(ini, new FrameLayout.LayoutParams(-1, -1));
+        } else if (kind == LIKED) { // Spotify-like tile: violet gradient with a white heart
+            cover.setVisibility(GONE); // the empty cover would paint grey over the gradient
+            cbox.setBackground(likedTile(Ui.dp(12)));
+            PhoneNowIcon h = new PhoneNowIcon(a, PhoneNowIcon.HEART, cw * .38f);
+            h.setColor(0xFFFFFFFF);
+            cbox.addView(h, new FrameLayout.LayoutParams(-1, -1));
+        } else if (kind == MIX) { // gradient with the mix name, like Spotify's "Made for you" tiles
+            cover.setVisibility(GONE);
+            cbox.setBackground(mixTile(item.optInt("Mix"), Ui.dp(12)));
+            TextView mt = Ui.text(a, it.name, 34, 0xFFFFFFFF, Ui.BOLD);
+            mt.setGravity(Gravity.CENTER);
+            cbox.addView(mt, new FrameLayout.LayoutParams(-1, -1));
+        } // a playlist without a picture gets the first track's cover once the tracks are there
+        TextView kindLabel = Ui.text(a, kind == ALBUM ? "ALBUM" : kind == ARTIST ? "KÜNSTLER" : "PLAYLIST", 11, 0xFF9A9AA2, Ui.BOLD);
+        if (kind == LIKED) kindLabel.setText("DEINE FAVORITEN");
+        if (kind == MIX) kindLabel.setText("MIX FÜR DICH");
+        kindLabel.setLetterSpacing(.08f);
+        LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
+        kl.topMargin = Ui.dp(20);
+        hd.addView(kindLabel, kl);
+        TextView title = Ui.text(a, it.name, P.T_PAGE - 4, Ui.TEXT, Ui.BOLD);
+        title.setGravity(Gravity.CENTER);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = Ui.dp(4);
+        hd.addView(title, tl);
+        if (kind == ALBUM && it.artist != null && !it.artist.isEmpty()) {
+            TextView who = MusicUi.text(a, it.artist, 16, 0xFFD6D6DC, Ui.REGULAR);
+            who.setGravity(Gravity.CENTER);
+            hd.addView(who, new LinearLayout.LayoutParams(-1, -2));
+        }
+        meta = MusicUi.text(a, kind == ALBUM ? AudioLogic.albumLine(it.year, item.optInt("ChildCount"), item.optLong("RunTimeTicks") / Lyrics.MS) : "", P.T_META, 0xFF9A9AA2, Ui.REGULAR);
+        meta.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);
+        ml.topMargin = Ui.dp(4);
+        hd.addView(meta, ml);
+
+        LinearLayout btns = new LinearLayout(a);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout play = new LinearLayout(a);
+        play.setGravity(Gravity.CENTER);
+        play.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
+        Ico pi = new Ico(a, Ico.PLAY, 16);
+        pi.setColor(0xFF000000);
+        play.addView(pi, new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
+        TextView pt = Ui.text(a, "Abspielen", 15, 0xFF000000, Ui.BOLD);
+        LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(-2, -2);
+        ptl.leftMargin = Ui.dp(8);
+        play.addView(pt, ptl);
+        PhoneNowPlaying.tap(play, () -> playAll(false));
+        btns.addView(play, new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f));
+        Ico sh = round(Ico.SHUFFLE);
+        PhoneNowPlaying.tap(sh, () -> playAll(true));
+        plus = round(Ico.PLUS);
+        PhoneNowPlaying.tap(plus, this::queueAll);
+        View[] extra = {sh, plus};
+        if (kind != ARTIST) { // download the whole album / playlist: arrow, progress ring, done
+            DlButton dl = DlButton.button(a, 20);
+            dl.setBackground(Glass.circle());
+            dl.setContentDescription("Herunterladen");
+            dl.bind(() -> DlButton.idsOf(downloadEntries()));
+            PhoneNowPlaying.tap(dl, () -> DlButton.tap(a, it.name, downloadEntries()));
+            extra = new View[] {sh, plus, dl};
+        }
+        for (View v : extra) {
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));
+            rp.leftMargin = Ui.dp(10);
+            btns.addView(v, rp);
+        }
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = Ui.dp(20);
+        hd.addView(btns, bp);
+
+        albumsSec = new LinearLayout(a);
+        albumsSec.setOrientation(LinearLayout.VERTICAL);
+        albumsSec.setClipChildren(false);
+        albumsSec.setVisibility(GONE);
+        TextView al = Ui.text(a, "Alben", P.T_ROW, Ui.TEXT, Ui.BOLD);
+        albumsSec.addView(al, new LinearLayout.LayoutParams(-1, -2));
+        HorizontalScrollView hs = new HorizontalScrollView(a);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(OVER_SCROLL_NEVER);
+        albumsRow = new LinearLayout(a);
+        albumsRow.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(albumsRow, new FrameLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.topMargin = Ui.dp(12);
+        hl.leftMargin = hl.rightMargin = -Ui.dp(P.EDGE); // the row runs to the screen edges
+        albumsSec.addView(hs, hl);
+        albumsRow.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
+        LinearLayout.LayoutParams asl = new LinearLayout.LayoutParams(-1, -2);
+        asl.topMargin = Ui.dp(28);
+        hd.addView(albumsSec, asl);
+
+        tracksLabel = Ui.text(a, kind == ARTIST ? "Titel" : "", P.T_ROW, Ui.TEXT, Ui.BOLD);
+        tracksLabel.setVisibility(kind == ARTIST ? VISIBLE : GONE);
+        LinearLayout.LayoutParams tlb = new LinearLayout.LayoutParams(-1, -2);
+        tlb.topMargin = Ui.dp(24);
+        hd.addView(tracksLabel, tlb);
+        msg = Ui.text(a, "Lädt …", P.T_BODY, Ui.INK3, Ui.REGULAR);
+        msg.setVisibility(GONE); // only shown when the cache and the server are both slow (load())
+        LinearLayout.LayoutParams msl = new LinearLayout.LayoutParams(-2, -2);
+        msl.topMargin = Ui.dp(24);
+        hd.addView(msg, msl);
+        list.addHeaderView(hd, null, false);
+        list.setAdapter(adapter);
+
+        // ---- back button (floats over the list)
+        Ico back = new Ico(a, Ico.LEFT, 22);
+        back.setColor(0xFFFFFFFF);
+        back.setBackground(Ui.oval(0x99000000, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
+        PhoneNowPlaying.tap(back, a::back);
+        LayoutParams bl = new LayoutParams(Ui.dp(40), Ui.dp(40), Gravity.TOP | Gravity.START);
+        bl.leftMargin = Ui.dp(P.EDGE);
+        bl.topMargin = P.top + Ui.dp(P.TOP_GAP);
+        addView(back, bl);
+
+        ap.addListener(this);
+        load();
+    }
+
+    private Ico round(int kind) {
+        Ico v = new Ico(a, kind, P.ICON);
+        v.setBackground(Glass.circle());
+        v.setColor(0xFFF0F0F2);
+        return v;
+    }
+
+    @Override boolean handleKey(KeyEvent e) { return false; }
+
+    @Override void destroy() {
+        destroyed = true;
+        ap.removeListener(this);
+        ui.removeCallbacksAndMessages(null);
+        io.shutdownNow();
+    }
+
+    @Override void resume() { adapter.notifyDataSetChanged(); }
+
+    @Override public void changed(int what) {
+        if (!destroyed && (what & (AudioPlayer.TRACK | AudioPlayer.STATE)) != 0) adapter.notifyDataSetChanged();
+    }
+
+    // ------------------------------------------------------------------ data
+    /** Stored page first (instant), then the server in the background; a differing answer rebuilds the list in place (scroll position stays). */
+    private void load() {
+        final String id = item.optString("Id");
+        final String key = api.pageKey(kind, id);
+        ui.postDelayed(() -> { if (!destroyed && !shownOnce) msg.setVisibility(VISIBLE); }, 400);
+        if (kind == MIX) { // a mix is fresh every time: no stored list that would be swapped out under the finger
+            io.execute(() -> {
+                try {
+                    JSONObject o = new JSONObject(api.pageJson(kind, id));
+                    List<JSONObject> t = MusicApi.items(o.optJSONArray("t"));
+                    ui.post(() -> { if (!destroyed) show(t, new ArrayList<>()); });
+                } catch (Exception e) {
+                    ui.post(() -> { if (!destroyed) { msg.setText("Keine Verbindung zum Server."); msg.setVisibility(VISIBLE); } });
+                }
+            });
+            return;
+        }
+        io.execute(() -> api.dc().swr(key, "page" + kind, kind == PLAYLIST || kind == LIKED || kind == MIX ? 45_000 : 10 * 60_000, () -> api.pageJson(kind, id), new DataCache.Sink() {
+            @Override public void data(String json, boolean cached) {
+                try {
+                    JSONObject o = new JSONObject(json);
+                    List<JSONObject> t = MusicApi.items(o.optJSONArray("t")), albums = MusicApi.items(o.optJSONArray("a"));
+                    ui.post(() -> { if (!destroyed) show(t, albums); });
+                } catch (Exception ignored) {}
+            }
+
+            @Override public void fail(boolean hadCache) {
+                if (hadCache) return;
+                List<JSONObject> off = offlineTracks(id);
+                if (!off.isEmpty()) { ui.post(() -> { if (!destroyed) show(off, new ArrayList<>()); }); return; }
+                ui.post(() -> { if (!destroyed) { msg.setText("Keine Verbindung zum Server."); msg.setVisibility(VISIBLE); } });
+            }
+        }));
+    }
+
+    /** No answer from the server and nothing stored: the downloaded tracks of this album (albums only), from the index. */
+    private List<JSONObject> offlineTracks(String albumId) {
+        List<JSONObject> out = new ArrayList<>();
+        if (kind != ALBUM) return out;
+        List<DownloadLogic.Entry> es = new ArrayList<>();
+        for (DownloadLogic.Entry e : Downloads.done(a)) if (e.isAudio() && albumId.equals(e.albumId) && e.raw != null) es.add(e);
+        es.sort(DownloadLogic.MUSIC);
+        for (DownloadLogic.Entry e : es) try { out.add(new JSONObject(e.raw)); } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void show(List<JSONObject> t, List<JSONObject> albums) {
+        shownOnce = true;
+        tracks.clear();
+        long ms = 0;
+        for (JSONObject o : t) { AudioPlayer.Track tr = AudioPlayer.Track.of(o); tracks.add(tr); ms += tr.runMs; }
+        Jf.Item it = Jf.item(item);
+        if (kind == LIKED || kind == MIX) meta.setText(AudioLogic.albumLine(0, tracks.size(), ms));
+        else if (kind == PLAYLIST) {
+            meta.setText(AudioLogic.albumLine(0, tracks.size(), ms));
+            if (it.primaryTag == null && !tracks.isEmpty() && !coverSet) {
+                coverSet = true;
+                Jf.Pic pic = MusicUi.pic(tracks.get(0).it, 520);
+                Img.into(cover, pic);
+                Img.get(a, pic.url, b -> { if (b != null && !destroyed) amb.set(MusicUi.accent(b)); });
+            }
+        } else if (kind == ARTIST) {
+            meta.setText(albums.size() + (albums.size() == 1 ? " Album" : " Alben") + " · " + tracks.size() + " Titel");
+            fillAlbums(albums);
+        } else if (meta.getText().length() == 0 || item.optInt("ChildCount") == 0) {
+            meta.setText(AudioLogic.albumLine(it.year, tracks.size(), ms));
+        }
+        if (tracks.isEmpty()) { msg.setText(kind == LIKED ? "Noch keine Lieblingssongs. Tippe bei einem Song auf das Herz." : kind == PLAYLIST ? "Diese Playlist ist leer." : "Keine Titel gefunden."); msg.setVisibility(VISIBLE); adapter.notifyDataSetChanged(); return; }
+        msg.setVisibility(GONE);
+        adapter.notifyDataSetChanged(); // same list object, so the scroll position and the highlighted playing track stay
+        prefetchCovers();
+    }
+
+    /** Covers of the rows below the first screen are fetched ahead (playlists and artists show one per row; an album has only its own). */
+    private void prefetchCovers() {
+        if (kind == ALBUM) return;
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < tracks.size() && seen.size() < 40; i++) {
+            String url = MusicUi.pic(tracks.get(i).it, 88).url;
+            if (url != null && seen.add(url) && i >= 8) Img.get(a, url, b -> {});
+        }
+    }
+
+    private void fillAlbums(List<JSONObject> albums) {
+        albumsRow.removeAllViews();
+        if (albums.isEmpty()) return;
+        int size = 132;
+        for (JSONObject al : albums) {
+            Jf.Item it = Jf.item(al);
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.VERTICAL);
+            RoundImage c = new RoundImage(a, Ui.dp(P.R_CARD));
+            Img.into(c, MusicUi.pic(it, size * 2));
+            card.addView(c, new LinearLayout.LayoutParams(Ui.dp(size), Ui.dp(size)));
+            TextView n = MusicUi.text(a, it.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM);
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(size), -2);
+            nl.topMargin = Ui.dp(8);
+            card.addView(n, nl);
+            if (it.year > 0) card.addView(MusicUi.text(a, String.valueOf(it.year), P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(size), -2));
+            PhoneNowPlaying.tap(card, () -> a.push(new PhoneAlbum(a, ALBUM, al)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (albumsRow.getChildCount() > 0) lp.leftMargin = Ui.dp(12);
+            albumsRow.addView(card, lp);
+        }
+        albumsSec.setVisibility(VISIBLE);
+    }
+
+    // ------------------------------------------------------------------ actions
+    private void playAll(boolean shuffle) {
+        if (tracks.isEmpty()) return;
+        ap.playList(new ArrayList<>(tracks), shuffle ? (int) (Math.random() * tracks.size()) : 0, shuffle);
+    }
+
+    /** The tracks of this page as download entries (empty until the list is loaded). */
+    private List<DownloadLogic.Entry> downloadEntries() {
+        List<DownloadLogic.Entry> l = new ArrayList<>();
+        for (AudioPlayer.Track t : tracks) l.add(Downloads.of(t));
+        return l;
+    }
+
+    private void queueAll() {
+        if (tracks.isEmpty()) return;
+        ap.addAll(new ArrayList<>(tracks));
+        plus.setKind(Ico.CHECK);
+        ui.postDelayed(() -> plus.setKind(Ico.PLUS), 1800);
+    }
+
+    // ------------------------------------------------------------------ track list
+    private final class Adapter extends BaseAdapter {
+        @Override public int getCount() { return tracks.size(); }
+        @Override public Object getItem(int i) { return tracks.get(i); }
+        @Override public long getItemId(int i) { return i; }
+        @Override public View getView(int i, View v, ViewGroup parent) {
+            Row r = v instanceof Row ? (Row) v : new Row();
+            r.bind(tracks.get(i), i);
+            return r;
+        }
+    }
+
+    private final class Row extends LinearLayout {
+        final FrameLayout lead;
+        final TextView num, name, sub, dur;
+        final Ico now;
+        final DlButton saved;
+        final RoundImage pic;
+        int index;
+
+        Row() {
+            super(a);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
+            boolean nums = kind == ALBUM;
+            lead = new FrameLayout(a);
+            num = Ui.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
+            num.setGravity(Gravity.CENTER);
+            lead.addView(num, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+            now = new Ico(a, Ico.PLAY, 14);
+            now.setVisibility(GONE);
+            lead.addView(now, new FrameLayout.LayoutParams(-1, -1));
+            pic = new RoundImage(a, Ui.dp(6));
+            if (nums) addView(lead, new LayoutParams(Ui.dp(28), Ui.dp(44)));
+            else addView(pic, new LayoutParams(Ui.dp(44), Ui.dp(44)));
+            LinearLayout tx = new LinearLayout(a);
+            tx.setOrientation(VERTICAL);
+            name = MusicUi.text(a, "", P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM);
+            sub = MusicUi.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
+            tx.addView(name, new LayoutParams(-1, -2));
+            tx.addView(sub, new LayoutParams(-1, -2));
+            LayoutParams xl = new LayoutParams(0, -2, 1f);
+            xl.leftMargin = Ui.dp(12);
+            addView(tx, xl);
+            saved = DlButton.mark(a, 16); // downloaded: small green check
+            LayoutParams sdl = new LayoutParams(Ui.dp(16), Ui.dp(16));
+            sdl.rightMargin = Ui.dp(8);
+            addView(saved, sdl);
+            dur = Ui.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
+            dur.setGravity(Gravity.END);
+            addView(dur, new LayoutParams(-2, -2));
+            setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Ui.dp(56)));
+            PhoneNowPlaying.tap(this, () -> ap.playList(new ArrayList<>(tracks), index, false));
+            PhoneSwipe.queue(this, () -> { // swipe right = into the queue; with nothing playing it just plays
+                AudioPlayer.Track t = tracks.get(index);
+                if (ap.hasTrack()) ap.addToQueue(t); else ap.playList(new ArrayList<>(tracks), index, false);
+            });
+            setOnLongClickListener(v -> { // long press = the track menu (Als Nächstes, Warteschlange, Album, Künstler, Favorit, Radio)
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                PhoneTrackMenu.show(a, tracks.get(index), true, null, null);
+                return true;
+            });
+        }
+
+        void bind(AudioPlayer.Track t, int i) {
+            index = i;
+            if (kind == ALBUM) num.setText(String.valueOf(t.it.episode > 0 ? t.it.episode : i + 1));
+            else Img.into(pic, MusicUi.pic(t.it, 88));
+            name.setText(t.title);
+            String s = kind == ALBUM ? "" : t.artist.isEmpty() ? t.album : t.album.isEmpty() ? t.artist : t.artist + " · " + t.album;
+            sub.setText(s);
+            sub.setVisibility(s.isEmpty() ? GONE : VISIBLE);
+            dur.setText(t.runMs > 0 ? AudioLogic.clock(t.runMs) : "");
+            saved.bindOne(t.id());
+            AudioPlayer.Track cur = ap.current();
+            boolean on = cur != null && cur.id().equals(t.id());
+            name.setTextColor(on ? 0xFFFFFFFF : Ui.TEXT);
+            now.setVisibility(on && kind == ALBUM ? VISIBLE : GONE);
+            num.setVisibility(on && kind == ALBUM ? INVISIBLE : VISIBLE);
+        }
+    }
+
+    /** The violet Lieblingssongs gradient (also the tile in the library). */
+    static android.graphics.drawable.GradientDrawable likedTile(float radiusPx) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFF4B2BE0, 0xFF8E7CF0, 0xFFC4E8E0});
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+}
