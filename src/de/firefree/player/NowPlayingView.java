@@ -41,6 +41,10 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private static int wordFails;
     private static volatile long wordsRetryAt;
 
+    /** Left column: the cover is centred in it; the texts, buttons and pills use its whole width. */
+    private static final int COL = 292, COVER = 200;
+    /** The page that opens "Zum Album / Künstler" (set by the MusicView that shows this screen). */
+    AlbumView.Host host;
     private final Activity act;
     private final Jf jf;
     private final AudioPlayer ap;
@@ -86,17 +90,17 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         mvView = new MusicVideoView(a, jf); // the song's music video behind everything, in place of the blurred cover (pill "Musikvideo")
         addView(mvView, new LayoutParams(-1, -1));
         cover = new RoundImage(a, Ui.dp(Dim.R_PANEL));
-        LayoutParams cp = new LayoutParams(Ui.dp(Dim.NOW_COVER), Ui.dp(Dim.NOW_COVER));
-        cp.leftMargin = Ui.dp(Dim.EDGE);
+        LayoutParams cp = new LayoutParams(Ui.dp(COVER), Ui.dp(COVER));
+        cp.leftMargin = Ui.dp(Dim.EDGE + (COL - COVER) / 2);
         cp.topMargin = Ui.dp(Dim.S3);
         addView(cover, cp);
 
         LinearLayout info = new LinearLayout(a);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setClipChildren(false);
-        LayoutParams ip = new LayoutParams(Ui.dp(Dim.NOW_COVER), -2);
+        LayoutParams ip = new LayoutParams(Ui.dp(COL), -2);
         ip.leftMargin = Ui.dp(Dim.EDGE);
-        ip.topMargin = Ui.dp(Dim.S3 + Dim.NOW_COVER + Dim.S1H);
+        ip.topMargin = Ui.dp(Dim.S3 + COVER + Dim.S1H);
         addView(info, ip);
         title = MusicUi.text(a, "", Dim.T_EPISODE, Ui.TEXT, Ui.BOLD);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE); // long titles scroll through instead of "I Don't Want To B…"
@@ -129,6 +133,11 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         ttot = Ui.text(a, "0:00", Dim.T_META, 0xFFB6B6BE, Ui.REGULAR);
         ttot.setGravity(Gravity.END);
         times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
+        liveTag = Ui.text(a, "LIVE", Dim.T_CAPTION, 0xFF000000, Ui.BOLD); // radio: a pill instead of bar and times
+        liveTag.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.HAIR), Ui.dp(Dim.S1), Ui.dp(Dim.HAIR));
+        liveTag.setBackground(Ui.box(0xFFFFFFFF, Dim.R_TAG, 0, 0));
+        liveTag.setVisibility(GONE);
+        times.addView(liveTag, new LinearLayout.LayoutParams(-2, -2));
         times.addView(ttot, new LinearLayout.LayoutParams(0, -2, 1f));
         info.addView(times, new LinearLayout.LayoutParams(-1, -2));
 
@@ -155,38 +164,36 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             row.addView(cell, new LinearLayout.LayoutParams(0, -1, big ? 1.3f : 1f));
             ctl.add(v);
         }
-        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book) ap.skipBy(-ap.backSec * 1000L); else ap.setShuffle(!ap.shuffle()); });
+        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.setShuffle(!ap.shuffle()); });
         Press.click(prev, Focus.SCALE, .94f, ap::prev);
         Press.click(playBtn, Focus.SCALE, .94f, ap::toggle);
         Press.click(next, Focus.SCALE, .94f, ap::next);
-        Press.click(repeat, Focus.SCALE, .94f, () -> { if (book) ap.skipBy(ap.fwdSec * 1000L); else ap.cycleRepeat(); });
+        Press.click(repeat, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy((pod ? 30 : ap.fwdSec) * 1000L); else ap.cycleRepeat(); });
         seek.setOnClickListener(v -> ap.toggle());
 
-        // ---- second row: speed, sound, sleep timer, lyrics offset (small glass pills)
-        LinearLayout ex = new LinearLayout(a);
+        // ---- one quiet row under the controls: favourite, music video, "···" (tempo, sound, timer, offset and the track menu)
+        ex = new LinearLayout(a);
         ex.setOrientation(LinearLayout.HORIZONTAL);
         ex.setGravity(Gravity.CENTER);
         ex.setClipChildren(false);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTRL));
-        el.topMargin = Ui.dp(Dim.S1);
+        el.topMargin = Ui.dp(Dim.S2);
         info.addView(ex, el);
-        speedBtn = pill(ex, "1,0×", () -> AudioPanels.tvSpeed(act, ap));
-        pill(ex, "Klang", () -> AudioPanels.tvSound(act, ap));
-        sleepBtn = pill(ex, "Timer", () -> AudioPanels.tvSleep(act, ap));
-        offBtn = pill(ex, "Versatz", this::offsetPanel);
+        heart = roundBtn(IconView.HEART, () -> { AudioPlayer.Track c = ap.current(); if (c != null && !c.isExternal()) PhoneFav.toggle(act, jf, c); });
         mvBtn = pill(ex, "Musikvideo", () -> { // Spotify-like, only if the library has one
             // the video with its own sound in the full player (song paused); the muted background video stays for "Cover"
             if (mvView.on()) mvView.stop();
             else if (mv != null) { ap.pause(); PlayerActivity.play(getContext(), mv.id, 0); return; }
             mvBtn.setText(mvView.on() ? "Cover" : "Musikvideo");
         });
+        more = roundBtn(IconView.DOTS, this::moreMenu);
         mvBtn.setVisibility(GONE);
 
         // ---- right side: tabs and panes
         FrameLayout rc = new FrameLayout(a);
         rc.setClipChildren(false);
         LayoutParams rp = new LayoutParams(-1, -1);
-        rp.leftMargin = Ui.dp(Dim.EDGE + Dim.NOW_COVER + Dim.S4);
+        rp.leftMargin = Ui.dp(Dim.EDGE + COL + Dim.S3);
         rp.rightMargin = Ui.dp(Dim.EDGE);
         addView(rc, rp);
         panes = new FrameLayout(a);
@@ -197,9 +204,14 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             @Override public long ms() { return ap.smoothPositionMs() + lyricOffsetMs; }
             @Override public boolean live() { return ap.playing(); }
         });
+        lyr.setTv(true); // LCD TV: pure white sung line with glow, everything else small and dim
+        lyr.onSeek = ms -> ap.seekTo(Math.max(0, ms - lyricOffsetMs));
         lyr.setVisibility(GONE);
-        panes.addView(lyr, new LayoutParams(-1, -1));
+        LayoutParams lyp = new LayoutParams(-1, -1);
+        lyp.topMargin = Ui.dp(Dim.S3 + Dim.CTRL + Dim.S1); // starts below the tab row: lines fade out there instead of sliding under the tabs
+        panes.addView(lyr, lyp);
         lyrMsg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        Spinner.onLoadingText(lyrMsg);
         lyrMsg.setGravity(Gravity.CENTER);
         panes.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
         viz = new Viz(a);
@@ -233,8 +245,62 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         bind(true);
     }
 
+    private TextView liveTag;
+    private boolean ext, live, pod; // radio / podcast in the one player
     private final List<View> extra = new ArrayList<>();
-    private TextView speedBtn, sleepBtn, offBtn;
+    private LinearLayout ex;
+    private IconView heart, more;
+    private final PhoneFav.Listener favL = id -> paintHeart();
+    private boolean lyrBrowse;
+
+    private IconView roundBtn(int kind, Runnable r) {
+        IconView v = new IconView(act, kind, Dim.ICON);
+        v.setBackground(Glass.circle());
+        Focus.make(v, Dim.CTRL / 2f);
+        Press.click(v, Focus.SCALE, .94f, r);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
+        if (ex.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
+        ex.addView(v, lp);
+        extra.add(v);
+        return v;
+    }
+
+    private void paintHeart() {
+        AudioPlayer.Track c = ap.current();
+        boolean fav = c != null && !c.isExternal() && PhoneFav.is(c);
+        heart.setFilled(fav);
+        heart.setColor(fav ? 0xFF1ED760 : 0xFFE8E8EC);
+    }
+
+    /** "···": tempo, sound, sleep timer, lyrics offset, then the track menu (next, queue, album, artist, favourite, playlist, radio). */
+    private void moreMenu() {
+        AudioPlayer.Track t = ap.current();
+        if (t == null || host == null || host.nav() == null) return;
+        List<Overlays.Row> rows = new ArrayList<>();
+        int m = ap.sleepMode();
+        if (!live) rows.add(new Overlays.Row("Tempo · " + AudioPanels.speedText(ap.speed()), null, () -> AudioPanels.tvSpeed(act, ap)));
+        rows.add(new Overlays.Row("Klang", null, () -> AudioPanels.tvSound(act, ap)));
+        rows.add(new Overlays.Row(m == 0 ? "Schlaftimer" : m == 1 ? "Schlaftimer · " + AudioLogic.clock(ap.sleepLeftMs() + 999) : "Schlaftimer · Ende des Titels", null, () -> AudioPanels.tvSleep(act, ap)));
+        if (book || ext) { // audiobooks, radio, podcasts: no song actions
+            rows.add(0, Overlays.Row.head(t.title));
+            host.nav().showOverlay(Overlays.menu(act, host.nav(), rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+            return;
+        }
+        rows.add(new Overlays.Row("Liedtext-Versatz", null, this::offsetPanel));
+        rows.add(new Overlays.Row("Auf Handy weiter", null, () -> Handoff.musicToPhone(act, host.nav(), jf, ap)));
+        rows.add(new Overlays.Row("Vom Handy übernehmen", null, () -> Handoff.pullToTv(act, host.nav(), jf)));
+        AlbumView.trackMenu(act, jf, host, t, rows, onClose);
+    }
+
+    /** OK held on a queue row: move it up / remove it, plus the track menu. */
+    private void rowMenu(AudioPlayer.Track t, int itemIdx, boolean current) {
+        if (host == null) return;
+        List<Overlays.Row> ex = new ArrayList<>();
+        final int pos = ap.q.upcoming().indexOf(itemIdx);
+        if (!current && pos > 0) ex.add(new Overlays.Row("An den Anfang der Warteschlange", null, () -> ap.move(pos, 0)));
+        if (!current && pos >= 0) ex.add(new Overlays.Row("Aus Warteschlange entfernen", null, () -> ap.remove(itemIdx)));
+        AlbumView.trackMenu(act, jf, host, t, ex, onClose);
+    }
 
     private TextView mvBtn;
     private MusicVideoView mvView;
@@ -247,24 +313,25 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         if (key.equals(mvFor)) return;
         mvFor = key;
         mv = null;
-        if (mvBtn.hasFocus()) offBtn.requestFocus();
+        if (mvBtn.hasFocus()) more.requestFocus();
         mvView.stop();
         mvBtn.setText("Musikvideo");
         mvBtn.setVisibility(GONE);
-        if (book) return;
+        if (book || ext) return;
         final String title = t.title, artist = t.artist;
         new Thread(() -> {
             Jf.Item v = null;
             try { v = jf.musicVideoFor(title, artist); } catch (Exception ignored) {}
             android.util.Log.i("ffmusicvideo", v != null ? "found for this song" : "none for this song");
             final Jf.Item f = v;
-            post(() -> { if (destroyed || f == null || !key.equals(mvFor)) return; mv = f; mvBtn.setVisibility(VISIBLE); });
+            post(() -> { if (destroyed || f == null || !key.equals(mvFor)) return; mv = f; mvBtn.setVisibility(VISIBLE); MusicVideoView.prefetch(jf, f.id, false); });
         }, "ff-musicvideo").start();
     }
 
     private TextView pill(LinearLayout row, String s, Runnable r) {
         TextView t = Ui.text(act, s, Dim.T_META, 0xFFE8E8EC, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true); // "Versatz" never wraps onto two lines
         t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         t.setFocusable(true);
         t.setClickable(true);
@@ -279,11 +346,9 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     }
 
     private void paintExtra() {
-        speedBtn.setText(AudioPanels.speedText(ap.speed()));
-        int m = ap.sleepMode();
-        sleepBtn.setText(m == 0 ? "Timer" : m == 1 ? AudioLogic.clock(ap.sleepLeftMs() + 999) : "Timer ✓");
-        offBtn.setVisibility(book ? GONE : VISIBLE);
-        if (book && offBtn.isFocused()) speedBtn.requestFocus();
+        heart.setVisibility(book || ext ? GONE : VISIBLE);
+        if (!book && !ext) paintHeart();
+        if ((book || ext) && heart.isFocused()) more.requestFocus();
     }
 
     /** TV: shift the lyrics against the music in 0.5-s steps (kept per track). */
@@ -329,15 +394,17 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     @Override void resume() {
         resumed = true;
         ap.addListener(this);
+        PhoneFav.add(favL);
         changed(AudioPlayer.TRACK | AudioPlayer.STATE | AudioPlayer.QUEUE); // catch up with what happened while paused
         ui.removeCallbacks(clock);
         ui.post(clock);
-        viz.run(tab == 1 && ap.playing());
+        viz.run(tab == vizTab() && ap.playing());
     }
 
     @Override void pause() {
         resumed = false;
         ap.removeListener(this); // nothing to show while paused: no redraws in the background
+        PhoneFav.remove(favL);
         ui.removeCallbacks(clock);
         viz.run(false);
     }
@@ -346,6 +413,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         destroyed = true;
         mvView.stop();
         ap.removeListener(this);
+        PhoneFav.remove(favL);
         ui.removeCallbacksAndMessages(null);
         viz.run(false);
         io.shutdownNow();
@@ -358,13 +426,13 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         if (destroyed) return;
         String before = trackId;
         if ((what & AudioPlayer.TRACK) != 0) bind(false); // builds the list itself when the track changed
-        if ((what & AudioPlayer.QUEUE) != 0 && (tab == 2 || book) && java.util.Objects.equals(before, trackId)) buildList();
+        if ((what & AudioPlayer.QUEUE) != 0 && paneOf(tab) == qScroll && java.util.Objects.equals(before, trackId)) buildList();
         paintPlay();
         viz.run(resumed && tab == vizTab() && ap.playing());
         if ((what & AudioPlayer.STATE) != 0) tick(true);
     }
 
-    private int vizTab() { return book ? -1 : 1; }
+    private int vizTab() { return book ? -1 : ext ? 0 : 1; }
 
     private final Runnable clock = new Runnable() {
         @Override public void run() {
@@ -375,6 +443,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     };
 
     private void tick(boolean force) {
+        if (live) return; // radio: no position, no length
         long pos = ap.positionMs(), dur = ap.durationMs();
         if (mvView.on()) { if (force) mvView.jumped(); mvView.sync(pos, ap.playing()); } // song controls steer the video
         seek.set(dur > 0 ? (float) pos / dur : 0);
@@ -394,27 +463,46 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private void paintPlay() {
         playBtn.setKind(ap.wantsPlay() ? Ico.PAUSE : Ico.PLAY);
         paintExtra();
-        shuffle.setColor(!book && ap.shuffle() ? 0xFFFFFFFF : 0xFFE8E8EC);
-        repeat.setKind(book ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
-        repeat.setColor(!book && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFE8E8EC);
-        shuffle.setAlpha(!book && !ap.shuffle() ? .7f : 1f);
-        repeat.setAlpha(!book && ap.repeat() == AudioLogic.REPEAT_OFF ? .7f : 1f);
+        boolean skip = book || pod;
+        shuffle.setVisibility(live ? INVISIBLE : VISIBLE); // hidden views take no focus; handleKey walks the visible ones only
+        repeat.setVisibility(live ? INVISIBLE : VISIBLE);
+        prev.setVisibility((live || pod) && ap.q.size() <= 1 ? INVISIBLE : VISIBLE); // one station / one episode: nothing to skip to
+        next.setVisibility(prev.getVisibility());
+        if ((live || pod) && (shuffle.isFocused() || repeat.isFocused() || prev.isFocused() && prev.getVisibility() != VISIBLE || next.isFocused() && next.getVisibility() != VISIBLE)) playBtn.requestFocus();
+        shuffle.setColor(!skip && ap.shuffle() ? 0xFFFFFFFF : 0xFFE8E8EC);
+        repeat.setKind(skip ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
+        repeat.setColor(!skip && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFE8E8EC);
+        shuffle.setAlpha(!skip && !ap.shuffle() ? .7f : 1f);
+        repeat.setAlpha(!skip && ap.repeat() == AudioLogic.REPEAT_OFF ? .7f : 1f);
     }
 
     // ------------------------------------------------------------------ track data
     private void bind(boolean first) {
         AudioPlayer.Track t = ap.current();
         if (t == null) { onClose.run(); return; }
-        boolean nb = t.isBook();
-        if (first || nb != book) { book = nb; buildTabs(); shuffle.setKind(nb ? Ico.BACK : Ico.SHUFFLE); shuffle.setLabel(nb ? String.valueOf(ap.backSec) : ""); repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : ""); }
+        boolean nb = t.isBook(), ne = t.isExternal(), np = t.isPodcast(), nl = ne && ap.isLive();
+        if (first || nb != book || ne != ext || np != pod || nl != live) {
+            book = nb; ext = ne; pod = np; live = nl;
+            buildTabs();
+            shuffle.setKind(nb || np ? Ico.BACK : Ico.SHUFFLE);
+            shuffle.setLabel(nb ? String.valueOf(ap.backSec) : np ? "30" : "");
+            repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : np ? "30" : "");
+            seek.setVisibility(live ? GONE : VISIBLE);
+            liveTag.setVisibility(live ? VISIBLE : GONE);
+            tcur.setVisibility(live ? GONE : VISIBLE);
+            ttot.setVisibility(live ? GONE : VISIBLE);
+            if (live && seek.isFocused()) playBtn.requestFocus();
+        }
         paintPlay();
         if (t.id().equals(trackId) && !first) { bindTexts(t); return; }
         trackId = t.id();
         chapShown = -2;
         lyricOffsetMs = jf.prefs.getLong("lyr_off_" + trackId, 0);
         bindTexts(t);
-        Img.into(cover, MusicUi.pic(t.it, Dim.NOW_COVER));
-        Img.get(act, MusicUi.pic(t.it, Dim.NOW_COVER).url, b -> {
+        PhoneNowPlaying.art(cover, t, MusicUi.pic(t.it, Dim.NOW_COVER));
+        String artUrl = ext ? t.imageUrl : MusicUi.pic(t.it, Dim.NOW_COVER).url;
+        if (artUrl == null || artUrl.isEmpty()) bg.set(null);
+        else Img.get(act, artUrl, b -> {
             if (b == null || destroyed || !t.id().equals(trackId)) return;
             accent = MusicUi.accent(b);
             bg.set(cropTiny(b));
@@ -423,7 +511,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         });
         loadLyrics(t);
         checkVideo(t);
-        if (!book) fetchDetail(t);
+        if (!book && !ext) fetchDetail(t);
         buildList();
         buildInfo();
     }
@@ -444,7 +532,10 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
 
     private void bindTexts(AudioPlayer.Track t) {
         title.setText(t.title);
-        if (book) {
+        if (ext) { // radio: song / station, podcast: episode / show
+            artist.setText(t.artist);
+            album.setText(t.album);
+        } else if (book) {
             artist.setText(t.artist.isEmpty() ? t.album : t.artist);
             int c = ap.chapter();
             String line;
@@ -456,7 +547,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             album.setText((t.album.isEmpty() ? "" : t.album + " · ") + (t.transcoded || !t.directOk() ? "Transkodiert" : "Direkt"));
         }
         chips.removeAllViews();
-        if (!jf.prefs.getBoolean("showQuality", true)) return;
+        if (ext || !jf.prefs.getBoolean("showQuality", true)) return;
         if (book) {
             long left = t.bookTotalMs > 0 ? t.bookTotalMs - ap.bookPositionMs() : t.runMs - ap.positionMs();
             if (left > 0) chip(AudioLogic.left(left));
@@ -497,7 +588,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         lyr.set(null);
         lyricsFor = t.id();
         lyrMsg.setText("");
-        if (book) { return; }
+        if (book || ext) { return; }
         lyrMsg.setText("Lädt …");
         final String id = t.id();
         io.execute(() -> {
@@ -550,7 +641,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private void buildTabs() {
         tabsRow.removeAllViews();
         tabs.clear();
-        String[] n = book ? new String[] {"Kapitel", "Info"} : new String[] {"Liedtext", "Visualizer", "Warteschlange", "Info"};
+        String[] n = live ? new String[] {"Visualizer"} : ext ? new String[] {"Visualizer", "Warteschlange"} : book ? new String[] {"Kapitel", "Info"} : new String[] {"Liedtext", "Visualizer", "Warteschlange", "Info"};
         for (int i = 0; i < 4; i++) names[i] = i < n.length ? n[i] : null;
         for (int i = 0; i < n.length; i++) {
             final int idx = i;
@@ -588,6 +679,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
 
     /** Pane view that belongs to tab index i of the current tab set. */
     private View paneOf(int i) {
+        if (ext) return i == 0 ? viz : qScroll;
         if (book) return i == 0 ? qScroll : infoScroll;
         return i == 0 ? lyr : i == 1 ? viz : i == 2 ? qScroll : infoScroll;
     }
@@ -599,8 +691,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         p.setVisibility(VISIBLE);
         p.setAlpha(0f);
         p.animate().alpha(1f).setDuration(200).start();
-        if (!book && tab == 0) lyrMsg.setVisibility(lyrics == null ? VISIBLE : GONE);
-        if (!book && tab == 1) {
+        if (p == lyr) lyrMsg.setVisibility(lyrics == null ? VISIBLE : GONE);
+        if (p == viz) {
             boolean off = jf.prefs.getInt("vizStyle", 0) == 2;
             viz.setVisibility(off ? GONE : VISIBLE);
             vizMsg.setVisibility(off ? VISIBLE : GONE);
@@ -608,7 +700,9 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         if (p == qScroll) buildList();
         if (p == infoScroll) buildInfo();
         paintTabs();
-        viz.run(resumed && !book && tab == 1 && ap.playing());
+        bg.dim(p == lyr); // darker behind the lyrics
+        if (p != lyr) { lyrBrowse = false; lyr.follow(); }
+        viz.run(resumed && p == viz && ap.playing());
         tick(true);
     }
 
@@ -616,11 +710,11 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private void buildList() {
         qList.removeAllViews();
         list.clear();
-        if (destroyed || qScroll.getVisibility() != VISIBLE && !(tab == 2 || book)) return;
+        if (destroyed || qScroll.getVisibility() != VISIBLE && paneOf(tab) != qScroll) return;
         AudioPlayer.Track cur = ap.current();
         if (cur == null) return;
         if (book) { buildChapters(cur); return; }
-        TextView h = Ui.text(act, "Als Nächstes", Dim.T_META, MusicUi.INK3, Ui.MEDIUM);
+        TextView h = Ui.text(act, "Als Nächstes  ·  OK halten für Optionen", Dim.T_META, MusicUi.INK3, Ui.MEDIUM);
         h.setPadding(Ui.dp(Dim.S0), 0, 0, Ui.dp(Dim.S1));
         qList.addView(h, new LinearLayout.LayoutParams(-1, -2));
         qList.addView(queueRow(cur, ap.q.index(), true), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
@@ -660,7 +754,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         r.setFocusable(true);
         r.setClickable(true);
         r.setOnFocusChangeListener((v, f) -> r.setBackground(f && Focus.kb ? Ui.box(0x33FFFFFF, Dim.R_CARD, 0, 0) : current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
-        RoundImage c = MusicUi.cover(act, t.it, Dim.CTRL, Dim.R_SMALL);
+        RoundImage c = new RoundImage(act, Ui.dp(Dim.R_SMALL));
+        PhoneNowPlaying.art(c, t, MusicUi.pic(t.it, Dim.CTRL));
         r.addView(c, new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL)));
         LinearLayout tx = new LinearLayout(act);
         tx.setOrientation(LinearLayout.VERTICAL);
@@ -672,6 +767,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         TextView d = Ui.text(act, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
         r.addView(d, new LinearLayout.LayoutParams(-2, -2));
         Press.click(r, 1f, .97f, () -> { if (!current) ap.jumpTo(itemIdx); });
+        r.setOnLongClickListener(v -> { rowMenu(t, itemIdx, current); return true; });
         list.add(r);
         return r;
     }
@@ -722,7 +818,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private void buildInfo() {
         infoList.removeAllViews();
         AudioPlayer.Track t = ap.current();
-        if (t == null) return;
+        if (t == null || ext) return;
         List<String[]> rows = new ArrayList<>();
         if (book) {
             rows.add(new String[] {"Titel", t.album.isEmpty() ? t.title : t.album});
@@ -768,7 +864,9 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     boolean handleKey(KeyEvent e) {
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (lyrBrowse && !lyr.browsing()) lyrBrowse = false; // 3 s idle: back to following the song
         if (k == KeyEvent.KEYCODE_BACK) {
+            if (down && lyrBrowse) { lyr.follow(); lyrBrowse = false; backDown = true; return true; }
             if (down) { backDown = true; onClose.run(); return true; }
             boolean r = backDown;
             backDown = false;
@@ -780,30 +878,38 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             case KeyEvent.KEYCODE_MEDIA_PAUSE: if (down) ap.pause(); return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT: if (down) ap.next(); return true;
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (down) ap.prev(); return true;
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) ap.skipBy(book ? ap.fwdSec * 1000L : 10_000); return true;
-            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) ap.skipBy(book ? -ap.backSec * 1000L : -10_000); return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down && !live) ap.skipBy(book ? ap.fwdSec * 1000L : pod ? 30_000 : 10_000); return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down && !live) ap.skipBy(book ? -ap.backSec * 1000L : pod ? -30_000 : -10_000); return true;
             default:
+        }
+        if (lyrBrowse && (Dpad.isArrow(k) || Press.isOk(k))) { // lyrics: UP/DOWN move the line cursor, OK seeks, LEFT / UP at the top leave
+            if (!down) return true;
+            if (k == Dpad.LEFT) { lyr.follow(); lyrBrowse = false; playBtn.requestFocus(); }
+            else if (k == Dpad.UP && lyr.atTop()) { lyr.follow(); lyrBrowse = false; tabs.get(tab).requestFocus(); }
+            else if (k == Dpad.UP || k == Dpad.DOWN) lyr.key(k);
+            else if (Press.isOk(k) && e.getRepeatCount() == 0) { lyr.key(KeyEvent.KEYCODE_DPAD_CENTER); lyrBrowse = false; }
+            return true;
         }
         if (!Dpad.isArrow(k)) return false;
         if (!down) return true;
         View f = act.getCurrentFocus();
         if (f == null || !f.isAttachedToWindow() || !(ctl.contains(f) || f == seek || tabs.contains(f) || list.contains(f) || extra.contains(f))) { playBtn.requestFocus(); return true; }
         if (ctl.contains(f)) {
-            int i = ctl.indexOf(f);
-            if (k == Dpad.LEFT && i > 0) ctl.get(i - 1).requestFocus();
-            else if (k == Dpad.RIGHT) { if (i < ctl.size() - 1) ctl.get(i + 1).requestFocus(); else if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
-            else if (k == Dpad.UP) seek.requestFocus();
-            else if (k == Dpad.DOWN) extra.get(0).requestFocus();
+            List<View> cv = visible(ctl);
+            int i = cv.indexOf(f);
+            if (k == Dpad.LEFT && i > 0) cv.get(i - 1).requestFocus();
+            else if (k == Dpad.RIGHT) { if (i < cv.size() - 1) cv.get(i + 1).requestFocus(); else if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
+            else if (k == Dpad.UP) { if (seek.getVisibility() == VISIBLE) seek.requestFocus(); else if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
+            else if (k == Dpad.DOWN) { List<View> v = visible(extra); if (!v.isEmpty()) v.get(Math.min(v.size() - 1, v.size() / 2)).requestFocus(); }
         } else if (extra.contains(f)) {
-            List<View> vis = new ArrayList<>();
-            for (View v : extra) if (v.getVisibility() == VISIBLE) vis.add(v);
+            List<View> vis = visible(extra);
             int i = vis.indexOf(f);
             if (k == Dpad.LEFT && i > 0) vis.get(i - 1).requestFocus();
             else if (k == Dpad.RIGHT) { if (i < vis.size() - 1) vis.get(i + 1).requestFocus(); else if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
             else if (k == Dpad.UP) playBtn.requestFocus();
         } else if (f == seek) {
             if (k == Dpad.LEFT || k == Dpad.RIGHT) {
-                long step = book ? (k == Dpad.LEFT ? -ap.backSec : ap.fwdSec) * 1000L : (k == Dpad.LEFT ? -10_000 : 10_000);
+                long step = book ? (k == Dpad.LEFT ? -ap.backSec : ap.fwdSec) * 1000L : (k == Dpad.LEFT ? -1 : 1) * (pod ? 30_000L : 10_000L);
                 ap.skipBy(step * (e.getRepeatCount() > 6 ? 3 : 1));
                 tick(true);
             } else if (k == Dpad.UP) { if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }
@@ -813,7 +919,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             if (k == Dpad.LEFT) { if (i > 0) tabs.get(i - 1).requestFocus(); else playBtn.requestFocus(); }
             else if (k == Dpad.RIGHT) { if (i < tabs.size() - 1) tabs.get(i + 1).requestFocus(); }
             else if (k == Dpad.DOWN) {
-                if (!list.isEmpty() && paneOf(tab) == qScroll) list.get(book ? Math.min(chapterFocus, list.size() - 1) : 0).requestFocus();
+                if (paneOf(tab) == lyr && lyrics != null) { lyrBrowse = true; lyr.key(Dpad.DOWN); }
+                else if (!list.isEmpty() && paneOf(tab) == qScroll) list.get(book ? Math.min(chapterFocus, list.size() - 1) : 0).requestFocus();
                 else if (paneOf(tab) == infoScroll) infoScroll.smoothScrollBy(0, Ui.dp(Dim.PANEL_W / 2));
                 else playBtn.requestFocus();
             }
@@ -824,6 +931,12 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             else if (k == Dpad.LEFT) playBtn.requestFocus();
         }
         return true;
+    }
+
+    private static List<View> visible(List<View> l) {
+        List<View> r = new ArrayList<>();
+        for (View v : l) if (v.getVisibility() == View.VISIBLE) r.add(v);
+        return r;
     }
 
     /** Scrolls the list so that `v` is fully visible. */
@@ -837,13 +950,15 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     /** Background: the cover shrunk to 32 x 18 and drawn up to full size (soft by itself), then 62 % black on top. */
     private static final class Bg extends View {
         private Bitmap bm;
+        private int shade = 0x9E000000;
         private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Rect dst = new Rect();
         Bg(android.content.Context c) { super(c); }
+        void dim(boolean strong) { int s = strong ? 0xCC000000 : 0x9E000000; if (s != shade) { shade = s; invalidate(); } }
         void set(Bitmap b) { bm = b; invalidate(); }
         @Override protected void onDraw(Canvas c) {
             if (bm != null) { dst.set(0, 0, getWidth(), getHeight()); c.drawBitmap(bm, null, dst, p); }
-            c.drawColor(0x9E000000);
+            c.drawColor(shade);
         }
     }
 
@@ -880,21 +995,32 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         private boolean on, waves;
         private int c0 = 0xFF6A1B62, c1 = 0xFFF06AD4;
         private boolean built;
-        private final Runnable step = new Runnable() { @Override public void run() { if (!on) return; invalidate(); postDelayed(this, 33); } };
+        private final VizTap tap = new VizTap();
+        private float[] live;
+        private int frames;
+        private final Runnable step = new Runnable() { @Override public void run() {
+            if (!on && !settling()) { invalidate(); return; } // paused: keep drawing until the bars have fallen to rest
+            if (on && !tap.running() && ++frames % 30 == 0) tap.start(getContext(), ap.session()); // permission granted meanwhile
+            invalidate();
+            postDelayed(this, 33);
+        } };
 
         Viz(Activity a) { super(a); waves = jf.prefs.getInt("vizStyle", 0) == 1; p.setStrokeCap(Paint.Cap.ROUND); java.util.Arrays.fill(h, .05f); }
         void color(int accent) { c0 = darker(accent); c1 = MusicUi.light(accent); built = false; invalidate(); }
         private int darker(int c) { return android.graphics.Color.rgb(android.graphics.Color.red(c) * 6 / 10, android.graphics.Color.green(c) * 6 / 10, android.graphics.Color.blue(c) * 6 / 10); }
+        private boolean settling() { for (float v : h) if (v > .06f) return true; return false; }
+
         void run(boolean go) {
             if (go == on) return;
             on = go;
             if (go) waves = jf.prefs.getInt("vizStyle", 0) == 1; // read once per start, not every frame
             removeCallbacks(step);
-            if (go) post(step);
+            post(step); // stops itself once idle and settled
+            if (go) tap.start(getContext(), ap.session()); else tap.stop();
             invalidate();
         }
         @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { built = false; }
-        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); }
+        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); tap.stop(); }
         @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (on) post(step); }
 
         @Override protected void onDraw(Canvas c) {
@@ -904,8 +1030,10 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             double t = SystemClock.uptimeMillis() / 1000.0;
             int n = h.length;
             double kick = Math.pow(Math.max(0, Math.sin(t * 2.1)), 3);
+            if (live == null || live.length != n) live = new float[n];
+            boolean real = on && tap.bands(live); // the music's own spectrum; the soft animation only without permission
             for (int i = 0; i < n; i++) {
-                double tg = on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
+                double tg = real ? live[i] : on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
                 tg = Math.max(.05, Math.min(1, tg));
                 h[i] += (tg - h[i]) * .2f;
             }

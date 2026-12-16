@@ -53,6 +53,8 @@ final class PlayerOsd {
         void scrubKey(int dir, int repeat);
         /** TV: OK on the seek bar. True if a scrub position was waiting and is now applied (else OK = play/pause). */
         boolean commitScrub();
+        /** TV: OK on the bar/timeline presses a visible "skip intro" / next-episode card first. True if it did. */
+        boolean skipIfVisible();
     }
 
     /** One line of a menu panel. */
@@ -456,6 +458,7 @@ final class PlayerOsd {
     }
 
     // ---- keys (OSD visible)
+    private long upAt;
     boolean key(int k, int repeat) {
         schedule();
         boolean left = k == KeyEvent.KEYCODE_DPAD_LEFT, right = k == KeyEvent.KEYCODE_DPAD_RIGHT, up = k == KeyEvent.KEYCODE_DPAD_UP,
@@ -466,13 +469,16 @@ final class PlayerOsd {
             else if (right) barSel = nextBtn(barSel, 1);
             else if (up) zone = ZONE_TIMELINE;
             else if (down) { if (hasEpisodes) host.menu(EPISODES); }
-            else if (ok) activate(barSel);
+            else if (ok) { if (!(barSel == B_PLAY && host.skipIfVisible())) activate(barSel); }
             else return false;
         } else if (zone == ZONE_TIMELINE) {
             if (left || right) host.scrubKey(left ? -1 : 1, repeat);
-            else if (up) zone = ZONE_TOP;
+            else if (up) { // the back arrow takes a deliberate second UP (it used to be one accidental press away)
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - upAt < 1500) zone = ZONE_TOP; else upAt = now;
+            }
             else if (down) { zone = ZONE_BAR; hidePreview(); }
-            else if (ok) { if (!host.commitScrub()) host.playPause(); }
+            else if (ok) { if (!host.skipIfVisible() && !host.commitScrub()) host.playPause(); }
             else return false;
         } else {
             if (down) zone = ZONE_TIMELINE;
@@ -589,7 +595,7 @@ final class PlayerOsd {
         else if (k == KeyEvent.KEYCODE_DPAD_DOWN) c.sel = next(c, c.sel, 1);
         else if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
             int dir = k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
-            if (c.sel < c.rows.size() && c.rows.get(c.sel).timing != null) { adjustRow(c, c.sel, dir); return true; }
+            if (c.sel < c.rows.size() && c.rows.get(c.sel).timing != null && adjustRow(c, c.sel, dir)) return true; // at its limit the key moves on to the next column
             int n = colSel + dir;
             if (n < 0 || n >= cols.size()) return true;
             colSel = n;
@@ -609,17 +615,18 @@ final class PlayerOsd {
     }
 
     /** "- value +" row: one step; updates the value text and the slider fill. */
-    private void adjustRow(Col c, int i, int dir) {
+    private boolean adjustRow(Col c, int i, int dir) {
         Row r = c.rows.get(i);
-        if (r.timing == null) return;
+        if (r.timing == null) return false;
         String t = r.timing.apply(dir);
-        if (t == null) return;
+        if (t == null) return false;
         ViewGroup2 g = (ViewGroup2) c.views.get(i);
         g.value.setText(t);
         if (g.fill != null) {
             g.fill.getLayoutParams().width = Ui.dp(pctOf(t));
             g.fill.requestLayout();
         }
+        return true;
     }
 
     private static int pctOf(String t) {

@@ -77,7 +77,7 @@ final class Cards {
         f.setClipChildren(false);
         RoundImage img = new RoundImage(a, Ui.dp(Dim.R_CARD));
         f.addView(img, new FrameLayout.LayoutParams(-1, -1));
-        Img.later(img, Jf.poster(it, Math.round(hDp * 2)));
+        Img.later(img, Jf.poster(it, Math.min(1080, Ui.dp(hDp))));
         if ("Series".equals(it.type) && it.unplayed > 0) f.addView(count(a, it.unplayed));
         if (stickers) {
             if (it.isPlayed) f.addView(seen(a));

@@ -76,6 +76,7 @@ final class EpisodePanel {
         lr.topMargin = Ui.dp(Dim.S1);
         sheet.addView(rowScroll, lr);
         status = Ui.text(c, "Lade …", Dim.T_META, 0xFFB0B0B0, Ui.MEDIUM);
+        Spinner.onLoadingText(status);
         status.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.S2), 0, Ui.dp(Dim.S2));
         sheet.addView(status, new LinearLayout.LayoutParams(-1, -2));
         overview = Ui.text(c, "", Dim.T_META, 0xFFD0D0D6, Ui.REGULAR);
@@ -292,7 +293,7 @@ final class EpisodePanel {
         if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) { close(); return true; }
         if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO || ok && longPress && zone == 1) { toggleOverview(); return true; }
         if (k == KeyEvent.KEYCODE_DPAD_UP) { if (zone == 1 && !chipViews.isEmpty()) zone = 0; }
-        else if (k == KeyEvent.KEYCODE_DPAD_DOWN) { if (zone == 0) zone = 1; else { close(); return true; } }
+        else if (k == KeyEvent.KEYCODE_DPAD_DOWN) { if (zone == 0) zone = 1; else return true; } // stop at the last row: no accidental exit (TV-54)
         else if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (zone == 0) selChip = Math.max(0, selChip - 1); else selEp = Math.max(0, selEp - 1); }
         else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (zone == 0) selChip = Math.max(0, Math.min(chipViews.size() - 1, selChip + 1)); else selEp = Math.max(0, Math.min(cards.size() - 1, selEp + 1)); }
         else if (ok) {

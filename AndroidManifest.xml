@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.firefree.player"
-    android:versionCode="1"
-    android:versionName="0.1.0">
+    android:versionCode="2"
+    android:versionName="0.2.0">
 
     <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28" />
     <!-- INTERNET + cleartext: only used to talk to your own Jellyfin server (often plain http on the local network) -->
@@ -15,14 +15,15 @@
     <!-- offline downloads: foreground service of type dataSync, progress notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- offline downloads: foreground service of type dataSync, progress notification -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- media notification (Android 13+; MediaStyle of a media session is exempt) and the foreground type of music playback (Android 14+) -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- equalizer / bass boost on the player's own audio session (AudioFx) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" /> <!-- VizTap (real spectrum) and PhoneSearch voice input -->
+    <!-- PiP buttons of the player: only this app may send them (receiver registered with this permission before Android 13) -->
+    <permission android:name="de.firefree.player.permission.PIP" android:protectionLevel="signature" />
+    <uses-permission android:name="de.firefree.player.permission.PIP" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -75,5 +76,25 @@
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density" />
         <service android:name=".AudioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <activity android:name=".BookReader" android:theme="@style/PlayerPhone" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density" />
+        <service android:name=".AutoService" android:exported="true">
+            <intent-filter><action android:name="android.media.browse.MediaBrowserService" /></intent-filter>
+        </service>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <!-- alarm clock (PhoneAlarm): setAlarmClock needs no exact-alarm permission; set again after a reboot -->
+        <receiver android:name=".AlarmReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="de.firefree.player.ALARM" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".MusicWidget" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_widget" />
+        </receiver>
     </application>
 </manifest>

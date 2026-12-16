@@ -54,7 +54,7 @@ final class MusicApi {
     String pageJson(int kind, String id) throws Exception {
         List<JSONObject> t = kind == PhoneAlbum.ALBUM ? albumTracks(id) : kind == PhoneAlbum.PLAYLIST ? playlistTracks(id)
                 : kind == PhoneAlbum.LIKED ? likedTracks()
-                : kind == PhoneAlbum.MIX ? list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true" + id.substring(4) + TRACKS) // id = "mix:" + query
+                : kind == PhoneAlbum.MIX ? list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true" + jf.musicScope() + (id.startsWith("mix:") ? id.substring(4) : "") + TRACKS) // id = "mix:" + query
                 : artistTracks(id);
         List<JSONObject> al = kind == PhoneAlbum.ARTIST ? artistAlbums(id) : new ArrayList<JSONObject>();
         return new JSONObject().put("t", new JSONArray(t)).put("a", new JSONArray(al)).toString();
@@ -73,11 +73,11 @@ final class MusicApi {
 
     /** All albums by name, fetched in pages of 200 and joined into one {"Items":[..]} document (the caller caches that raw JSON). */
     String allAlbumsJson() throws Exception {
-        return pages("/Items?" + u() + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName" + LEAN);
+        return pages("/Items?" + u() + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName" + jf.musicScope() + LEAN);
     }
 
     String allArtistsJson() throws Exception {
-        return pages("/Artists/AlbumArtists?" + u() + "&SortBy=SortName" + LEAN);
+        return pages("/Artists/AlbumArtists?" + u() + "&SortBy=SortName" + jf.musicScope() + LEAN);
     }
 
     /** StartIndex/Limit loop: no single huge answer, the server never builds the whole library in one request. */
@@ -97,7 +97,7 @@ final class MusicApi {
 
     /** Albums of the most recently played tracks (newest first), with child count and running time. */
     List<JSONObject> recentAlbums(int limit) throws Exception {
-        List<JSONObject> tracks = list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=80&EnableImages=false");
+        List<JSONObject> tracks = list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=80&EnableImages=false" + jf.musicScope());
         List<String> ids = new ArrayList<>();
         for (JSONObject t : tracks) {
             String a = t.optString("AlbumId");
@@ -108,7 +108,7 @@ final class MusicApi {
 
     /** Albums whose tracks were played in the last 7 days, most distinct tracks first (Jellyfin has no weekly chart of its own). */
     List<JSONObject> topAlbums(int limit) throws Exception {
-        List<JSONObject> tracks = list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=400&EnableImages=false");
+        List<JSONObject> tracks = list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=400&EnableImages=false" + jf.musicScope());
         long since = System.currentTimeMillis() - 7L * 24 * 3600 * 1000;
         Map<String, Integer> n = new LinkedHashMap<>();
         for (JSONObject t : tracks) {
@@ -160,7 +160,7 @@ final class MusicApi {
 
     /** Spotify's "Liked Songs": the favourite tracks, newest first. */
     List<JSONObject> likedTracks() throws Exception {
-        return list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsFavorite&SortBy=DateCreated&SortOrder=Descending" + TRACKS);
+        return list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsFavorite&SortBy=DateCreated&SortOrder=Descending" + jf.musicScope() + TRACKS);
     }
 
     /** New audio playlist of this user with the given tracks (may be empty); returns its id. */
@@ -180,7 +180,7 @@ final class MusicApi {
     }
 
     List<JSONObject> artistAlbums(String artistId) throws Exception {
-        return list("/Items?" + u() + "&AlbumArtistIds=" + artistId + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=ProductionYear,SortName&SortOrder=Descending,Ascending&Fields=ChildCount" + ART);
+        return list("/Items?" + u() + "&AlbumArtistIds=" + artistId + "&IncludeItemTypes=MusicAlbum&Recursive=true" + jf.musicScope() + "&SortBy=ProductionYear,SortName&SortOrder=Descending,Ascending&Fields=ChildCount" + ART);
     }
 
     /** All tracks of an artist, page by page (no cut at a fixed count). */

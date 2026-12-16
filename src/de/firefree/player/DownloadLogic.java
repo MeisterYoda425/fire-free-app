@@ -3,9 +3,11 @@ package de.firefree.player;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Pure logic of the offline downloads (no Android, self-test in main): the index of downloaded and queued items, file names, the
@@ -314,6 +316,104 @@ final class DownloadLogic {
         return out;
     }
 
+    // ------------------------------------------------------------------ extras (pictures, lyrics) stored next to a download
+
+    private static final java.util.regex.Pattern IMG_URL = java.util.regex.Pattern.compile("/Items/([A-Za-z0-9_-]{1,64})/Images/(Primary|Backdrop)(?:[/?]|$)");
+
+    /** `img-<id>-<Primary|Backdrop>`, or null. */
+    static String imgName(String id, String type) {
+        return safeId(id) && ("Primary".equals(type) || "Backdrop".equals(type)) ? "img-" + id + "-" + type : null;
+    }
+
+    /** The local picture name for a Jellyfin image URL (any size parameters), or null if it is not a stored kind. */
+    static String imgNameForUrl(String url) {
+        if (url == null) return null;
+        java.util.regex.Matcher m = IMG_URL.matcher(url);
+        return m.find() ? imgName(m.group(1), m.group(2)) : null;
+    }
+
+    /** {id, type} of an `img-` name, or null. */
+    static String[] imgParts(String name) {
+        if (name == null || !name.startsWith("img-")) return null;
+        int d = name.lastIndexOf('-');
+        if (d <= 4) return null;
+        String id = name.substring(4, d), type = name.substring(d + 1);
+        return imgName(id, type) != null ? new String[] {id, type} : null;
+    }
+
+    /** A genre that marks an audiobook ("Hörbuch", "Hörbücher", "Audiobook(s)", any case). */
+    static boolean isBookGenre(String g) {
+        if (g == null) return false;
+        String x = g.trim().toLowerCase(Locale.ROOT);
+        return x.startsWith("hörb") || x.startsWith("hoerb") || x.startsWith("audiobook");
+    }
+
+    static String lyrName(String id) { return safeId(id) ? "lyr-" + id + ".json" : null; }
+
+    static String wrdName(String id) { return safeId(id) ? "wrd-" + id + ".json" : null; }
+
+    static boolean isExtra(String n) { return n != null && (n.startsWith("img-") || n.startsWith("lyr-") || n.startsWith("wrd-")); }
+
+    /**
+     * All extra files an entry should have: music = track, album and artist pictures + lyrics + word timing; film = poster and backdrop;
+     * episode = still, series poster and backdrop, season poster. `artistIds` come from the track's JSON (Downloads reads them).
+     */
+    static List<String> extras(Entry e, List<String> artistIds) {
+        Set<String> s = new LinkedHashSet<>();
+        if (e.isAudio()) {
+            s.add(imgName(e.id, "Primary"));
+            s.add(imgName(e.albumId, "Primary"));
+            if (artistIds != null) for (String a : artistIds) { s.add(imgName(a, "Primary")); s.add(imgName(a, "Backdrop")); }
+            s.add(lyrName(e.id));
+            s.add(wrdName(e.id)); // after the lyrics: no lyrics = no word timing
+        } else {
+            s.add(imgName(e.id, "Primary"));
+            s.add(imgName(e.id, "Backdrop"));
+            if (e.isEpisode()) {
+                s.add(imgName(e.seriesId, "Primary"));
+                s.add(imgName(e.seriesId, "Backdrop"));
+                s.add(imgName(e.seasonId, "Primary"));
+            }
+        }
+        s.remove(null);
+        return new ArrayList<>(s);
+    }
+
+    /** What of `wanted` is not in `have` (a zero-byte file counts as "asked, the server has none"). */
+    static List<String> missing(List<String> wanted, Set<String> have) {
+        List<String> l = new ArrayList<>();
+        for (String n : wanted) if (!have.contains(n)) l.add(n);
+        return l;
+    }
+
+    // ------------------------------------------------------------------ smart downloads (series: keep the next N unwatched episodes)
+
+    /** Choices of "Automatisch laden" (0 = off). */
+    static final int[] SMART_N = {0, 2, 3, 5};
+
+    /**
+     * What to download and what to delete for one series. `eps` = the episodes in watch order (specials already left out), `played` =
+     * their watched flags, `have` = ids already downloaded or queued, `auto` = ids this feature downloaded earlier. Wanted: the first
+     * `n` unwatched ones that are not there yet. Deleted (only with deleteWatched): watched ones that `auto` downloaded and `have` holds.
+     * Result: [0] = ids to download, [1] = ids to delete.
+     */
+    static List<List<String>> smartPlan(List<String> eps, Set<String> played, int n, boolean deleteWatched, Set<String> have, Set<String> auto) {
+        List<String> get = new ArrayList<>(), drop = new ArrayList<>();
+        int taken = 0;
+        for (String id : eps) {
+            if (played.contains(id)) {
+                if (deleteWatched && auto.contains(id) && have.contains(id)) drop.add(id);
+            } else if (taken < n) {
+                taken++;
+                if (!have.contains(id)) get.add(id);
+            }
+        }
+        List<List<String>> out = new ArrayList<>();
+        out.add(get);
+        out.add(drop);
+        return out;
+    }
+
     // ------------------------------------------------------------------ self-test
 
     private static Entry e(String id, String type, String title) {
@@ -324,7 +424,35 @@ final class DownloadLogic {
         return x;
     }
 
+    static final long RETRY_AFTER_MS = 24L * 3600_000L;
+
+    /** `failed` holds "id|time" entries of downloads that failed: such an id is not planned again for 24 h. */
+    static boolean failedRecently(Set<String> failed, String id, long now) {
+        for (String f : failed) {
+            int k = f.lastIndexOf('|');
+            if (k > 0 && f.substring(0, k).equals(id)) { try { long t = Long.parseLong(f.substring(k + 1)); return now - t < RETRY_AFTER_MS && now >= t; } catch (NumberFormatException ignored) {} }
+        }
+        return false;
+    }
+
     public static void main(String[] args) {
+        { Set<String> f = new java.util.HashSet<>(); f.add("a|1000"); assert failedRecently(f, "a", 2000) && !failedRecently(f, "b", 2000) && !failedRecently(f, "a", 1000 + RETRY_AFTER_MS) && !failedRecently(f, "a", 500); }
+        // smart downloads
+        {
+            List<String> eps = java.util.Arrays.asList("e1", "e2", "e3", "e4", "e5", "e6");
+            Set<String> pl = new LinkedHashSet<>(java.util.Arrays.asList("e1", "e2"));
+            Set<String> have = new LinkedHashSet<>(java.util.Arrays.asList("e1", "e3", "x9"));
+            Set<String> auto = new LinkedHashSet<>(java.util.Arrays.asList("e1", "e3"));
+            List<List<String>> r = smartPlan(eps, pl, 3, true, have, auto);
+            assert r.get(0).equals(java.util.Arrays.asList("e4", "e5")) : r.get(0); // e3 counts, e3 is there, e4 e5 missing
+            assert r.get(1).equals(java.util.Arrays.asList("e1")) : r.get(1);        // e2 was not auto, x9 is not of this series
+            r = smartPlan(eps, pl, 3, false, have, auto);
+            assert r.get(1).isEmpty();
+            r = smartPlan(eps, pl, 0, true, have, auto);
+            assert r.get(0).isEmpty() && r.get(1).equals(java.util.Arrays.asList("e1"));
+            assert smartPlan(eps, new LinkedHashSet<>(eps), 5, true, new LinkedHashSet<>(), new LinkedHashSet<>()).get(0).isEmpty();
+        }
+
         // names
         assert ext("mov,mp4,m4a,3gp,3g2,mj2", "bin").equals("mp4");
         assert ext("matroska,webm", "bin").equals("mkv");
@@ -374,6 +502,23 @@ final class DownloadLogic {
         // display
         assert size(500).equals("500 B") && size(2048).equals("2 KB") && size(5L * 1024 * 1024).equals("5 MB");
         assert size(1536L * 1024 * 1024).equals("1,5 GB");
+
+        // extras
+        assert isBookGenre("Hörbuch") && isBookGenre(" Audiobooks") && !isBookGenre("Rock") && !isBookGenre(null);
+        assert imgNameForUrl("http://h:8096/Items/ab12/Images/Primary?maxHeight=300&quality=80&tag=x").equals("img-ab12-Primary");
+        assert imgNameForUrl("http://h/Items/ab12/Images/Backdrop/0?maxWidth=9").equals("img-ab12-Backdrop");
+        assert imgNameForUrl("http://h/Items/ab12/Images/Logo?x") == null && imgNameForUrl("http://h/Items/a/b") == null && imgNameForUrl(null) == null;
+        assert imgParts("img-ab-12-Backdrop")[0].equals("ab-12") && imgParts("img-ab-12-Backdrop")[1].equals("Backdrop") && imgParts("img-x-Logo") == null;
+        assert lyrName("a1").equals("lyr-a1.json") && wrdName("../x") == null && isExtra("img-a-Primary") && !isExtra("a1.mp3");
+        Entry xa = e("t1", "Audio", "Song");
+        xa.albumId = "al";
+        List<String> ex = extras(xa, java.util.Arrays.asList("ar1"));
+        assert ex.equals(java.util.Arrays.asList("img-t1-Primary", "img-al-Primary", "img-ar1-Primary", "img-ar1-Backdrop", "lyr-t1.json", "wrd-t1.json"));
+        Entry xe = e("ep", "Episode", "Folge");
+        xe.seriesId = "se";
+        assert extras(xe, null).equals(java.util.Arrays.asList("img-ep-Primary", "img-ep-Backdrop", "img-se-Primary", "img-se-Backdrop"));
+        assert extras(e("m", "Movie", "F"), null).size() == 2;
+        assert missing(ex, new java.util.HashSet<>(java.util.Arrays.asList("img-t1-Primary", "lyr-t1.json"))).size() == 4;
 
         // index
         Index ix = new Index();

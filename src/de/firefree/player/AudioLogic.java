@@ -88,13 +88,21 @@ final class AudioLogic {
             return repeat == REPEAT_ALL && !items.isEmpty() ? order[0] : -1;
         }
 
+        /** Shuffled repeat-all on the last track: advance() reshuffles with a random start, so the old first track must not be pre-buffered. */
+        boolean atShuffledWrap() { return shuffle && repeat == REPEAT_ALL && pos >= 0 && pos + 1 >= order.length; }
+
         /** Moves to the next track; false at the end (position stays). */
         boolean advance(boolean auto) {
             if (pos < 0) return false;
             if (auto && repeat == REPEAT_ONE) return true;
             if (pos + 1 < order.length) { pos++; return true; }
             if (repeat == REPEAT_ALL && !items.isEmpty()) {
-                if (shuffle) reorder(order[pos] == order[0] && order.length > 1 ? order[order.length - 1] : order[0]);
+                if (shuffle) {
+                    // a new round starts at a random track (not the one just played), else every round opens with the same song
+                    int last = order[pos], f = last;
+                    if (order.length > 1) { f = rnd.nextInt(order.length - 1); if (f >= last) f++; }
+                    reorder(f);
+                }
                 pos = 0;
                 return true;
             }
@@ -371,7 +379,7 @@ final class AudioLogic {
     static String albumLine(int year, int tracks, long runMs) {
         StringBuilder sb = new StringBuilder();
         if (year > 0) sb.append(year);
-        if (tracks > 0) sb.append(sb.length() > 0 ? " · " : "").append(tracks).append(tracks == 1 ? " Titel" : " Titel");
+        if (tracks > 0) sb.append(sb.length() > 0 ? " · " : "").append(tracks).append(" Titel");
         if (runMs > 0) sb.append(sb.length() > 0 ? " · " : "").append(Math.max(1, runMs / 60_000)).append(" Min.");
         return sb.toString();
     }
@@ -409,7 +417,49 @@ final class AudioLogic {
 
     private static boolean near(float a, float b) { return Math.abs(a - b) < 1e-4f; }
 
+    /** Voice search: index of the best hit. An exact name (ignoring case, accents and punctuation) wins; otherwise the type order
+     *  playlist, artist, album decides. -1 = nothing. */
+    static int bestHit(String[] names, String[] types, String query) {
+        String q = fold(query);
+        int best = -1, bestScore = -1;
+        for (int i = 0; i < names.length; i++) {
+            int rank = "Playlist".equals(types[i]) ? 3 : "MusicArtist".equals(types[i]) ? 2 : "MusicAlbum".equals(types[i]) ? 1 : 0;
+            if (rank == 0) continue;
+            int score = (fold(names[i]).equals(q) ? 10 : 0) + rank;
+            if (score > bestScore) { bestScore = score; best = i; }
+        }
+        return best;
+    }
+
+    /** Lower case, accents off, only letters and digits ("Don't Stop" -> "dontstop"). */
+    static String fold(String s) {
+        String n = java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFD).toLowerCase(java.util.Locale.ROOT);
+        StringBuilder b = new StringBuilder(n.length());
+        for (int i = 0; i < n.length(); i++) { char c = n.charAt(i); if (Character.isLetterOrDigit(c) && Character.getType(c) != Character.NON_SPACING_MARK) b.append(c); }
+        return b.toString();
+    }
+
+    /** Visualizer FFT bytes (re/im pairs from bin 1) to `out.length` log-spaced band levels 0..1. */
+    static void bands(byte[] fft, float[] out) {
+        int bins = fft.length / 2, n = out.length;
+        for (int b = 0; b < n; b++) {
+            int lo = Math.max(1, (int) Math.pow(bins, b / (double) n)), hi = Math.min(bins, Math.max(lo + 1, (int) Math.pow(bins, (b + 1) / (double) n)));
+            double m = 0;
+            for (int k = lo; k < hi; k++) m = Math.max(m, Math.hypot(fft[2 * k], fft[2 * k + 1]));
+            out[b] = (float) Math.max(0, Math.min(1, (20 * Math.log10(m + 1) - 6) / 36));
+        }
+    }
+
+    /** A stream "completed" more than 5 s before the known length: the connection dropped, the track is not finished. */
+    static boolean earlyEnd(long posMs, long runMs) { return runMs > 15_000 && posMs >= 0 && runMs - posMs > 5_000; }
+
     public static void main(String[] x) {
+        assert earlyEnd(12 * 60_000L, 45 * 60_000L) && !earlyEnd(44 * 60_000L + 58_000L, 45 * 60_000L) && !earlyEnd(0, 0) && !earlyEnd(1000, 10_000);
+        { byte[] f = new byte[1024]; float[] o = new float[40]; bands(f, o); for (float lv : o) assert lv == 0; f[2] = 100; f[3] = 100; bands(f, o); assert o[0] > .5f && o[39] == 0; }
+        assert fold("Don't Stöp!").equals("dontstop");
+        assert bestHit(new String[] {"Linkin Park", "Linkin Park Mix"}, new String[] {"MusicArtist", "Playlist"}, "linkin park") == 0 : "exact name beats type";
+        assert bestHit(new String[] {"Hybrid Theory", "Best of"}, new String[] {"MusicAlbum", "Playlist"}, "x") == 1 : "else playlist first";
+        assert bestHit(new String[] {"a"}, new String[] {"Audio"}, "a") == -1;
         Queue<String> q = new Queue<>(new Random(7));
         List<String> l = new ArrayList<>(java.util.Arrays.asList("a", "b", "c", "d"));
         q.set(l, 1, false);
@@ -445,6 +495,14 @@ final class AudioLogic {
         int steps = 0;
         while (steps < 20 && q.advance(true)) steps++;
         assert steps == 20;
+        // shuffled repeat-all: a new round never opens with the track just played
+        q.set(l, 0, true);
+        for (int r = 0; r < 50; r++) {
+            while (q.pos + 1 < q.order.length) q.advance(true);
+            int lastIdx = q.index();
+            q.advance(true);
+            assert q.index() != lastIdx && q.pos == 0;
+        }
         // empty
         q.set(new ArrayList<String>(), 0, false);
         assert q.current() == null && q.peekNext(false) == -1 && !q.advance(false) && !q.back();

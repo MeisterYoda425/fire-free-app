@@ -46,6 +46,8 @@ final class PhoneDetail extends Screen {
     private final ImageView heroPic, logoView;
     private final LinearLayout txt, badges, progressRow, btns;
     private final TextView title, epTitle, meta, tagline, desc, more, errorText;
+    private LinearLayout errorBox;
+    private TextView loadingTv; // shown until the first answer (PH-45)
     private final List<RoundImage> pics = new ArrayList<>(), epPics = new ArrayList<>();
     private final List<Jf.Item> seasons = new ArrayList<>();
     private boolean destroyed, loaded, wasResumed, expanded;
@@ -176,8 +178,22 @@ final class PhoneDetail extends Screen {
         txt.addView(btns, bp);
 
         errorText = Ui.text(a, "Konnte nicht geladen werden.", P.T_BODY, Ui.TEXT2, Ui.REGULAR);
-        errorText.setVisibility(GONE);
-        addView(errorText, new LayoutParams(-2, -2, Gravity.CENTER));
+        errorBox = new LinearLayout(a);
+        errorBox.setOrientation(LinearLayout.VERTICAL);
+        errorBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        errorBox.setVisibility(GONE);
+        errorBox.addView(errorText, new LinearLayout.LayoutParams(-2, -2));
+        TextView retry = Ui.text(a, "Erneut versuchen", P.T_BODY, Ui.TEXT, Ui.BOLD);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(d(20), 0, d(20), 0);
+        retry.setBackground(Glass.panel(P.CTA / 2f));
+        LinearLayout.LayoutParams rtl = new LinearLayout.LayoutParams(-2, d(P.CTA));
+        rtl.topMargin = d(P.S2);
+        errorBox.addView(retry, rtl);
+        PhoneLogin.tap(retry, () -> { errorBox.setVisibility(GONE); loadingTv.setVisibility(VISIBLE); load(); });
+        addView(errorBox, new LayoutParams(-2, -2, Gravity.CENTER));
+        loadingTv = Ui.text(a, "Lädt …", P.T_BODY, Ui.TEXT2, Ui.REGULAR);
+        addView(loadingTv, new LayoutParams(-2, -2, Gravity.CENTER));
 
         View tail = new View(a);
         page.content.addView(tail, new LinearLayout.LayoutParams(-1, P.pageEnd()));
@@ -228,7 +244,7 @@ final class PhoneDetail extends Screen {
                 Jf.Item it = Jf.item(o);
                 ui.post(() -> built(it, o));
             } catch (Exception e) {
-                ui.post(() -> { if (!destroyed) errorText.setVisibility(VISIBLE); });
+                ui.post(() -> { if (!destroyed) { loadingTv.setVisibility(GONE); errorBox.setVisibility(VISIBLE); } });
             }
         });
     }
@@ -238,6 +254,7 @@ final class PhoneDetail extends Screen {
         item = it;
         raw = o;
         loaded = true;
+        loadingTv.setVisibility(GONE);
         if (shown) { startTheme(); startTrailer(); }
         boolean series = "Series".equals(it.type), episode = it.isEpisode(), set = "BoxSet".equals(it.type);
 
@@ -423,7 +440,7 @@ final class PhoneDetail extends Screen {
 
         // "Von vorn": a second, dark pill under the row, only while something is started
         if (!set) {
-            TextView rs = Ui.text(a, "Von vorn", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+            TextView rs = Ui.text(a, series ? "Folge von vorn" : "Von vorn", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
             rs.setGravity(Gravity.CENTER);
             rs.setBackground(Glass.panel(P.CTA / 2f));
             rs.setVisibility(GONE);
@@ -436,6 +453,16 @@ final class PhoneDetail extends Screen {
                 else ThemeMusic.watch(a, it.id, 0);
             });
             updateRestart();
+            if (series) { // "Automatisch laden": keep the next episodes downloaded (SmartDownloads)
+                TextView auto = Ui.text(a, "Automatisch laden: " + SmartDownloads.label(a, it.id), P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+                auto.setGravity(Gravity.CENTER);
+                auto.setSingleLine(true);
+                auto.setBackground(Glass.panel(P.CTA / 2f));
+                LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, d(P.CTA));
+                al.topMargin = d(10);
+                txt.addView(auto, al);
+                PhoneLogin.tap(auto, () -> autoMenu(it.id, auto));
+            }
             if (!series) { // offline copy: "Herunterladen" / progress / "Heruntergeladen" (tap: start, cancel or remove)
                 DlButton.Pill dl = new DlButton.Pill(a, it.id);
                 dl.setBackground(Glass.panel(P.CTA / 2f));
@@ -445,6 +472,24 @@ final class PhoneDetail extends Screen {
                 PhoneLogin.tap(dl, () -> DlButton.tap(a, it.name, java.util.Collections.singletonList(Downloads.of(it))));
             }
         }
+    }
+
+    /** Sheet "Automatisch laden": how many of the next episodes to keep downloaded, and whether watched ones are removed again. */
+    private void autoMenu(String seriesId, TextView label) {
+        int cur = SmartDownloads.count(a, seriesId);
+        boolean del = SmartDownloads.deleteWatched(a, seriesId);
+        java.util.List<Overlays.Row> rows = new java.util.ArrayList<>();
+        for (int n : DownloadLogic.SMART_N) {
+            rows.add(new Overlays.Row(n == 0 ? "Aus" : "Nächste " + n + " Folgen", null, () -> {
+                SmartDownloads.set(a, seriesId, n, del);
+                label.setText("Automatisch laden: " + SmartDownloads.label(a, seriesId));
+            }).checked(n == cur));
+        }
+        rows.add(new Overlays.Row("Gesehene löschen", "Nur automatisch geladene", () -> {
+            SmartDownloads.set(a, seriesId, cur, !del);
+            label.setText("Automatisch laden: " + SmartDownloads.label(a, seriesId));
+        }).checked(del));
+        a.showOverlay(PhoneRows.sheet(a, "Automatisch laden", rows));
     }
 
     private void updateRestart() {
@@ -463,16 +508,38 @@ final class PhoneDetail extends Screen {
     /** Favorite (fav) or watched through the server; the button flips only after the server said yes. */
     private void flag(boolean fav) {
         boolean want = fav ? !item.isFav : !item.isPlayed;
+        if (!fav && ("Series".equals(item.type) || "BoxSet".equals(item.type))) { // one tap would change every episode / film: ask first
+            java.util.List<Overlays.Row> rows = new java.util.ArrayList<>();
+            rows.add(new Overlays.Row(want ? "Alles als gesehen markieren" : "Alles als nicht gesehen markieren", null, () -> applyFlag(false, want)));
+            rows.add(new Overlays.Row("Abbrechen", null, null));
+            a.showOverlay(PhoneRows.sheet(a, "Alle Folgen bzw. Filme ändern?", rows));
+            return;
+        }
+        applyFlag(fav, want);
+    }
+
+    /** The button flips at once; when the server says no it flips back and a toast says so. */
+    private void applyFlag(boolean fav, boolean want) {
+        final boolean old = fav ? item.isFav : item.isPlayed;
+        final long oldPos = item.posTicks;
+        showFlag(fav, want);
         io.execute(() -> {
             try {
                 if (fav) jf.setFavorite(item.id, want); else jf.setPlayed(item.id, want);
+            } catch (Exception e) {
                 ui.post(() -> {
                     if (destroyed) return;
-                    if (fav) { item.isFav = want; paintFlag(heartIcon, want); }
-                    else { item.isPlayed = want; paintFlag(checkIcon, want); if (want) { item.posTicks = 0; showProgress(item); updateRestart(); if (!"Series".equals(item.type) && playText != null) playText.setText("Abspielen"); } }
+                    showFlag(fav, old);
+                    if (!fav) { item.posTicks = oldPos; showProgress(item); updateRestart(); if (!"Series".equals(item.type) && playText != null && oldPos > 0) playText.setText("Fortsetzen"); }
+                    PhoneTrackMenu.say(a, fav ? "Favorit konnte nicht gespeichert werden." : "Gesehen konnte nicht gespeichert werden.");
                 });
-            } catch (Exception ignored) { /* state stays as the server has it */ }
+            }
         });
+    }
+
+    private void showFlag(boolean fav, boolean want) {
+        if (fav) { item.isFav = want; paintFlag(heartIcon, want); }
+        else { item.isPlayed = want; paintFlag(checkIcon, want); if (want) { item.posTicks = 0; showProgress(item); updateRestart(); if (!"Series".equals(item.type) && playText != null) playText.setText("Abspielen"); } }
     }
 
     private void showProgress(Jf.Item it) {
@@ -607,13 +674,53 @@ final class PhoneDetail extends Screen {
         windowSoon();
     }
 
-    private void loadSimilar() {
+    private interface Job { void run() throws Exception; }
+
+    /** Runs a load on the io pool; one automatic retry, then onFail on the UI thread. */
+    private void tryIo(Job j, Runnable onFail) {
         io.execute(() -> {
-            try {
-                List<Jf.Item> list = Jf.parse(jf.similar(id));
-                ui.post(() -> posterRow("Ähnliche Titel", 4, list));
-            } catch (Exception ignored) {}
+            for (int n = 0; n < 2; n++) {
+                try { j.run(); return; } catch (Exception e) {
+                    try { Thread.sleep(800); } catch (InterruptedException ie) { break; }
+                }
+            }
+            ui.post(() -> { if (!destroyed) onFail.run(); });
         });
+    }
+
+    /** "Konnte nicht geladen werden." + "Erneut versuchen" inside box (box is emptied first); retry runs when tapped. */
+    private void failBox(LinearLayout box, Runnable retry) {
+        box.removeAllViews();
+        TextView msg = Ui.text(a, "Konnte nicht geladen werden.", P.T_BODY, Ui.TEXT2, Ui.REGULAR);
+        msg.setPadding(d(P.EDGE), 0, d(P.EDGE), 0);
+        box.addView(msg, new LinearLayout.LayoutParams(-2, -2));
+        TextView r = Ui.text(a, "Erneut versuchen", P.T_BODY, Ui.TEXT, Ui.BOLD);
+        r.setGravity(Gravity.CENTER);
+        r.setPadding(d(20), 0, d(20), 0);
+        r.setBackground(Glass.panel(P.CTA / 2f));
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, d(P.CTA));
+        rl.topMargin = d(P.S2);
+        rl.leftMargin = d(P.EDGE);
+        box.addView(r, rl);
+        PhoneRows.tap(r, retry, null);
+    }
+
+    /** A whole section that only holds the failure box; tapping retry removes it and runs `again`. */
+    private void failSection(String label, int rank, Runnable again) {
+        LinearLayout sec = section(label, rank);
+        failBox(sec, () -> { page.content.removeView(sec); again.run(); });
+        if (label != null) { // failBox cleared the heading: put it back
+            TextView t = Ui.text(a, label, P.T_ROW, Ui.TEXT, Ui.BOLD);
+            t.setPadding(d(P.EDGE), 0, d(P.EDGE), 0);
+            sec.addView(t, 0, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private void loadSimilar() {
+        tryIo(() -> {
+            List<Jf.Item> list = Jf.parse(jf.similar(id));
+            ui.post(() -> posterRow("Ähnliche Titel", 4, list));
+        }, () -> failSection("Ähnliche Titel", 4, this::loadSimilar));
     }
 
     private void loadCollectionOfFilm() {
@@ -625,23 +732,19 @@ final class PhoneDetail extends Screen {
 
     /** Members of a collection ("In dieser Sammlung"); the film's own page leaves itself out. */
     private void loadCollection(String setId, boolean skipSelf) {
-        io.execute(() -> {
-            try {
-                List<Jf.Item> list = Jf.parse(jf.collection(setId));
-                if (skipSelf) for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id.equals(id)) list.remove(i);
-                ui.post(() -> posterRow("In dieser Sammlung", 1, list));
-            } catch (Exception ignored) {}
-        });
+        tryIo(() -> {
+            List<Jf.Item> list = Jf.parse(jf.collection(setId));
+            if (skipSelf) for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id.equals(id)) list.remove(i);
+            ui.post(() -> posterRow("In dieser Sammlung", 1, list));
+        }, () -> failSection("In dieser Sammlung", 1, () -> loadCollection(setId, skipSelf)));
     }
 
     private void loadBonus() {
-        io.execute(() -> {
-            try {
-                JSONArray arr = new JSONObject(jf.bonus(id)).optJSONArray("Items");
-                List<Jf.Item> list = Jf.parse(new JSONObject().put("Items", arr).toString());
-                ui.post(() -> showBonus(list, arr));
-            } catch (Exception ignored) {}
-        });
+        tryIo(() -> {
+            JSONArray arr = new JSONObject(jf.bonus(id)).optJSONArray("Items");
+            List<Jf.Item> list = Jf.parse(new JSONObject().put("Items", arr).toString());
+            ui.post(() -> showBonus(list, arr));
+        }, () -> failSection("Bonusmaterial", 2, this::loadBonus));
     }
 
     private static String extraLabel(String extra) {
@@ -809,7 +912,7 @@ final class PhoneDetail extends Screen {
         if (fsk != null) kv.add(new String[] {"Altersfreigabe", fsk});
         JSONArray st = o.optJSONArray("Studios");
         List<String> studios = new ArrayList<>();
-        for (int i = 0; st != null && i < st.length() && i < 3; i++) studios.add(st.optJSONObject(i).optString("Name"));
+        for (int i = 0; st != null && i < st.length() && i < 3; i++) { JSONObject so = st.optJSONObject(i); if (so != null) studios.add(so.optString("Name")); }
         if (!studios.isEmpty()) kv.add(new String[] {"Studio", join(studios)});
         JSONArray tg = o.optJSONArray("Tags");
         if (kv.isEmpty() && (tg == null || tg.length() == 0)) return;
@@ -870,8 +973,8 @@ final class PhoneDetail extends Screen {
     // ------------------------------------------------------------------ series: seasons and episodes
 
     private void loadSeries(Jf.Item it) {
-        io.execute(() -> {
-            try {
+        tryIo(() -> {
+            {
                 List<Jf.Item> ss = Jf.parse(jf.seasons(it.id));
                 Jf.Item next = null;
                 try { List<Jf.Item> n = Jf.parse(jf.nextUp(it.id)); if (!n.isEmpty()) next = n.get(0); } catch (Exception ignored) {}
@@ -881,7 +984,7 @@ final class PhoneDetail extends Screen {
                     seasons.clear();
                     seasons.addAll(ss);
                     nextEp = nx;
-                    if (nx != null) { playText.setText(nx.episodeLabel(" ") + (nx.posTicks > 0 ? " fortsetzen" : " abspielen")); updateRestart(); badgesOfEpisode(nx.id); }
+                    if (nx != null) { playText.setText((nx.posTicks > 0 ? "Fortsetzen \u00b7 " : "Abspielen \u00b7 ") + nx.episodeLabel(" ")); updateRestart(); badgesOfEpisode(nx.id); }
                     int pick = 0;
                     for (int i = 0; i < seasons.size(); i++) {
                         if (preSeason != null && seasons.get(i).id.equals(preSeason)) { pick = i; break; }
@@ -891,8 +994,8 @@ final class PhoneDetail extends Screen {
                     buildSeasons();
                     if (!seasons.isEmpty()) showSeason(pick);
                 });
-            } catch (Exception ignored) {}
-        });
+            }
+        }, () -> failSection(null, 0, () -> loadSeries(it)));
     }
 
     /** A series has no streams of its own: HD/audio badges come from an episode. */
@@ -926,6 +1029,13 @@ final class PhoneDetail extends Screen {
             lp.rightMargin = d(P.S1);
             chips.addView(t, lp);
         }
+        TextView more = Ui.text(a, "\u00b7\u00b7\u00b7", P.T_META, 0xBFFFFFFF, Ui.BOLD); // visible way to the season actions (long press still works)
+        more.setGravity(Gravity.CENTER);
+        more.setPadding(d(16), 0, d(16), 0);
+        more.setBackground(Ui.box(0xFF1C1C1E, P.CTRL / 2f, 0xFF2A2A2C, Math.max(1, d(1))));
+        more.setContentDescription("Staffel-Aktionen");
+        PhoneRows.tap(more, () -> seasonMenu(season), null);
+        chips.addView(more, new LinearLayout.LayoutParams(-2, d(P.CTRL)));
         epBox = new LinearLayout(a);
         epBox.setOrientation(LinearLayout.VERTICAL);
         epBox.setPadding(d(P.EDGE - 8), d(P.S2), d(P.EDGE - 8), 0);
@@ -939,17 +1049,22 @@ final class PhoneDetail extends Screen {
         boolean want = !s.isPlayed;
         String name = s.episode == 0 ? "Extras" : "Staffel " + s.episode;
         List<Overlays.Row> rows = new ArrayList<>();
-        rows.add(new Overlays.Row(name + (want ? " als gesehen markieren" : " als ungesehen markieren"), null, () -> io.execute(() -> {
-            try {
-                jf.setPlayed(s.id, want);
-                ui.post(() -> {
-                    if (destroyed) return;
-                    s.isPlayed = want;
-                    showSeason(season);
-                    refresh();
-                });
-            } catch (Exception ignored) { /* the server keeps its state */ }
-        })));
+        rows.add(new Overlays.Row(name + (want ? " als gesehen markieren" : " als ungesehen markieren"), null, () -> {
+            List<Overlays.Row> ask = new ArrayList<>();
+            ask.add(new Overlays.Row(want ? "Alle Folgen als gesehen markieren" : "Alle Folgen als ungesehen markieren", null, () -> io.execute(() -> {
+                try {
+                    jf.setPlayed(s.id, want);
+                    ui.post(() -> {
+                        if (destroyed) return;
+                        s.isPlayed = want;
+                        showSeason(season);
+                        refresh();
+                    });
+                } catch (Exception e) { ui.post(() -> PhoneTrackMenu.say(a, "Gesehen konnte nicht gespeichert werden.")); }
+            })));
+            ask.add(new Overlays.Row("Abbrechen", null, null));
+            a.showOverlay(PhoneRows.sheet(a, name + ": alle Folgen ändern?", ask));
+        }));
         rows.add(new Overlays.Row("Download: " + name, null, () -> io.execute(() -> {
             try {
                 List<Jf.Item> eps = Jf.parse(jf.episodes(item.id, s.id));
@@ -979,11 +1094,12 @@ final class PhoneDetail extends Screen {
     /** Episodes of a season; `exceptId` = the episode page's own episode (not listed, the block is called "Weitere Episoden"). */
     private void loadEpisodes(String seriesId, String seasonId, String exceptId) {
         final int want = season;
-        io.execute(() -> {
-            try {
-                List<Jf.Item> list = Jf.parse(jf.episodes(seriesId, seasonId));
-                ui.post(() -> { if (!destroyed && (exceptId != null || want == season)) showEpisodes(list, exceptId); });
-            } catch (Exception ignored) {}
+        tryIo(() -> {
+            List<Jf.Item> list = Jf.parse(jf.episodes(seriesId, seasonId));
+            ui.post(() -> { if (!destroyed && (exceptId != null || want == season)) showEpisodes(list, exceptId); });
+        }, () -> {
+            if (epBox != null && (exceptId != null || want == season)) failBox(epBox, () -> loadEpisodes(seriesId, seasonId, exceptId));
+            else if (epBox == null) failSection("Weitere Episoden", 0, () -> loadEpisodes(seriesId, seasonId, exceptId));
         });
     }
 
@@ -1004,7 +1120,7 @@ final class PhoneDetail extends Screen {
         boolean series = "Series".equals(item.type);
         if (series && nextEp == null) { // nothing started yet: the first episode of the shown season is what the button plays
             nextEp = list.get(0);
-            playText.setText(nextEp.episodeLabel(" ") + " abspielen");
+            playText.setText("Abspielen \u00b7 " + nextEp.episodeLabel(" "));
             badgesOfEpisode(nextEp.id);
         }
         for (Jf.Item e : list) {
@@ -1111,7 +1227,8 @@ final class PhoneDetail extends Screen {
                     paintFlag(heartIcon, item.isFav);
                     paintFlag(checkIcon, item.isPlayed);
                     if ("Series".equals(item.type)) {
-                        if (nx != null) { nextEp = nx; playText.setText(nx.episodeLabel(" ") + (nx.posTicks > 0 ? " fortsetzen" : " abspielen")); }
+                        if (nx != null) { nextEp = nx; playText.setText((nx.posTicks > 0 ? "Fortsetzen \u00b7 " : "Abspielen \u00b7 ") + nx.episodeLabel(" ")); }
+                        if (season >= 0 && season < seasons.size()) loadEpisodes(item.id, seasons.get(season).id, null); // progress / watched marks of the rows (PH-46)
                     } else if (playText != null) {
                         playText.setText(item.posTicks > 0 ? "Fortsetzen" : "Abspielen");
                     }
@@ -1139,6 +1256,7 @@ final class PhoneDetail extends Screen {
         if (loaded) { startTheme(); startTrailer(); }
         windowSoon();
         if (loaded && wasResumed) refresh();
+        if (wasResumed) SmartDownloads.sync(a, false); // back from playback: an episode may be watched now
         wasResumed = true;
     }
     @Override void destroy() { destroyed = true; trailer.stop(); ui.removeCallbacksAndMessages(null); io.shutdownNow(); }

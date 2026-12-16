@@ -29,6 +29,8 @@ abstract class Screen extends FrameLayout {
     void restoreFocus() {}
     /** Called before another screen is stacked on top of this one: remember the focused view. */
     void rememberFocus() {}
+    /** MENU on a focused item: opens its item menu. False = nothing focused that has one. */
+    boolean menuOnFocus() { return false; }
 }
 
 /** What the screens can ask of the host (MainActivity). */

@@ -30,6 +30,7 @@ final class Jf {
         ctx = c.getApplicationContext();
         prefs = ctx.getSharedPreferences("jf", Context.MODE_PRIVATE);
         base = prefs.getString("server", Local.DEFAULT_SERVER);
+        RatingFilter.max = prefs.getInt(RatingFilter.PREF, RatingFilter.ALL); // child mode holds from the first parse, not only after a home screen ran init()
         deviceId = "firefree-" + Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
     }
 
@@ -71,7 +72,34 @@ final class Jf {
     }
 
     /** Account or server change: the old account's start rows, saved queue and music-video list must not show for the next one. */
+    private volatile String musicScope;
+
+    /** "&ParentId=<music library>" when the only other music libraries are playlist stores (e.g. "Playlist-Songs"):
+     *  their albums then show only through the playlists, not under Alben/Künstler/Zuletzt gehört. "" = no filter. */
+    String musicScope() {
+        String s = musicScope;
+        if (s != null) return s;
+        try {
+            JSONArray v = new JSONObject(http("GET", "/UserViews?userId=" + user(), null)).optJSONArray("Items");
+            List<String> keep = new ArrayList<>();
+            int music = 0;
+            for (int i = 0; v != null && i < v.length(); i++) {
+                JSONObject o = v.getJSONObject(i);
+                if (!"music".equals(o.optString("CollectionType"))) continue;
+                music++;
+                if (!playlistStore(o.optString("Name"))) keep.add(o.optString("Id"));
+            }
+            // shortcut: several real music libraries next to a playlist store get no filter (the API takes one ParentId); split the query if that ever exists
+            s = keep.size() == 1 && music > 1 ? "&ParentId=" + keep.get(0) : "";
+        } catch (Exception e) { return ""; } // not cached: asked again next time
+        musicScope = s;
+        return s;
+    }
+
+    static boolean playlistStore(String libraryName) { return libraryName.toLowerCase(java.util.Locale.ROOT).contains("playlist"); }
+
     private void forgetAccountData() {
+        musicScope = null;
         File[] old = ctx.getFilesDir().listFiles((d, n) -> (n.startsWith("row_") && n.endsWith(".json")) || n.equals("box_index.json") || n.startsWith("queue.json"));
         if (old != null) for (File f : old) f.delete();
         prefs.edit().remove("q_pos").remove("genres").remove("mvGenres").remove("mvCount").apply();
@@ -87,8 +115,11 @@ final class Jf {
     /** Name in the Jellyfin dashboard and in "Abspielen auf ...": the device model, not always "Fire TV". */
     static final String DEVICE = android.os.Build.MODEL.replace("\"", "");
 
-    String auth() {
-        String t = prefs.getString("token", null);
+    String auth() { return auth(true); }
+
+    /** `withToken` false for a server that is not trusted yet (Quick Connect candidate): another server's token must not leave. */
+    String auth(boolean withToken) {
+        String t = withToken ? prefs.getString("token", null) : null;
         return "MediaBrowser Client=\"Fire Free Player\", Device=\"" + DEVICE + "\", DeviceId=\"" + deviceId + "\", Version=\"1.0\""
                 + (t != null ? ", Token=\"" + t + "\"" : "");
     }
@@ -112,7 +143,7 @@ final class Jf {
             case "wheelMovie": return "/Items?" + u + "&IncludeItemTypes=Movie&Recursive=true&SortBy=Random&ImageTypes=Backdrop&Limit=40" + FIELDS;
             case "wheelSeries": return "/Items?" + u + "&IncludeItemTypes=Series&Recursive=true&SortBy=Random&ImageTypes=Backdrop&Limit=40" + FIELDS;
             case "upcoming": return "/Shows/Upcoming?" + u + "&Limit=24" + FIELDS;
-            case "music":  return "/Items?" + u + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=Random&Limit=16" + FIELDS;
+            case "music":  return "/Items?" + u + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=Random&Limit=16" + musicScope() + FIELDS;
             // wheel: a fresh random draw from the whole library on every refresh (no visible row), so the wheel
             // doesn't keep cycling the same newest/suggested titles
             case "wheel":  return "/Items?" + u + "&IncludeItemTypes=Movie,Series&Recursive=true&SortBy=Random"
@@ -183,7 +214,7 @@ final class Jf {
      * albums by play date, so the tracks are asked first and then their albums by id (re-sorted: Ids come back unordered).
      */
     String playedAlbums(String sortBy) throws Exception {
-        JSONArray tracks = new JSONObject(http("GET", "/Items?userId=" + user() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsPlayed"
+        JSONArray tracks = new JSONObject(http("GET", "/Items?userId=" + user() + "&IncludeItemTypes=Audio&Recursive=true" + musicScope() + "&Filters=IsPlayed"
                 + "&SortBy=" + sortBy + "&SortOrder=Descending&Limit=60", null)).optJSONArray("Items");
         List<String> ids = new ArrayList<>();
         for (int i = 0; tracks != null && i < tracks.length() && ids.size() < 16; i++) {
@@ -350,6 +381,8 @@ final class Jf {
 
     /** Synced lyrics of a track as raw JSON, or null (none, or the server answers 404). */
     String lyrics(String audioId) {
+        String local = Downloads.lyricsLocal(audioId); // stored with the download
+        if (local != null) return local;
         try { return http("GET", "/Audio/" + audioId + "/Lyrics", null); } catch (Exception e) { return null; }
     }
 
@@ -458,6 +491,17 @@ final class Jf {
         return true;
     }
 
+    /** Password login (fallback when Quick Connect is off). The password goes only into the JSON body and is never logged or stored. */
+    void login(String url, String user, String pw) throws Exception {
+        String u = normalize(url);
+        adoptServer(u);
+        JSONObject r = new JSONObject(httpAt(u, "POST", "/Users/AuthenticateByName",
+                new JSONObject().put("Username", user).put("Pw", pw).toString(), 8000));
+        prefs.edit().putString("token", r.getString("AccessToken"))
+                .putString("userName", r.getJSONObject("User").optString("Name"))
+                .putString("user", r.getJSONObject("User").getString("Id")).apply();
+    }
+
     /** Server clock minus ours (from the Date header of the last answer, second resolution). */
     static volatile long serverSkew;
 
@@ -473,7 +517,7 @@ final class Jf {
         c.setConnectTimeout(4000);
         c.setReadTimeout(readMs);
         c.setRequestMethod(method);
-        c.setRequestProperty("Authorization", auth());
+        c.setRequestProperty("Authorization", auth(srv.equals(base)));
         c.setRequestProperty("Accept", "application/json");
         if (body != null) {
             c.setDoOutput(true);
@@ -539,7 +583,7 @@ final class Jf {
         if (json == null) return out;
         try {
             JSONArray a = json.trim().startsWith("[") ? new JSONArray(json) : new JSONObject(json).optJSONArray("Items");
-            for (int i = 0; a != null && i < a.length(); i++) out.add(item(a.getJSONObject(i)));
+            for (int i = 0; a != null && i < a.length(); i++) { try { out.add(item(a.getJSONObject(i))); } catch (Exception bad) { /* one odd item must not drop the list */ } }
         } catch (Exception ignored) {}
         return RatingFilter.filter(out); // child mode (pref_max_rating): drops what is above the limit
     }
@@ -600,7 +644,7 @@ final class Jf {
         it.blurs = o.optJSONObject("ImageBlurHashes");
         it.localTrailers = o.optInt("LocalTrailerCount");
         JSONArray rt = o.optJSONArray("RemoteTrailers");
-        if (rt != null && rt.length() > 0) it.remoteTrailer = rt.optJSONObject(0).optString("Url", null);
+        if (rt != null && rt.length() > 0) { JSONObject r0 = rt.optJSONObject(0); if (r0 != null) it.remoteTrailer = r0.optString("Url", null); }
         return it;
     }
 

@@ -53,13 +53,14 @@ public final class DownloadService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (i != null && i.getBooleanExtra("stop", false)) {
+        boolean stop = i != null && i.getBooleanExtra("stop", false);
+        if (i != null && i.getBooleanExtra("cancel", false)) Downloads.cancelQueue(this);
+        // nothing to do (empty queue, null restart intent, cancel) or a stop request while no new worker runs: leave, no zombie notification
+        if (stop ? !Downloads.active() : !Downloads.runEngine(this)) {
             stopForeground(true);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (i != null && i.getBooleanExtra("cancel", false)) Downloads.cancelQueue(this);
-        Downloads.runEngine(this);
         return START_STICKY;
     }
 

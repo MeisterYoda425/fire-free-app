@@ -52,6 +52,11 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-dl-pic"); t.setDaemon(true); return t; });
     private final android.util.LruCache<String, Bitmap> pics = new android.util.LruCache<>(48);
     private boolean destroyed;
+    // progress events come many times a second: rebuild at most every 500 ms (trailing call keeps the last state)
+    private final android.os.Handler tick = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long lastBuild;
+    private boolean pending;
+    private final Runnable rebuildNow = () -> { pending = false; if (!destroyed) rebuild(); };
 
     PhoneDownloads(PhoneActivity a, String expandAlbumId) {
         super(a);
@@ -89,6 +94,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
         addView(back, bl);
 
         Downloads.addListener(this);
+        Downloads.backfill(a); // pictures and lyrics of downloads from before they were stored
         rebuild();
     }
 
@@ -96,13 +102,19 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
 
     @Override void destroy() {
         destroyed = true;
+        tick.removeCallbacks(rebuildNow);
         Downloads.removeListener(this);
         io.shutdownNow();
     }
 
-    @Override void resume() { rebuild(); }
+    @Override void resume() { rebuild(); SmartDownloads.sync(a, false); }
 
-    @Override public void changed() { if (!destroyed) rebuild(); }
+    @Override public void changed() {
+        if (destroyed || pending) return;
+        pending = true;
+        long wait = Math.max(0, lastBuild + 500 - android.os.SystemClock.uptimeMillis());
+        tick.postDelayed(rebuildNow, wait);
+    }
 
     // ------------------------------------------------------------------ model
 
@@ -121,12 +133,13 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
     }
 
     private void rebuild() {
+        lastBuild = android.os.SystemClock.uptimeMillis();
         rows.clear();
         List<Entry> all = Downloads.done(a);
         int queued = Downloads.queuedCount(a);
         long used = 0;
         for (Entry e : all) used += e.size;
-        subtitle.setText(all.isEmpty() && queued == 0 ? "Nichts auf dem Gerät" : all.size() + (all.size() == 1 ? " Titel" : " Titel") + " · " + DownloadLogic.size(used) + " belegt");
+        subtitle.setText(all.isEmpty() && queued == 0 ? "Nichts auf dem Gerät" : all.size() + " Titel" + " · " + DownloadLogic.size(used) + " belegt");
 
         if (queued > 0) {
             Downloads.Agg g = Downloads.queueStatus(a);
@@ -136,8 +149,12 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
             m.sub = g.waiting != null ? g.waiting : g.frac > 0 ? Math.round(g.frac * 100) + " %" : "Wird vorbereitet …";
             m.right = "Abbrechen";
             m.color = 0xFF1ED760;
-            m.tap = () -> PhoneSheet.of(a).header(null, "Downloads", queued + " in der Warteschlange")
-                    .row(PhoneNowIcon.CLOSE, "Alle laufenden Downloads abbrechen", null, () -> Downloads.cancelQueue(a)).color(0xFFFF6B6B);
+            m.tap = () -> { // row() returns the row, not the sheet: show() has to be called on the sheet itself (it was missing: nothing opened)
+                PhoneSheet s = PhoneSheet.of(a).header(null, "Downloads", queued + " in der Warteschlange");
+                s.row(PhoneNowIcon.CLOSE, "Alle laufenden Downloads abbrechen", null, () -> Downloads.cancelQueue(a)).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
+                s.row(PhoneNowIcon.CLOSE, "Abbrechen", null, () -> {});
+                s.show();
+            };
             rows.add(m);
         }
         M q = new M();
@@ -169,7 +186,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
                 m.cover = e;
                 m.title = e.title;
                 m.sub = (e.year > 0 ? e.year + " · " : "") + DownloadLogic.size(e.size) + (e.quality > 0 ? " · " + DownloadLogic.qualityName(e.quality) : "");
-                m.tap = () -> PlayerActivity.play(a, e.id, 0);
+                m.tap = () -> Downloads.playLocal(a, a.jf, e);
                 m.more = () -> entrySheet(e, e.title);
                 rows.add(m);
             }
@@ -189,8 +206,12 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
             m.kind = S;
             m.title = "Alle Downloads entfernen";
             m.color = 0xFFFF6B6B;
-            m.tap = () -> PhoneSheet.of(a).header(null, "Alle Downloads entfernen?", DownloadLogic.size(Downloads.usedBytes(a)) + " werden frei")
-                    .row(PhoneNowIcon.CLOSE, "Alles entfernen", null, () -> Downloads.removeAll(a)).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
+            m.tap = () -> { // the sheet was never shown (no show() call), so neither button could be tapped
+                PhoneSheet s = PhoneSheet.of(a).header(null, "Alle Downloads entfernen?", DownloadLogic.size(Downloads.usedBytes(a)) + " werden frei");
+                s.row(PhoneNowIcon.CLOSE, "Alles entfernen", null, () -> Downloads.removeAll(a)).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
+                s.row(PhoneNowIcon.CLOSE, "Abbrechen", null, () -> {}); // a tap closes the sheet first, then runs nothing
+                s.show();
+            };
             rows.add(m);
         }
         adapter.notifyDataSetChanged();
@@ -205,7 +226,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
         m.cover = first;
         m.title = first.album == null || first.album.isEmpty() ? "Einzeltitel" : first.album;
         String who = first.albumArtist == null || first.albumArtist.isEmpty() ? first.artist : first.albumArtist;
-        m.sub = (who == null || who.isEmpty() ? "" : who + " · ") + tracks.size() + (tracks.size() == 1 ? " Titel" : " Titel") + " · " + size(tracks);
+        m.sub = (who == null || who.isEmpty() ? "" : who + " · ") + tracks.size() + " Titel" + " · " + size(tracks);
         m.expanded = on;
         m.tap = () -> { if (!open.remove(key)) open.add(key); rebuild(); };
         m.more = () -> {
@@ -254,7 +275,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
             c.kind = C;
             c.title = (e.season == 0 ? "Extra" : "S" + e.season + " E" + e.episode) + " · " + e.title;
             c.sub = DownloadLogic.size(e.size) + (e.quality > 0 ? " · " + DownloadLogic.qualityName(e.quality) : "");
-            c.tap = () -> PlayerActivity.play(a, e.id, 0);
+            c.tap = () -> Downloads.playLocal(a, a.jf, e);
             c.more = () -> entrySheet(e, e.title);
             rows.add(c);
         }

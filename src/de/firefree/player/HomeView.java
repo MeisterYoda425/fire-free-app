@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Start / Filme / Serien (960 x 540 dp, measured from the preview CSS): header, hero (380 dp, picture 430 dp high under the
@@ -78,14 +77,13 @@ final class HomeView extends Screen implements Zoner.Host {
                 new RowDef("serAction", "Action", false, action)};
         }
         return new RowDef[] {
-            new RowDef("sim", "Weil du etwas gesehen hast", false, null),
             new RowDef("resume", "Weiterschauen", true, null),
-            new RowDef(Browse.NEW_EPS, "Neu in deinen Serien", true, null), // hidden while empty
             new RowDef(Browse.LATER, "Später ansehen", false, null), // hidden while empty
             new RowDef(Top10.rowKey(true), "Top 10 Filme dieser Woche", false, null),
             new RowDef(Top10.rowKey(false), "Top 10 Serien dieser Woche", false, null),
-            new RowDef("newMovies", "Neu in Filme", false, movies),
-            new RowDef("newSeries", "Neu in Serien", false, series),
+            new RowDef("sim", "Weil du etwas gesehen hast", false, null),
+            new RowDef("newMovies", "Neu bei Filmen", false, movies),
+            new RowDef("newSeries", "Neu bei Serien", false, series),
             new RowDef("fav", "Favoriten", false, null), // hidden by applyRow while empty
             new RowDef("default", "Empfohlen für Sie", false, null)};
     }
@@ -124,7 +122,9 @@ final class HomeView extends Screen implements Zoner.Host {
 
     private final Page page;
     private final Header header;
-    private final Zoner.Zone headerZone, heroZone;
+    private final Zoner.Zone headerZone, heroZone, retryZone = new Zoner.Zone("retry");
+    private final LinearLayout offline; // "Keine Verbindung zum Server" + retry
+    private final View retryBtn;
     private int tab, gen;
     private boolean resumed, navigated, destroyed;
     private long loadedAt;
@@ -256,8 +256,8 @@ final class HomeView extends Screen implements Zoner.Host {
         sup.leftMargin = Ui.dp(Dim.S1);
         btns.addView(surprise, sup);
         surprise.setVisibility(GONE);
-        Press.click(surprise, Focus.SCALE, .94f, () -> io.execute(() -> {
-            try { Jf.Item it = jf.surprise("", 0); if (it != null) ui.post(() -> { if (!destroyed) nav.openDetail(it.id); }); } catch (Exception ignored) {}
+        Press.click(surprise, Focus.SCALE, .94f, () -> exec(() -> {
+            try { Jf.Item it = jf.surprise("", 0); if (it != null) ui.post(() -> { if (!destroyed) nav.openDetail(it.id); }); } catch (Exception ignored) { failed(); }
         }));
         Focus.make(play, Dim.CTA / 2f);
         Press.click(play, Focus.SCALE, .94f, () -> { Jf.Item it = heroItem(); if (it != null) Play.item(act, jf, nav, it); });
@@ -269,6 +269,25 @@ final class HomeView extends Screen implements Zoner.Host {
         dlp.rightMargin = Ui.dp(MARGIN);
         dlp.bottomMargin = Ui.dp(Dim.U36); // dot centre 40 dp above the hero's bottom edge, like the preview
         hero.addView(dots, dlp);
+
+        offline = new LinearLayout(a);
+        offline.setOrientation(LinearLayout.VERTICAL);
+        offline.setGravity(Gravity.CENTER_HORIZONTAL);
+        offline.setClipChildren(false);
+        offline.addView(Ui.text(a, "Keine Verbindung zum Server", Dim.T_ROW, Ui.TEXT, Ui.BOLD));
+        TextView rt = Ui.text(a, "Erneut versuchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
+        rt.setGravity(Gravity.CENTER);
+        rt.setPadding(Ui.dp(Dim.U28), 0, Ui.dp(Dim.U28), 0);
+        rt.setBackground(Glass.pill(Dim.CTA));
+        Focus.make(rt, Dim.CTA / 2f);
+        Press.click(rt, Focus.SCALE, .94f, this::rebuild);
+        LinearLayout.LayoutParams rtp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTA));
+        rtp.topMargin = Ui.dp(Dim.U20);
+        offline.addView(rt, rtp);
+        retryBtn = rt;
+        retryZone.v.add(rt);
+        offline.setVisibility(GONE);
+        hero.addView(offline, new LayoutParams(-2, -2, Gravity.CENTER));
 
         tail = new View(a);
         page.content.addView(tail, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.U240)));
@@ -283,7 +302,7 @@ final class HomeView extends Screen implements Zoner.Host {
         });
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
         headerZone = new Zoner.Zone("header");
-        headerZone.v.addAll(header.focusables);
+        header.bind(headerZone.v);
         heroZone = new Zoner.Zone("hero").first();
         heroZone.v.add(play);
         heroZone.v.add(plus);
@@ -306,15 +325,19 @@ final class HomeView extends Screen implements Zoner.Host {
         Jf.Item it = heroItem();
         if (it == null) return;
         boolean want = !it.isFav;
-        io.execute(() -> {
+        exec(() -> {
             try {
                 jf.setFavorite(it.id, want);
                 ui.post(() -> { it.isFav = want; if (heroItem() == it) plusIcon.setKind(want ? IconView.CHECK : IconView.PLUS); });
-            } catch (Exception e) {
-                
-            }
+            } catch (Exception e) { failed(); }
         });
     }
+
+    /** A background action failed: say so instead of doing nothing (TV-19). */
+    private void failed() { ui.post(() -> { if (!destroyed) android.widget.Toast.makeText(act, "Das hat nicht geklappt", android.widget.Toast.LENGTH_SHORT).show(); }); }
+
+    /** No work after destroy(): the executor is shut down then (TV-23). */
+    private void exec(Runnable r) { if (!destroyed) try { io.execute(r); } catch (java.util.concurrent.RejectedExecutionException ignored) {} }
 
     void goTab(int i) { selectTab(i); }
     int tab() { return tab; }
@@ -348,6 +371,7 @@ final class HomeView extends Screen implements Zoner.Host {
         heroFails = 0;
         heroLoading = false;
         htxt.setVisibility(INVISIBLE);
+        offline.setVisibility(GONE);
         heroBack.setImageDrawable(null);
         heroTop.setImageDrawable(null);
         heroTop.setAlpha(0f);
@@ -419,7 +443,7 @@ final class HomeView extends Screen implements Zoner.Host {
             for (String k : keys) {
                 if (!slots[i].def.key.equals(k)) continue;
                 final int slot = i;
-                io.execute(() -> {
+                exec(() -> {
                     try {
                         String fresh = Browse.isExtra(k) ? Browse.fetch(jf, k) : jf.fetchRow(k);
                         ui.post(() -> { if (g == gen && !destroyed && slot < slots.length && !fresh.equals(slots[slot].json)) applyRow(slot, fresh); });
@@ -455,6 +479,11 @@ final class HomeView extends Screen implements Zoner.Host {
 
     @Override void restoreFocus() {
         header.setActive(tab);
+        int si = header.focusables.indexOf(savedFocus);
+        if (si >= header.tabView(0) && si <= header.tabView(Header.TABS.length - 1)) { // another header tab would re-open its page after 350 ms: rest on the own tab
+            header.focusables.get(header.tabView(tab)).requestFocus();
+            return;
+        }
         if (savedFocus != null && savedFocus.isAttachedToWindow() && savedFocus.getVisibility() == VISIBLE) { savedFocus.requestFocus(); return; }
         if (savedKey != null) {
             for (RowUi r : slots) {
@@ -473,11 +502,17 @@ final class HomeView extends Screen implements Zoner.Host {
         String key = wheelKey();
         String cached = jf.cachedRow(key);
         if (cached != null) setHeroItems(cached);
-        io.execute(() -> {
+        exec(() -> {
             try {
                 String fresh = jf.fetchRow(key); // refreshes the disk cache; the visible hero is not swapped under the user
                 if (cached == null) ui.post(() -> { if (g == gen) setHeroItems(fresh); });
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                if (cached == null) ui.post(() -> { // nothing cached and the server does not answer
+                    if (g != gen || destroyed || !heroItems.isEmpty()) return;
+                    offline.setVisibility(VISIBLE);
+                    if (!navigated) retryBtn.requestFocus();
+                });
+            }
         });
     }
 
@@ -487,8 +522,10 @@ final class HomeView extends Screen implements Zoner.Host {
             if (it.backdropTag != null && heroItems.size() < 5) heroItems.add(it);
         }
         if (heroItems.isEmpty()) return;
+        offline.setVisibility(GONE);
         dots.set(heroItems.size(), 0);
         loadHero(0);
+        for (int i = 1; i < heroItems.size(); i++) Img.get(act, Jf.backdrop(heroItems.get(i), Math.min(1920, Ui.dp(Ui.W))).url, b -> {}); // warm the cache: the next hero swaps in at once
     }
 
     private final Runnable heroTick = new Runnable() {
@@ -508,26 +545,51 @@ final class HomeView extends Screen implements Zoner.Host {
                 && page.getVisibility() == VISIBLE && page.getScrollY() < Ui.dp(HERO_H) / 2);
     }
 
-    private static final class Prep { Bitmap bg, logo; }
+    private static final class Prep { Bitmap bg, logo; boolean textDone; }
 
-    /** Loads backdrop (+ baked scrim) and logo of hero `idx` off the main thread, then shows it. */
+    /** Loads backdrop (+ baked scrim) and logo of hero `idx` off the main thread. The picture shows as soon as it is there; the logo may follow (waited for at most 350 ms). */
     private void loadHero(int idx) {
         heroLoading = true;
         final int g = gen;
         Jf.Item it = heroItems.get(idx);
         Prep p = new Prep();
-        AtomicInteger left = new AtomicInteger(2);
-        Runnable check = () -> { if (left.decrementAndGet() == 0) ui.post(() -> { if (g == gen) showHero(idx, p); }); };
+        Jf.Pic lg = Jf.logo(it);
+        java.util.concurrent.atomic.AtomicBoolean shown = new java.util.concurrent.atomic.AtomicBoolean(), bgDone = new java.util.concurrent.atomic.AtomicBoolean(), logoDone = new java.util.concurrent.atomic.AtomicBoolean(lg == null);
+        Runnable show = () -> { if (shown.compareAndSet(false, true)) ui.post(() -> { if (g == gen) showHero(idx, p); }); };
         Img.get(act, Jf.backdrop(it, Math.min(1920, Ui.dp(Ui.W))).url, src -> {
-            if (src == null || destroyed) { check.run(); return; }
+            if (src == null || destroyed) { bgDone.set(true); show.run(); return; }
             heroExec.execute(() -> {
                 try { p.bg = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_PIC_H)); } catch (Throwable ignored) {}
-                check.run();
+                bgDone.set(true);
+                if (p.bg == null || logoDone.get()) show.run(); else ui.postDelayed(show, 350);
             });
         });
-        Jf.Pic lg = Jf.logo(it);
-        if (lg == null) check.run();
-        else Img.get(act, lg.url, b -> { p.logo = b; check.run(); });
+        if (lg != null) Img.get(act, lg.url, b -> {
+            p.logo = b;
+            logoDone.set(true);
+            if (bgDone.get()) { if (shown.get()) ui.post(() -> { if (g == gen && heroCur == idx && p.textDone) heroText(it, p); }); else show.run(); }
+        });
+    }
+
+    /** Logo (or title), meta line, description and buttons of the hero title. */
+    private void heroText(Jf.Item it, Prep p) {
+        p.textDone = true;
+        if (p.logo != null) {
+            HeroFit.setLogo(logoView, desc, p.logo.getWidth(), p.logo.getHeight());
+            logoView.setImageBitmap(p.logo);
+            logoView.setVisibility(VISIBLE);
+            title.setVisibility(GONE);
+        } else {
+            logoView.setImageDrawable(null);
+            logoView.setVisibility(GONE);
+            desc.setMaxLines(3);
+            title.setText(it.name);
+            title.setVisibility(VISIBLE);
+        }
+        meta.setText(metaLine(it));
+        desc.setText(it.overview == null ? "" : it.overview.replace('\n', ' ').trim());
+        plusIcon.setKind(it.isFav ? IconView.CHECK : IconView.PLUS);
+        playText.setText(it.posTicks > 0 ? "Fortsetzen" : "Abspielen");
     }
 
     private void showHero(int idx, Prep p) {
@@ -542,24 +604,7 @@ final class HomeView extends Screen implements Zoner.Host {
         heroCur = idx;
         startTrailer(idx);
         dots.set(heroItems.size(), idx);
-        Runnable swap = () -> {
-            if (p.logo != null) {
-                HeroFit.setLogo(logoView, desc, p.logo.getWidth(), p.logo.getHeight());
-                logoView.setImageBitmap(p.logo);
-                logoView.setVisibility(VISIBLE);
-                title.setVisibility(GONE);
-            } else {
-                logoView.setImageDrawable(null);
-                logoView.setVisibility(GONE);
-                desc.setMaxLines(3);
-                title.setText(it.name);
-                title.setVisibility(VISIBLE);
-            }
-            meta.setText(metaLine(it));
-            desc.setText(it.overview == null ? "" : it.overview.replace('\n', ' ').trim());
-            plusIcon.setKind(it.isFav ? IconView.CHECK : IconView.PLUS);
-            playText.setText(it.posTicks > 0 ? "Fortsetzen" : "Abspielen");
-        };
+        Runnable swap = () -> heroText(it, p);
         if (first) {
             heroBack.setImageBitmap(p.bg);
             swap.run();
@@ -605,7 +650,7 @@ final class HomeView extends Screen implements Zoner.Host {
         RowUi r = slots[slot];
         String cached = jf.cachedRow(r.def.key);
         if (cached != null) applyRow(slot, cached);
-        io.execute(() -> {
+        exec(() -> {
             try {
                 String fresh = r.def.key.equals(Top10.rowKey(true)) ? Top10.row(jf, true) : r.def.key.equals(Top10.rowKey(false)) ? Top10.row(jf, false) : Browse.isExtra(r.def.key) ? Browse.fetch(jf, r.def.key) : jf.fetchRow(r.def.key);
                 // random rows: a cached row is never swapped for a new random draw while it is on screen
@@ -622,8 +667,10 @@ final class HomeView extends Screen implements Zoner.Host {
         List<Jf.Item> items = Jf.parse(json);
         View had = act.getCurrentFocus();
         int hadIdx = r.foc.indexOf(had);
-        if (items.isEmpty()) {
+        if (Browse.sparse(r.def.key, items.size())) {
+            int zi = zones().indexOf(r.zRow);
             if (r.section != null) { page.content.removeView(r.section); r.section = null; clear(r); }
+            if (hadIdx >= 0 && zi >= 0) zoner.focusFirst(zi < zones().size() ? zi : zi - 1); // the focused row vanished: the neighbouring one
             return;
         }
         clear(r);
@@ -732,23 +779,24 @@ final class HomeView extends Screen implements Zoner.Host {
         rows.add(new Overlays.Row("Details", null, () -> openItem(it)).first());
         if (!set) {
             final boolean later = Browse.isLater(jf, tid);
-            rows.add(new Overlays.Row(later ? "Aus „Später ansehen“ entfernen" : "Später ansehen", null, () -> io.execute(() -> {
-                try { Browse.setLater(jf, tid, !later); ui.post(() -> reloadRows(Browse.LATER)); } catch (Exception ignored) {}
+            rows.add(new Overlays.Row(later ? "Aus „Später ansehen“ entfernen" : "Später ansehen", null, () -> exec(() -> {
+                try { Browse.setLater(jf, tid, !later); ui.post(() -> reloadRows(Browse.LATER)); } catch (Exception ignored) { failed(); }
             })));
-            rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> io.execute(() -> {
-                try { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; ui.post(() -> reloadRows("resume", Browse.NEW_EPS, "fav")); } catch (Exception ignored) {}
+            rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> exec(() -> {
+                try { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; ui.post(() -> reloadRows("resume", Browse.NEW_EPS, "fav")); } catch (Exception ignored) { failed(); }
             })));
-            if (it.posTicks > 0) rows.add(new Overlays.Row("Aus Weiterschauen entfernen", null, () -> io.execute(() -> {
-                try { Browse.clearProgress(jf, it.id); ui.post(() -> reloadRows("resume")); } catch (Exception ignored) {}
+            if (it.posTicks > 0) rows.add(new Overlays.Row("Aus Weiterschauen entfernen", null, () -> exec(() -> {
+                try { Browse.clearProgress(jf, it.id); ui.post(() -> reloadRows("resume")); } catch (Exception ignored) { failed(); }
             })));
-            rows.add(new Overlays.Row(it.isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> io.execute(() -> {
-                try { jf.setFavorite(tid, !it.isFav); it.isFav = !it.isFav; ui.post(() -> reloadRows("fav")); } catch (Exception ignored) {}
+            rows.add(new Overlays.Row(it.isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> exec(() -> {
+                try { jf.setFavorite(tid, !it.isFav); it.isFav = !it.isFav; ui.post(() -> reloadRows("fav")); } catch (Exception ignored) { failed(); }
             })));
         }
         nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
     }
 
     private void openItem(Jf.Item it) {
+        if ("Book".equals(it.type)) { BookReader.open(act, it.id); return; }
         if ("BoxSet".equals(it.type)) {
             Grid g = new Grid();
             g.title = it.name; g.parentId = it.id; g.sortBy = "PremiereDate"; g.ascending = true;
@@ -813,6 +861,7 @@ final class HomeView extends Screen implements Zoner.Host {
         out.add(headerZone);
         {
             if (htxt.getVisibility() == VISIBLE) out.add(heroZone);
+            else if (offline.getVisibility() == VISIBLE) out.add(retryZone);
             for (RowUi r : slots) if (r.section != null && !r.foc.isEmpty()) out.add(r.zRow);
         }
         return out;
@@ -820,7 +869,7 @@ final class HomeView extends Screen implements Zoner.Host {
 
     @Override
     public void reveal(Zoner.Zone z, int idx, boolean vertical) {
-        if (z == headerZone || z == heroZone) {
+        if (z == headerZone || z == heroZone || z == retryZone) {
             header.setHidden(false);
             if (vertical) page.glideTo(0);
             return;
@@ -831,6 +880,28 @@ final class HomeView extends Screen implements Zoner.Host {
         header.setHidden(shownIdx >= 1);
         if (vertical) page.scrollToSection(r.section, Ui.dp(ANCHOR));
         r.scroller.scrollToCard(r.wraps.get(idx), Ui.dp(MARGIN));
+    }
+
+    /** BACK on the start page away from the hero: scroll up, show the bar, focus "Abspielen". False = already there (the app may close). */
+    boolean backToTop() {
+        View f = act.getCurrentFocus();
+        if (tab != 0 || page.getScrollY() == 0 && (heroZone.v.contains(f) || headerZone.v.contains(f) || retryZone.v.contains(f))) return false;
+        header.setHidden(false);
+        page.glideTo(0);
+        if (htxt.getVisibility() == VISIBLE) zoner.focus(heroZone, 0, true); else zoner.focusFirst(0);
+        return true;
+    }
+
+    /** MENU on a focused card (or the hero): its long-press menu. False = nothing focused that has one. */
+    @Override boolean menuOnFocus() {
+        View f = act.getCurrentFocus();
+        for (RowUi r : slots) {
+            int i = r.foc.indexOf(f);
+            if (i >= 0 && i < r.items.size()) { itemMenu(r.items.get(i)); return true; }
+        }
+        Jf.Item h = heroItem();
+        if (h != null && heroZone.v.contains(f)) { itemMenu(h); return true; }
+        return false;
     }
 
     @Override

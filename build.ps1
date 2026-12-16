@@ -35,12 +35,16 @@ if ($LASTEXITCODE) { throw "aapt2 compile failed (see the resource error above)"
 if ($LASTEXITCODE) { throw "aapt2 failed" }
 
 $src = Get-ChildItem src, build\gen -Recurse -Filter *.java | ForEach-Object FullName
-javac -source 11 -target 11 -Xlint:-options -encoding UTF-8 -classpath $jar -d build\classes $src
+# Media3 ExoPlayer and its runtime jars (libs\fetch.py); libs\compile = annotation jars for javac only, never dexed
+$libs = @(Get-ChildItem libs -Filter *.jar | ForEach-Object FullName)
+$clibs = @(Get-ChildItem libs\compile -Filter *.jar -ErrorAction SilentlyContinue | ForEach-Object FullName)
+$cp = (@($jar) + $libs + $clibs) -join ';'
+javac -source 11 -target 11 -Xlint:-options -encoding UTF-8 -classpath $cp -d build\classes $src
 if ($LASTEXITCODE) { throw "javac failed" }
 
 # Self-tests of the classes without Android dependencies (they run on the plain JVM); a failed assertion aborts the build.
 # RemoteMsg is left out on purpose: it needs org.json, which only exists on the device.
-foreach ($t in 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'Geom', 'Lyrics', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'RatingFilter', 'RemoteWs', 'RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch') {
+foreach ($t in 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'Geom', 'Lyrics', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'PodcastLogic', 'ExtLogic') {
     & java -ea "-Dfile.encoding=UTF-8" -cp build\classes "de.firefree.player.$t"
     if ($LASTEXITCODE) { throw "self-test $t failed (see above)" }
 }
@@ -48,10 +52,13 @@ foreach ($t in 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLo
 # one jar instead of a list of class paths: with a long project path the .bat command line grew past the Windows limit
 Remove-Item build\classes.jar -ErrorAction SilentlyContinue
 jar -c -0 -M -f build\classes.jar -C build\classes .
-& "$bt\d8.bat" --release --min-api 25 --lib $jar --output build\dex build\classes.jar
+$cpArgs = @(); foreach ($c in $clibs) { $cpArgs += '--classpath'; $cpArgs += $c }
+& "$bt\d8.bat" --release --min-api 25 --lib $jar @cpArgs --output build\dex build\classes.jar @libs
 if ($LASTEXITCODE) { throw "d8 failed" }
 
-jar -u -0 -M -f build\base.apk -C build\dex classes.dex
+# every classes*.dex: with Media3 + Guava d8 writes classes2.dex etc. (native multidex from API 21)
+$dexes = Get-ChildItem build\dex -Filter 'classes*.dex' | ForEach-Object { '-C'; 'build\dex'; $_.Name }
+jar -u -0 -M -f build\base.apk @dexes
 & "$bt\zipalign.exe" -f 4 build\base.apk build\aligned.apk
 
 # Own key (not the launcher's), created on first build; fixed so later builds install as updates.

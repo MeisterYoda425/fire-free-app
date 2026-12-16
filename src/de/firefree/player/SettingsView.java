@@ -59,6 +59,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         setClipChildren(false);
 
         page = new Page(a);
+        page.viewport = true;
         page.setFillViewport(false);
         LayoutParams pp = new LayoutParams(-1, -1);
         pp.topMargin = Ui.dp(Dim.U148);
@@ -83,7 +84,7 @@ final class SettingsView extends Screen implements Zoner.Host {
             @Override public void back() { nav.back(); }
         });
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
-        headerZone.v.addAll(header.focusables);
+        header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> header.setScrolled(y > 0));
 
         // ---- playback
@@ -109,6 +110,10 @@ final class SettingsView extends Screen implements Zoner.Host {
         toggle("Smart Shuffle", AudioPlayer.SMART_SHUFFLE, true);
         toggle("Lückenlos", PhoneSettings.GAPLESS, true);
         toggle("Danach ähnliche Titel", PhoneSettings.AUTOMIX, true);
+        choice("Wecker", () -> {
+            android.content.SharedPreferences ap = AlarmReceiver.prefs(act);
+            return ap.getBoolean("on", false) ? String.format(Locale.GERMANY, "%02d:%02d", ap.getInt("h", 7), ap.getInt("m", 0)) : "Aus";
+        }, () -> PhoneAlarm.open(act, AudioPlayer.get(act, jf), this::paint));
         choice("Einschlaftimer", () -> PhoneSettings.SLEEP_NAMES[PhoneSettings.indexOf(PhoneSettings.SLEEP_VALUES, jf.prefs.getInt(PhoneSettings.SLEEP_DEFAULT, 0))],
                 () -> pickInt("Einschlaftimer", PhoneSettings.SLEEP_NAMES, PhoneSettings.SLEEP_VALUES, PhoneSettings.SLEEP_DEFAULT, 0));
 
@@ -405,7 +410,7 @@ final class SettingsView extends Screen implements Zoner.Host {
                     }
                     return true;
                 }
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return foc.size() > 0 && act.getCurrentFocus() != foc.get(0);
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return PinDialog.sideKey(k, foc, act.getCurrentFocus());
                 return false;
             }
             @Override View first() { return foc.isEmpty() ? null : foc.get(0); }

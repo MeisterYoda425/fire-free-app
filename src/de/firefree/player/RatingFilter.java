@@ -64,7 +64,8 @@ final class RatingFilter {
 
     /** Which item types the limit applies to; music, playlists, people, collections ... pass. */
     static boolean governed(String type) {
-        return "Movie".equals(type) || "Series".equals(type) || "Episode".equals(type) || "Season".equals(type) || "Video".equals(type) || "Trailer".equals(type);
+        return "Movie".equals(type) || "Series".equals(type) || "Episode".equals(type) || "Season".equals(type) || "Video".equals(type) || "Trailer".equals(type)
+                || "MusicVideo".equals(type) || "Program".equals(type) || "Recording".equals(type);
     }
 
     /** `items` without what the limit forbids (same list when there is no limit). */

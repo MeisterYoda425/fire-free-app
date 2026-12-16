@@ -62,7 +62,6 @@ final class PhoneRows {
     static RowDef[] homeRows() {
         return new RowDef[] {
             new RowDef("resume", "Weiterschauen", true, null),
-            new RowDef(Browse.NEW_EPS, "Neu in deinen Serien", true, null), // hidden while empty
             new RowDef(Browse.LATER, "Später ansehen", false, null), // hidden while empty
             new RowDef(Top10.rowKey(true), "Top 10 Filme dieser Woche", false, null),
             new RowDef(Top10.rowKey(false), "Top 10 Serien dieser Woche", false, null),
@@ -104,13 +103,30 @@ final class PhoneRows {
         v.setFocusable(false);
         v.setClickable(true);
         v.setOnClickListener(x -> click.run());
-        if (hold != null) v.setOnLongClickListener(x -> { hold.run(); return true; });
+        if (hold != null) v.setOnLongClickListener(x -> { x.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); hold.run(); return true; });
         v.setOnTouchListener((x, e) -> {
             int m = e.getActionMasked();
             if (m == MotionEvent.ACTION_DOWN) x.animate().scaleX(.96f).scaleY(.96f).setDuration(110).start();
             else if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) x.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
             return false;
         });
+    }
+
+    /** Full-width row: a soft highlight while pressed (a shrinking row looks like a glitch). Click and optional long press. */
+    static void tapRow(View v, Runnable click, Runnable hold) {
+        v.setFocusable(false);
+        v.setClickable(true);
+        v.setOnClickListener(x -> click.run());
+        if (hold != null) v.setOnLongClickListener(x -> { x.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); hold.run(); return true; });
+        pressTint(v);
+    }
+
+    /** Pressed-state highlight as the view's foreground (leaves the background and touch listener alone, so PhoneSwipe still works). */
+    static void pressTint(View v) {
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[] {android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(0x1FFFFFFF));
+        s.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));
+        v.setForeground(s);
     }
 
     /** Round 36 dp button with a line icon on a translucent disc. */
@@ -260,6 +276,8 @@ final class PhoneRows {
         private int pending;
         private long refreshAt;
         private int heroCur = -1, heroFails;
+        private boolean playBusy;
+        private long heroTry;
         private boolean heroLoading, resumed, destroyed;
         private long loadedAt;
 
@@ -403,6 +421,7 @@ final class PhoneRows {
             page.setOnScrollChangeListener((v, x, y, ox, oy) -> { glassAt(y); windowSoon(); });
             page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> windowSoon());
 
+            heroTry = System.currentTimeMillis();
             loadHeroItems();
             for (int i = 0; i < slots.length && i < 2; i++) loadRow(i);
             ui.post(() -> { for (int i = 2; i < slots.length; i++) loadRow(i); });
@@ -441,6 +460,7 @@ final class PhoneRows {
                 ui.post(() -> { for (int i = 2; i < slots.length; i++) loadRow(i); });
                 loadedAt = System.currentTimeMillis();
             }
+            if (heroItems.isEmpty() && System.currentTimeMillis() - heroTry > 5000) { heroTry = System.currentTimeMillis(); loadHeroItems(); } // the first load failed: try again on return (PH-7)
             ui.removeCallbacks(heroTick);
             if (heroItems.size() > 1) ui.postDelayed(heroTick, HERO_MS);
             if (heroCur >= 0) startTrailer(heroCur);
@@ -478,12 +498,14 @@ final class PhoneRows {
         /** The hero row may be cached: ask the server for the current resume position before playing a film or episode. */
         private void playFresh(Jf.Item it) {
             if ("Series".equals(it.type)) { Play.item(a, jf, a, it); return; }
+            if (playBusy) return; // two taps must not start two playbacks (PH-9)
+            playBusy = true;
             io.execute(() -> {
                 try {
                     Jf.Item f = Jf.item(new org.json.JSONObject(jf.detail(it.id)).getJSONArray("Items").getJSONObject(0));
                     it.posTicks = f.posTicks;
                 } catch (Exception ignored) {}
-                ui.post(() -> { if (!destroyed) Play.item(a, jf, a, it); });
+                ui.post(() -> { playBusy = false; if (!destroyed) Play.item(a, jf, a, it); });
             });
         }
 
@@ -630,7 +652,7 @@ final class PhoneRows {
                     String fresh = fetchKey(r.def.key);
                     String k = r.def.key; // random rows: a cached row is never swapped for a new draw while it is on screen
                     boolean random = k.equals("default") || k.equals("movTop") || k.equals("serTop") || k.equals("movDrama") || k.equals("serAction");
-                    if (cached == null || (!random && !fresh.equals(cached))) ui.post(() -> applyRow(slot, fresh));
+                    if (cached == null || (!random && !fresh.equals(cached))) ui.post(() -> { if (slot < slots.length && slots[slot] == r) applyRow(slot, fresh); }); // slots may have been rebuilt meanwhile (PH-8)
                 } catch (Exception e) { android.util.Log.w("ffrows", r.def.key + ": " + e.getMessage()); } // message only: TMDB errors carry no URL
             });
         }
@@ -646,7 +668,7 @@ final class PhoneRows {
             if (destroyed) return;
             RowUi r = slots[slot];
             List<Jf.Item> items = Jf.parse(json);
-            if (items.isEmpty()) {
+            if (Browse.sparse(r.def.key, items.size())) {
                 if (r.section != null) { page.content.removeView(r.section); r.section = null; }
                 r.pics.clear();
                 return;
@@ -705,7 +727,7 @@ final class PhoneRows {
                 Cards.C c;
                 if (r.def.landscape) {
                     String head = it.isEpisode() && it.series != null ? it.series : it.name;
-                    c = Cards.landscape(a, it, Jf.landscape(it, P.WIDE_W * 3), P.WIDE_W, P.WIDE_H, head, HomeView.subline(it), gap);
+                    c = Cards.landscape(a, it, Jf.landscape(it, Math.min(1080, Ui.dp(P.WIDE_W))), P.WIDE_W, P.WIDE_H, head, HomeView.subline(it), gap);
                     tap(c.focus, () -> Play.item(a, jf, a, it), () -> menu(it, r.def.key.equals("resume") && it.posTicks > 0));
                 } else if (r.def.key.startsWith("top10")) {
                     c = Cards.poster(a, it, P.POSTER_W, P.POSTER_H, 0, false, gap);
@@ -735,7 +757,8 @@ final class PhoneRows {
                 Grid g = new Grid();
                 g.title = it.name; g.parentId = it.id; g.sortBy = "PremiereDate"; g.ascending = true;
                 a.openGrid(g);
-            } else a.openDetail(it.id);
+            } else if ("Book".equals(it.type)) BookReader.open(a, it.id);
+            else a.openDetail(it.id);
         }
 
         // ---------------------------------------------------------------- pull to refresh

@@ -17,6 +17,15 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +51,7 @@ final class AudioPlayer {
         long runMs, size, bitrate;
         int bits, hz, channels, plays;
         boolean transcoded; // set after the direct stream failed: Info and the quality badge say so
+        int early;          // streams that ended long before the end of the file (dropped connection) and were resumed
         boolean retried;    // the direct stream failed once and was tried again (a Wi-Fi change is no reason to transcode)
         // audiobook parts
         String bookId;
@@ -52,7 +62,42 @@ final class AudioPlayer {
         /** Loudness correction from Jellyfin (dB): NormalizationGain of the track and AlbumNormalizationGain; NaN = not analysed. */
         double gainDb = Double.NaN, albumGainDb = Double.NaN;
 
+        // external tracks (internet radio, podcast episodes): not on the Jellyfin server, played without the Jellyfin token, never reported to it
+        static final String RADIO = "radio", PODCAST = "podcast";
+        /** null = Jellyfin item, else RADIO / PODCAST. */
+        String kind;
+        /** External URL (radio stream / podcast enclosure), its fallback (radio), external artwork, key of the episode (podcast position prefs). */
+        String streamUrl, altUrl, imageUrl, extKey;
+
         Track(Jf.Item it, JSONObject raw) { this.it = it; fill(raw); }
+
+        boolean isRadio() { return RADIO.equals(kind); }
+        boolean isPodcast() { return PODCAST.equals(kind); }
+        boolean isExternal() { return kind != null; }
+
+        private static Track ext(String kind, String key, String title, String artist, String album, String url, String img) {
+            Jf.Item i = new Jf.Item();
+            i.id = kind + ":" + key;
+            i.name = title;
+            i.type = "Audio";
+            Track t = new Track(i, null);
+            t.kind = kind; t.extKey = key; t.title = title; t.artist = artist; t.album = album; t.streamUrl = url; t.imageUrl = img;
+            return t;
+        }
+
+        /** A radio station: title = station name until the stream sends a song, artist = station, album "Radio", no length. */
+        static Track radio(RadioLogic.Station s) {
+            Track t = ext(RADIO, s.key(), s.name, s.name, "Radio", s.playUrl(), s.favicon.isEmpty() ? null : s.favicon);
+            t.altUrl = s.altUrl();
+            return t;
+        }
+
+        /** A podcast episode: title = episode, artist = podcast, album "Podcast". image = episode / podcast image (may be null). */
+        static Track podcast(PodcastLogic.Episode e, String show, String image) {
+            Track t = ext(PODCAST, e.key(), e.title, show == null ? "" : show, "Podcast", e.url, image == null || image.isEmpty() ? null : image);
+            t.runMs = e.durMs;
+            return t;
+        }
 
         static Track of(JSONObject o) { return new Track(Jf.item(o), o); }
 
@@ -162,7 +207,7 @@ final class AudioPlayer {
     /** Volume factors of the crossfade: mp (fading in) and fadeMp (fading out). */
     private float rampIn = 1f, rampOut;
     /** Playback speed (0.5..2, steps of 0.05) for music and for audiobooks, and whether the pitch stays (else it follows the speed). */
-    private float speedMusic, speedBook;
+    private float speedMusic, speedBook, speedPod;
     private boolean paramsDirty;
     private int nextIdx = -1;
     private boolean prepared, nextReady, want, lostFocus, duck, ended;
@@ -190,6 +235,7 @@ final class AudioPlayer {
         fwdSec = jf.prefs.getInt("abFwd", 30);
         speedMusic = AudioLogic.clampSpeed(prefFloat(SPEED_MUSIC, 1f));
         speedBook = AudioLogic.clampSpeed(prefFloat(SPEED_BOOK, 1f));
+        speedPod = AudioLogic.clampSpeed(prefFloat(SPEED_POD, 1f));
         int sid = 0;
         try { sid = am.generateAudioSessionId(); } catch (Exception ignored) {}
         audioSession = sid > 0 ? sid : 0;
@@ -200,6 +246,8 @@ final class AudioPlayer {
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { play(); }
+            @Override public void onPlayFromMediaId(String id, android.os.Bundle extras) { AutoService.play(AudioPlayer.this, id); } // Android Auto
+            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { AutoService.playSearch(AudioPlayer.this, query); } // voice
             @Override public void onPause() { pause(); }
             @Override public void onSkipToNext() { next(); }
             @Override public void onSkipToPrevious() { prev(); }
@@ -228,7 +276,7 @@ final class AudioPlayer {
 
     // ------------------------------------------------------------------ settings (prefs file "jf", keys as in PhoneSettings)
     /** pref_speed_music / pref_speed_book: Float 0.5..2.0 (steps of 0.05), default 1. pref_pitch_follow: Boolean, false (default) = keep pitch. */
-    static final String SPEED_MUSIC = "pref_speed_music", SPEED_BOOK = "pref_speed_book", PITCH_FOLLOW = "pref_pitch_follow";
+    static final String SPEED_POD = "pref_speed_podcast", SPEED_MUSIC = "pref_speed_music", SPEED_BOOK = "pref_speed_book", PITCH_FOLLOW = "pref_pitch_follow";
 
     /** Tolerant reads: a value stored with another type (Int/String/Float) must never stop playback with a ClassCastException. */
     private int prefInt(String k, int def) {
@@ -255,6 +303,8 @@ final class AudioPlayer {
 
     /** One audio session for every MediaPlayer of this player (gapless next and crossfade too): one equalizer covers them all. 0 = none. */
     private final int audioSession;
+
+    int session() { return audioSession; }
     /** Equalizer / bass boost, null when no session could be made; fx.supported() false on devices without the effect. */
     final AudioFx fx;
 
@@ -275,7 +325,7 @@ final class AudioPlayer {
 
     /** Volume factor of a track (never above 1), from its Jellyfin loudness value. */
     private float gainOf(Track t) {
-        if (t == null) return 1f;
+        if (t == null || t.isExternal()) return 1f;
         int m = gainMode();
         return AudioLogic.gainFactor(m, AudioLogic.pickGain(m, t.gainDb, t.albumGainDb), m == AudioLogic.RG_OFF ? 0 : preampDb());
     }
@@ -316,6 +366,7 @@ final class AudioPlayer {
         if ((what & (TRACK | QUEUE)) != 0) saveQueue(true);
         else if ((what & STATE) != 0 && !want) saveQueue(false); // paused: the position
         for (Listener l : new ArrayList<>(listeners)) l.changed(what);
+        MusicWidget.update(app); // returns at once when no widget is placed
         publish();
     }
 
@@ -330,7 +381,7 @@ final class AudioPlayer {
     private void saveQueue(boolean full) {
         Track cur = q.current();
         if (cur == null) { qio.execute(() -> new java.io.File(app.getFilesDir(), QFILE).delete()); return; } // stopped: nothing to bring back
-        if (cur.isBook()) return; // audiobooks keep their own place (bk_)
+        if (cur.isBook() || cur.isExternal()) return; // audiobooks keep their own place (bk_), radio / podcasts theirs (Podcasts prefs); the music queue file stays
         jf.prefs.edit().putLong("q_pos", positionMs()).apply();
         if (!full) return;
         main.removeCallbacks(writeQueue); // edits in a row (adding a whole album) write once
@@ -383,14 +434,19 @@ final class AudioPlayer {
     Track current() { return q.current(); }
     boolean hasTrack() { return q.current() != null; }
     /** True while sound is (or should be) running. */
-    boolean playing() { return mp != null && prepared && want && !lostFocus; }
+    boolean playing() { return xp != null ? xp.getPlaybackState() == Player.STATE_READY && want && !lostFocus : mp != null && prepared && want && !lostFocus; }
     boolean wantsPlay() { return want; }
-    boolean loading() { return mp != null && !prepared && error.isEmpty(); }
+    boolean loading() { return xp != null ? xp.getPlaybackState() == Player.STATE_BUFFERING && error.isEmpty()
+            : mp != null && !prepared && error.isEmpty(); }
+    /** Seek bar / skip buttons make sense (false for live radio). */
+    boolean canSeek() { Track t = q.current(); return t != null && !t.isRadio(); }
+    /** The current track is a live radio stream. */
+    boolean isLive() { Track t = q.current(); return t != null && t.isRadio(); }
     boolean shuffle() { return q.shuffle; }
     int repeat() { return q.repeat; }
 
     /** Playback speed of what plays now: the audiobook speed for a book, else the music speed (1 = normal). */
-    float speed() { Track t = q.current(); return t != null && t.isBook() ? speedBook : speedMusic; }
+    float speed() { Track t = q.current(); return t == null ? speedMusic : t.isRadio() ? 1f : t.isPodcast() ? speedPod : t.isBook() ? speedBook : speedMusic; }
 
     /** True: the pitch stays when the speed changes (default); false: it follows the speed like a tape. */
     boolean keepPitch() { return !prefBool(PITCH_FOLLOW, false); } // read live: the video player's menu sets the same pref
@@ -403,11 +459,13 @@ final class AudioPlayer {
     void setSpeed(float speed, boolean keepPitch) {
         float s = AudioLogic.clampSpeed(speed);
         Track t = q.current();
-        boolean book = t != null && t.isBook();
-        if (book) speedBook = s; else speedMusic = s;
-        jf.prefs.edit().putFloat(book ? SPEED_BOOK : SPEED_MUSIC, s).putBoolean(PITCH_FOLLOW, !keepPitch).apply();
+        if (t != null && t.isRadio()) return; // live: no speed
+        boolean book = t != null && t.isBook(), pod = t != null && t.isPodcast();
+        if (pod) speedPod = s; else if (book) speedBook = s; else speedMusic = s;
+        jf.prefs.edit().putFloat(pod ? SPEED_POD : book ? SPEED_BOOK : SPEED_MUSIC, s).putBoolean(PITCH_FOLLOW, !keepPitch).apply();
         paramsDirty = true;
-        if (playing()) { applyParams(mp); applyParams(fadeMp); }
+        if (xp != null) applyExtParams();
+        else if (playing()) { applyParams(mp); applyParams(fadeMp); }
         fire(STATE);
     }
 
@@ -428,6 +486,7 @@ final class AudioPlayer {
     }
 
     long positionMs() {
+        if (xp != null) { Track t = q.current(); return t != null && t.isRadio() ? 0 : Math.max(0, xp.getCurrentPosition()); }
         if (seekTarget >= 0 && SystemClock.elapsedRealtime() - seekAt < 3000) return seekTarget;
         if (mp != null && prepared) {
             try { lastPosMs = baseMs + mp.getCurrentPosition(); } catch (Exception ignored) {}
@@ -461,6 +520,8 @@ final class AudioPlayer {
 
     long durationMs() {
         Track t = q.current();
+        if (t != null && t.isRadio()) return 0;
+        if (xp != null) { long d = xp.getDuration(); return d == C.TIME_UNSET || d <= 0 ? t == null ? 0 : t.runMs : d; }
         if (mp != null && prepared && baseMs == 0) { try { int d = mp.getDuration(); if (d > 0) return d; } catch (Exception ignored) {} }
         return t == null ? 0 : t.runMs;
     }
@@ -503,6 +564,18 @@ final class AudioPlayer {
         if (ended) { ended = false; loadCurrent(0, true); fire(TRACK | STATE); return; }
         want = true;
         if (!focus()) { want = false; fire(STATE); return; }
+        if (q.current().isExternal()) {
+            if (xp == null) loadCurrent(pendingStart, true);
+            else {
+                if (q.current().isRadio()) { xp.seekToDefaultPosition(); xp.prepare(); } // live stream paused for long: not the old buffer
+                if (xp.getPlaybackState() == Player.STATE_ENDED) xp.seekTo(0);
+                xp.setPlayWhenReady(true);
+            }
+            AudioService.sync(app, this);
+            scheduleTick();
+            fire(STATE);
+            return;
+        }
         if (mp != null && prepared) {
             try { startPlayer(mp); } catch (Exception e) { loadCurrent(positionMs(), true); }
             report("Progress", "Unpause");
@@ -518,6 +591,7 @@ final class AudioPlayer {
         want = false;
         endFade(); // a running crossfade ends: the old track stops, the new one stays (at full volume on resume)
         if (mp != null && prepared) { try { mp.pause(); } catch (Exception ignored) {} }
+        if (xp != null) { xp.setPlayWhenReady(false); saveExt(); }
         report("Progress", "Pause");
         saveBook();
         AudioService.sync(app, this);
@@ -544,12 +618,13 @@ final class AudioPlayer {
     void next() {
         Track t = q.current();
         if (t == null) return;
+        if (t.isRadio()) { switchStation(1); return; }
         if (t.chapMs.length > 0) {
             int c = AudioLogic.chapterAt(t.chapMs, positionMs());
             if (c + 1 < t.chapMs.length) { seekTo(t.chapMs[c + 1]); return; }
         }
         if (q.peekNext(false) < 0) {
-            if (!t.isBook() && autoMix) { appendMixThen(false); return; }
+            if (!t.isBook() && !t.isExternal() && autoMix) { appendMixThen(false); return; }
             return;
         }
         reportStop();
@@ -563,9 +638,20 @@ final class AudioPlayer {
     void prev() {
         Track t = q.current();
         if (t == null) return;
+        if (t.isRadio()) { switchStation(-1); return; }
         // chapters step back inside the file; at its very start "back" goes to the previous file, like without chapters
         if (t.chapMs.length > 0 && !(positionMs() <= 3000 && hasPrevious())) { seekTo(AudioLogic.chapterBack(t.chapMs, positionMs())); return; }
         if (positionMs() > 3000 || !hasPrevious()) { seekTo(0); return; }
+        reportStop();
+        q.back();
+        loadCurrent(0, true);
+        fire(TRACK | QUEUE);
+    }
+
+    /** Previous track even after 3 s (mini player swipe: the slide promises a track change); the first track restarts. */
+    void prevTrack() {
+        if (q.current() == null) return;
+        if (!hasPrevious()) { seekTo(0); return; }
         reportStop();
         q.back();
         loadCurrent(0, true);
@@ -588,10 +674,11 @@ final class AudioPlayer {
 
     void seekTo(long ms) {
         Track t = q.current();
-        if (t == null) return;
+        if (t == null || t.isRadio()) return;
         long d = durationMs();
         ms = Math.max(0, d > 0 ? Math.min(ms, d - 500) : ms);
         pendingStart = ms;
+        if (xp != null) { xp.seekTo(ms); saveExt(); fire(STATE); return; }
         if (viaServer(t)) {
             // converted stream: the server has to start it again at the new place. Debounced, so a run of skips is one reload.
             seekTarget = ms;
@@ -611,7 +698,7 @@ final class AudioPlayer {
         fire(STATE);
     }
 
-    private boolean viaServer(Track t) { return t.transcoded || (!t.directOk() && local(t) == null); }
+    private boolean viaServer(Track t) { return !t.isExternal() && (t.transcoded || (!t.directOk() && local(t) == null)); }
 
     private Track reloadTrack;
     private final Runnable seekReload = () -> {
@@ -739,7 +826,7 @@ final class AudioPlayer {
     /** Pauses when the current track has played to its end (no gapless chaining into the next one). */
     void sleepAtEndOfTrack() {
         clearSleep();
-        if (q.current() == null) return;
+        if (q.current() == null || q.current().isRadio()) return;
         sleepEnd = true;
         if (mp != null) { try { mp.setLooping(false); } catch (Exception ignored) {} }
         dropNext();
@@ -834,6 +921,7 @@ final class AudioPlayer {
     }
 
     private MediaPlayer newPlayer(Track t, boolean book, long startMs) throws Exception {
+        if (t.isExternal()) throw new IllegalStateException("external track: never with the Jellyfin header"); // security: ExoPlayer plays those
         MediaPlayer p = new MediaPlayer();
         if (audioSession > 0) { try { p.setAudioSessionId(audioSession); } catch (Exception ignored) {} }
         p.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK); // the CPU stays awake while this player plays (screen off); WAKE_LOCK in the manifest
@@ -844,8 +932,10 @@ final class AudioPlayer {
         h.put("Authorization", jf.auth()); // header only: the token never appears in a URL or a log line
         h.put("android-allow-cross-domain-redirect", "0"); // a redirect to another host must not receive the token
         java.io.File f = local(t);
-        if (f != null) p.setDataSource(f.getAbsolutePath()); // offline copy: no network, no header
-        else p.setDataSource(app, Uri.parse(streamUrl(t, startMs)), h);
+        try {
+            if (f != null) p.setDataSource(f.getAbsolutePath()); // offline copy: no network, no header
+            else p.setDataSource(app, Uri.parse(streamUrl(t, startMs)), h);
+        } catch (Exception e) { try { p.release(); } catch (Exception ignored) {} throw e; } // no native leak per failed track
         p.setOnSeekCompleteListener(x -> { if (x == mp) seekTarget = -1; });
         p.setOnPreparedListener(this::onPrepared);
         p.setOnCompletionListener(this::onDone);
@@ -866,6 +956,7 @@ final class AudioPlayer {
         baseMs = startMs > 0 && viaServer(t) ? startMs : 0; // transcoded: the URL carries the start, no seek afterwards
         want = play;
         if (play && !focus()) want = false;
+        if (t.isExternal()) { loadExternal(t, startMs); return; }
         try {
             mp = newPlayer(t, t.isBook(), baseMs);
             gMp = gainOf(t);
@@ -893,7 +984,7 @@ final class AudioPlayer {
         if (pendingStart > 0 && baseMs == 0) {
             try { mp.seekTo((int) pendingStart); seekTarget = pendingStart; seekAt = SystemClock.elapsedRealtime(); } catch (Exception ignored) {}
         }
-        if (want && !lostFocus) { try { startPlayer(mp); } catch (Exception ignored) {} }
+        if (want && !lostFocus) { try { startPlayer(mp); } catch (Exception ignored) {} AudioService.ringStop(app); } // alarm fallback ringtone ends when real playback starts
         setVol(duck ? .25f : 1f);
         errors = 0;
         report("Playing");
@@ -907,6 +998,13 @@ final class AudioPlayer {
         if (p == fadeMp) { endFade(); return; } // the old track of a crossfade ran out
         if (p != mp) return;
         Track t = q.current();
+        if (t != null && !t.isExternal() && local(t) == null && t.early < 3 && AudioLogic.earlyEnd(Math.max(lastPosMs, positionMs()), durationMs())) {
+            // a dropped stream can end as "completed": not finished, so no played report and no book advance; resume from here
+            t.early++; // after three resumes it counts as finished (a wrong length tag must not loop)
+            loadCurrent(lastPosMs, want);
+            fire(STATE);
+            return;
+        }
         reportStopAt(t, t == null ? 0 : t.runMs);
         saveBookDone(t);
         boolean more = q.peekNext(true) >= 0;
@@ -998,9 +1096,11 @@ final class AudioPlayer {
     private void maybePrepareNext() {
         if (nextMp != null || fadeMp != null || mp == null || !prepared || !want || sleepEnd) return; // during a crossfade: after it
         if (q.repeat == AudioLogic.REPEAT_ONE) return; // the player loops by itself
+        if (q.atShuffledWrap()) return; // the next round starts at a random track: loaded when this one ends
         int i = q.peekNext(true);
         if (i < 0) return;
         Track t = q.items.get(i);
+        if (t.isExternal() || q.current().isExternal()) return; // no gapless / crossfade into or out of radio and podcasts
         int cf = crossfadeSec(q.current(), t);
         if (cf == 0 && !prefBool(PhoneSettings.GAPLESS, true)) return; // "Lückenlos" off: the next track loads when this one has ended
         try {
@@ -1052,6 +1152,163 @@ final class AudioPlayer {
         if (mp != null) { try { mp.release(); } catch (Exception ignored) {} }
         mp = null;
         prepared = false;
+        releaseExt();
+    }
+
+    // ------------------------------------------------------------------ external tracks (internet radio, podcasts)
+    // Played by an ExoPlayer (ICY metadata, seeking in podcasts) with no Jellyfin header. While xp exists mp is null; loadCurrent /
+    // releaseAll switch between the two. Nothing of it is reported to Jellyfin (report* return for external tracks).
+    private ExoPlayer xp;
+    private Track xTrack;
+    private boolean xAlt;
+    private int xRetry; // same-stream retries after a player error (radio, podcast)
+
+    /** Plays one station (the queue becomes just that station); the same station again only resumes. */
+    void playRadio(RadioLogic.Station s) {
+        Track c = q.current();
+        if (c != null && c.isRadio() && c.id().equals("radio:" + s.key())) { play(); return; }
+        playList(java.util.Collections.singletonList(Track.radio(s)), 0, false);
+    }
+
+    /** Plays one podcast episode from its saved place (the queue becomes just that episode); the same episode again only resumes. */
+    void playPodcast(PodcastLogic.Episode e, String show, String image) {
+        Track c = q.current();
+        if (c != null && c.isPodcast() && c.id().equals("podcast:" + e.key())) { play(); return; }
+        playList(java.util.Collections.singletonList(Track.podcast(e, show, image)), 0, false);
+    }
+
+    /** Next / previous favourite station while a station plays (nothing when there are fewer than two). */
+    private void switchStation(int d) {
+        List<RadioLogic.Station> l = Radio.favs(app);
+        Track t = q.current();
+        if (l.size() < 2 || t == null) return;
+        int i = -1;
+        for (int k = 0; k < l.size(); k++) if (t.id().equals("radio:" + l.get(k).key())) i = k;
+        int n = i < 0 ? (d > 0 ? 0 : l.size() - 1) : (i + d + l.size()) % l.size();
+        playRadio(l.get(n));
+    }
+
+    private void loadExternal(Track t, long startMs) {
+        if (t.streamUrl == null || !ExtLogic.isHttp(t.streamUrl)) { failExt(t); return; }
+        xAlt = false;
+        xRetry = 0;
+        long at = startMs;
+        if (t.isPodcast() && at <= 0) at = PodcastLogic.resumeAt(Podcasts.pos(app, t.extKey), t.runMs, Podcasts.played(app, t.extKey));
+        pendingStart = at;
+        lastPosMs = at;
+        try {
+            DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                    .setUserAgent("FireFreePlayer/1.0").setAllowCrossProtocolRedirects(true) // many stations redirect http -> https
+                    .setConnectTimeoutMs(8_000).setReadTimeoutMs(15_000);
+            final ExoPlayer ex = new ExoPlayer.Builder(app)
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(app, http)))
+                    .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                            .setContentType(t.isRadio() ? C.AUDIO_CONTENT_TYPE_MUSIC : C.AUDIO_CONTENT_TYPE_SPEECH).build(), false) // focus: our own focusL
+                    .build();
+            ex.setWakeMode(C.WAKE_MODE_NETWORK);
+            if (audioSession > 0) { try { ex.setAudioSessionId(audioSession); } catch (Exception ignored) {} }
+            ex.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int s) {
+                    if (xp != ex) return;
+                    if (s == Player.STATE_ENDED) { onExtEnded(t); return; }
+                    if (s == Player.STATE_READY) {
+                        long d = ex.getDuration();
+                        if (t.isPodcast() && d != C.TIME_UNSET && d > 0) t.runMs = d;
+                        errors = 0;
+                        xRetry = 0;
+                        if (want) AudioService.ringStop(app);
+                    }
+                    AudioService.sync(app, AudioPlayer.this);
+                    fire(STATE);
+                }
+                @Override public void onMediaMetadataChanged(androidx.media3.common.MediaMetadata m) {
+                    if (xp != ex || !t.isRadio()) return;
+                    String s = ExtLogic.song(m.title == null ? null : m.title.toString(), t.artist);
+                    if (s.equals(t.title)) return;
+                    t.title = s; // ICY song title (the station name while the stream sends none)
+                    AudioService.sync(app, AudioPlayer.this);
+                    fire(TRACK);
+                }
+                @Override public void onPlayerError(PlaybackException e) {
+                    if (xp != ex) return;
+                    if (t.isRadio() && !xAlt && t.altUrl != null && !t.altUrl.isEmpty() && ExtLogic.isHttp(t.altUrl)) { // url_resolved failed: the plain url
+                        xAlt = true;
+                        ex.setMediaItem(MediaItem.fromUri(t.altUrl));
+                        ex.prepare();
+                        ex.setPlayWhenReady(want);
+                        fire(STATE);
+                        return;
+                    }
+                    if (xRetry < 3) { // a dropped connection: same stream again after 2 s (Exo keeps the position)
+                        xRetry++;
+                        main.postDelayed(() -> { if (xp == ex) { ex.prepare(); ex.setPlayWhenReady(want); } }, 2000);
+                        return;
+                    }
+                    failExt(t);
+                }
+            });
+            xp = ex;
+            xTrack = t;
+            if (at > 0) ex.setMediaItem(MediaItem.fromUri(t.streamUrl), at); else ex.setMediaItem(MediaItem.fromUri(t.streamUrl));
+            applyExtParams();
+            setVol(duck ? .25f : 1f);
+            if (fx != null) fx.apply();
+            ex.prepare();
+            ex.setPlayWhenReady(want);
+        } catch (Exception e) {
+            failExt(t);
+            return;
+        }
+        AudioService.sync(app, this);
+        scheduleTick();
+        fire(STATE);
+    }
+
+    private void applyExtParams() {
+        if (xp == null) return;
+        float s = speed();
+        xp.setPlaybackParameters(new PlaybackParameters(s, keepPitch() ? 1f : s));
+    }
+
+    /** Podcast: position into the preferences, or "heard" near the end / at the end. Radio: nothing. */
+    private void saveExt() {
+        Track t = xTrack;
+        if (xp == null || t == null || !t.isPodcast()) return;
+        long pos = Math.max(0, xp.getCurrentPosition()), d = xp.getDuration(), dur = d == C.TIME_UNSET || d <= 0 ? t.runMs : d;
+        int st = xp.getPlaybackState();
+        if (st == Player.STATE_ENDED || PodcastLogic.finished(pos, dur)) Podcasts.setPlayed(app, t.extKey, true);
+        else if (st == Player.STATE_READY || pos > 0 || pendingStart == 0) Podcasts.setPos(app, t.extKey, pos); // not 0 before the resume point is reached
+    }
+
+    private void releaseExt() {
+        if (xp == null) return;
+        saveExt();
+        ExoPlayer x = xp;
+        xp = null;
+        xTrack = null;
+        try { x.release(); } catch (Exception ignored) {}
+    }
+
+    private void onExtEnded(Track t) {
+        saveExt(); // ENDED = heard
+        boolean more = q.peekNext(true) >= 0 && !sleepEnd && !t.isRadio();
+        if (sleepEnd) { sleepEnd = false; main.removeCallbacks(sleepTick); fade = 1f; }
+        if (more) {
+            q.advance(true);
+            loadCurrent(0, true);
+            fire(TRACK | QUEUE);
+        } else {
+            ended = true;
+            want = false;
+            pendingStart = 0;
+            AudioService.sync(app, this);
+            fire(STATE);
+        }
+    }
+
+    private void failExt(Track t) {
+        android.widget.Toast.makeText(app, t.isRadio() ? "Sender nicht erreichbar" : "Folge nicht abspielbar", android.widget.Toast.LENGTH_LONG).show();
+        stop();
     }
 
     // ------------------------------------------------------------------ crossfade
@@ -1173,7 +1430,12 @@ final class AudioPlayer {
             case AudioManager.AUDIOFOCUS_GAIN:
                 duck = false;
                 setVol(1f);
-                if (lostFocus) { lostFocus = false; if (want && mp != null && prepared) { try { startPlayer(mp); } catch (Exception ignored) {} watchFade(); } fire(STATE); }
+                if (lostFocus) {
+                    lostFocus = false;
+                    if (want && mp != null && prepared) { try { startPlayer(mp); } catch (Exception ignored) {} watchFade(); }
+                    if (want && xp != null) xp.setPlayWhenReady(true);
+                    fire(STATE);
+                }
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
                 duck = true;
@@ -1183,6 +1445,7 @@ final class AudioPlayer {
                 lostFocus = true;
                 endFade();
                 if (mp != null && prepared) { try { mp.pause(); } catch (Exception ignored) {} }
+                if (xp != null) { xp.setPlayWhenReady(false); saveExt(); }
                 fire(STATE);
                 break;
             default: // LOSS: another player (the video player) took over for good
@@ -1196,24 +1459,30 @@ final class AudioPlayer {
         return am.requestAudioFocus(focusL, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 
+    private float alarmRamp = 1f; // the alarm clock's volume ramp-up (AlarmReceiver), 1 = off
+    /** Alarm ramp-up factor (0..1) applied on top of ducking / sleep fade / loudness matching. */
+    void setAlarmRamp(float f) { alarmRamp = f; setVol(duck ? .25f : 1f); }
+
     private void setVol(float v) {
         // v = duck level, fade = the sleep timer's fade-out, rampIn/rampOut = the crossfade. Only the MediaPlayers' own volume, never the system volume.
-        float f = v * fade;
+        float f = v * fade * alarmRamp;
         try {
             if (mp != null) mp.setVolume(f * rampIn * gMp, f * rampIn * gMp);
             if (fadeMp != null) fadeMp.setVolume(f * rampOut * gFade, f * rampOut * gFade);
             if (nextMp != null) nextMp.setVolume(f * gNext, f * gNext);
+            if (xp != null) xp.setVolume(Math.min(1f, f));
         } catch (Exception ignored) {}
     }
 
     // ------------------------------------------------------------------ reports to Jellyfin + book position
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (mp == null || !want) return;
+            if ((mp == null && xp == null) || !want) return;
             reportTick();
             saveBook();
+            saveExt(); // podcast position every 10 s
             Track c = q.current();
-            if (c != null && !c.isBook()) jf.prefs.edit().putLong("q_pos", positionMs()).apply(); // the place survives the app being killed
+            if (c != null && !c.isBook() && !c.isExternal()) jf.prefs.edit().putLong("q_pos", positionMs()).apply(); // the place survives the app being killed
             main.postDelayed(this, 10_000);
         }
     };
@@ -1239,7 +1508,7 @@ final class AudioPlayer {
 
     private void report(String kind, String event) {
         Track t = q.current();
-        if (t == null) return;
+        if (t == null || t.isExternal()) return; // external tracks are never reported to Jellyfin
         lastReport = SystemClock.elapsedRealtime();
         String b = body(t, positionMs(), event), path = kind.equals("Playing") ? "/Sessions/Playing" : "/Sessions/Playing/Progress";
         io.execute(() -> { try { jf.http("POST", path, b); } catch (Exception ignored) {} });
@@ -1251,7 +1520,7 @@ final class AudioPlayer {
     private boolean stopSent;
 
     private void reportStopAt(Track t, long posMs) {
-        if (t == null || stopSent) return;
+        if (t == null || stopSent || t.isExternal()) return;
         stopSent = true;
         String b = body(t, posMs, null);
         io.execute(() -> { try { jf.http("POST", "/Sessions/Playing/Stopped", b); } catch (Exception ignored) {} });
@@ -1275,6 +1544,8 @@ final class AudioPlayer {
     }
 
     // ------------------------------------------------------------------ session / notification
+    android.graphics.Bitmap cover() { return artBm; } // the widget shows the same cover as the notification
+
     MediaSession.Token token() { try { return session.getSessionToken(); } catch (Exception e) { return null; } }
 
     /** Cover of the session / notification: loaded once per track (in the background), then metadata and notification are redrawn. */
@@ -1291,13 +1562,15 @@ final class AudioPlayer {
                 artFor = t.id();
                 artBm = null;
                 final String id = t.id();
-                Jf.Pic pic = Jf.poster(t.it, 512);
-                if (pic != null && pic.url != null) try {
-                    Img.get(app, pic.url, b -> {
+                Jf.Pic pic = t.isExternal() ? null : Jf.poster(t.it, 512);
+                String url = t.isExternal() ? t.imageUrl : pic == null ? null : pic.url; // external artwork: plain fetch, no Jellyfin header
+                if (url != null) try {
+                    Img.get(app, url, b -> {
                         if (b == null || !id.equals(artFor)) return;
                         // own small copy: the notification parcels it (1 MB at 512 px), and a cache bitmap must not be shared with it
                         try { int m = Math.max(b.getWidth(), b.getHeight()); float k = Math.min(1f, 320f / Math.max(1, m)); b = android.graphics.Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true); } catch (Exception e) { return; }
                         artBm = b;
+                        MusicWidget.update(app);
                         publish();
                         AudioService.art(app, b, this);
                     });
@@ -1309,18 +1582,22 @@ final class AudioPlayer {
                     .putString(MediaMetadata.METADATA_KEY_TITLE, t.title).putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, t.title)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, who).putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, who)
                     .putString(MediaMetadata.METADATA_KEY_ALBUM, t.album).putString(MediaMetadata.METADATA_KEY_GENRE, t.genre == null ? "" : t.genre)
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs())
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, t.isRadio() ? -1 : durationMs())
                     .putLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER, q.index() + 1).putLong(MediaMetadata.METADATA_KEY_NUM_TRACKS, q.size());
             if (t.raw != null && !t.raw.optString("AlbumArtist").isEmpty()) mb.putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, t.raw.optString("AlbumArtist"));
             if (artBm != null) mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artBm).putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artBm);
             session.setMetadata(mb.build());
-            int st = want && !lostFocus ? (prepared ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_BUFFERING) : PlaybackState.STATE_PAUSED;
+            int st = want && !lostFocus ? (playing() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_BUFFERING) : PlaybackState.STATE_PAUSED; // playing() also knows the external (Exo) path
             if (!error.isEmpty() && !want) st = PlaybackState.STATE_ERROR;
-            long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
+            long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
                     | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS; // previous = restart / previous chapter, always possible
-            if (q.peekNext(false) >= 0 || t.chapMs.length > 0 || (!t.isBook() && autoMix)) acts |= PlaybackState.ACTION_SKIP_TO_NEXT;
-            PlaybackState.Builder pb = new PlaybackState.Builder().setState(st, positionMs(), st == PlaybackState.STATE_PLAYING ? speed() : 0f)
+            if (q.peekNext(false) >= 0 || t.chapMs.length > 0 || (!t.isBook() && !t.isExternal() && autoMix)) acts |= PlaybackState.ACTION_SKIP_TO_NEXT;
+            if (t.isRadio()) { // live: no seek bar, no jumps; next / previous = the next / previous favourite station
+                acts &= ~(PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND);
+                if (Radio.favs(app).size() > 1) acts |= PlaybackState.ACTION_SKIP_TO_NEXT; else acts &= ~PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+            }
+            PlaybackState.Builder pb = new PlaybackState.Builder().setState(st, t.isRadio() ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : positionMs(), st == PlaybackState.STATE_PLAYING ? speed() : 0f)
                     .setActions(acts).setActiveQueueItemId(q.index());
             if (st == PlaybackState.STATE_ERROR) pb.setErrorMessage(error);
             session.setPlaybackState(pb.build());

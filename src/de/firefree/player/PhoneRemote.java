@@ -31,12 +31,12 @@ final class PhoneRemote extends Screen {
     private static final ExecutorService PICK = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-cast"); t.setDaemon(true); return t; });
 
     // ------------------------------------------------------------------ picker
-    private static final class Dev {
+    static final class Dev {
         String id, deviceId, name, client, playing;
     }
 
     /** Controllable sessions of this user without this device (one per device). Blocks. */
-    private static List<Dev> devices(Jf jf) throws Exception {
+    static List<Dev> devices(Jf jf) throws Exception {
         JSONArray a = new JSONArray(jf.http("GET", "/Sessions?ControllableByUserId=" + jf.user(), null, 6000));
         List<Dev> out = new ArrayList<>();
         for (int i = 0; i < a.length(); i++) {
@@ -62,14 +62,23 @@ final class PhoneRemote extends Screen {
      * "Abspielen auf ...": asks for the devices, lets the user pick one, starts `ids` there (from startTicks) and opens the remote page.
      * afterStart runs on the main thread once the page is open (the phone's own player pauses there), may be null.
      */
-    static void cast(PhoneActivity a, List<String> ids, long startTicks, Runnable afterStart) {
-        if (ids.isEmpty()) return;
+    private static boolean casting; // main thread only
+    static void cast(PhoneActivity a, List<String> ids, long startTicks, Runnable afterStart) { cast(a, ids, startTicks, afterStart, false); }
+
+    /** oneTap: a single other device is started without asking ("Auf Fernseher weiter", Handoff). */
+    static void cast(PhoneActivity a, List<String> ids, long startTicks, Runnable afterStart, boolean oneTap) {
+        if (ids.isEmpty() || casting) return; // a second tap while the device list loads would open a second picker
+        casting = true;
+        PhoneTrackMenu.say(a, "Lädt …");
         PICK.execute(() -> {
             try {
                 List<Dev> devs = devices(a.jf);
-                MAIN.post(() -> pick(a, devs, ids, startTicks, afterStart));
+                MAIN.post(() -> {
+                    casting = false;
+                    if (oneTap && devs.size() == 1) start(a, devs.get(0), ids, startTicks, afterStart); else pick(a, devs, ids, startTicks, afterStart);
+                });
             } catch (Exception e) {
-                MAIN.post(() -> PhoneTrackMenu.say(a, "Geräte nicht abrufbar"));
+                MAIN.post(() -> { casting = false; PhoneTrackMenu.say(a, "Geräte nicht abrufbar"); });
             }
         });
     }
@@ -107,6 +116,7 @@ final class PhoneRemote extends Screen {
             String small = d.playing != null && !d.playing.isEmpty() ? "Läuft: " + d.playing : d.client;
             s.row(PhoneNowIcon.CAST, d.name, small, () -> start(a, d, ids, startTicks, afterStart));
         }
+        for (Dev d : devs) if (d.playing != null && !d.playing.isEmpty()) s.row(PhoneNowIcon.CAST, "Von " + d.name + " übernehmen", d.playing, () -> Handoff.pull(a, d.id, d.name));
         s.show();
     }
 
@@ -128,7 +138,7 @@ final class PhoneRemote extends Screen {
     private final PhoneActivity a;
     private final Jf jf;
     private final String deviceId, deviceName;
-    private String sessionId;
+    private volatile String sessionId; // read from the command thread too (PH-77)
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-rem-poll"); t.setDaemon(true); return t; });
     private final ExecutorService cmd = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-rem-cmd"); t.setDaemon(true); return t; });
@@ -248,6 +258,12 @@ final class PhoneRemote extends Screen {
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
         al.topMargin = Ui.dp(10);
         col.addView(acts, al);
+        TextView pull = pill("Vom Fernseher übernehmen");
+        PhoneLogin.tap(pull, () -> Handoff.pull(a, sessionId, deviceName));
+        LinearLayout.LayoutParams pl2 = new LinearLayout.LayoutParams(-1, Ui.dp(40));
+        pl2.topMargin = Ui.dp(8);
+        pl2.leftMargin = pl2.rightMargin = Ui.dp(4);
+        col.addView(pull, pl2);
 
         LinearLayout vol = new LinearLayout(a);
         vol.setGravity(Gravity.CENTER_VERTICAL);
@@ -269,7 +285,7 @@ final class PhoneRemote extends Screen {
         voll.topMargin = Ui.dp(12);
         col.addView(vol, voll);
 
-        needs = new View[] {rew, prev, next, fwd, playBtn, stop};
+        needs = new View[] {rew, prev, next, fwd, playBtn, stop, pull};
         btnAudio.setVisibility(GONE);
         btnSub.setVisibility(GONE);
 
@@ -429,7 +445,8 @@ final class PhoneRemote extends Screen {
     }
 
     private void enable(boolean on) {
-        for (View v : needs) v.setAlpha(on ? 1f : .35f);
+        live = on;
+        for (View v : needs) { v.setAlpha(on ? 1f : .35f); v.setEnabled(on); }
     }
 
     private void load(Jf.Item it, JSONObject np) {
@@ -482,7 +499,9 @@ final class PhoneRemote extends Screen {
     }
 
     // ------------------------------------------------------------------ commands
+    private boolean live = true; // false = nothing is playing on the device: no commands
     private void command(String path, String body) {
+        if (!live) return;
         if (gone && body == null && path.contains("/Command/")) { /* still try: the page may be behind by a second */ }
         cmd.execute(() -> {
             try { jf.http("POST", path, body, 6000); }

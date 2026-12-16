@@ -22,13 +22,24 @@ import org.json.JSONObject;
  * list from that track.
  */
 final class AlbumView extends FrameLayout {
-    static final int ALBUM = 0, ARTIST = 1, PLAYLIST = 2;
+    /** What the page needs of its screen (MusicView or TvLibraryView): navigation, the player, closing and opening further pages. */
+    interface Host {
+        Nav nav();
+        /** Header tab this page belongs to (MusicView 3, TvLibraryView 4). */
+        int tab();
+        AudioPlayer ap();
+        void closeDetail();
+        void openAlbum(JSONObject al);
+        void openArtist(JSONObject ar);
+    }
+
+    static final int ALBUM = 0, ARTIST = 1, PLAYLIST = 2, LIKED = 3, MIX = 4; // same numbers as PhoneAlbum (MusicApi.pageJson)
 
     private final Activity act;
     private final Jf jf;
     private final MusicApi api;
     private final AudioPlayer ap;
-    private final MusicView host;
+    private final Host host;
     private final int kind;
     private final JSONObject item;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -47,7 +58,7 @@ final class AlbumView extends FrameLayout {
     private boolean destroyed;
     private View lastFocus;
 
-    AlbumView(Activity a, Jf jf, MusicApi api, AudioPlayer ap, MusicView host, int kind, JSONObject item) {
+    AlbumView(Activity a, Jf jf, MusicApi api, AudioPlayer ap, Host host, int kind, JSONObject item) {
         super(a);
         act = a;
         this.jf = jf;
@@ -83,7 +94,7 @@ final class AlbumView extends FrameLayout {
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.dp(Ui.W - (Dim.EDGE + Dim.SQUARE + Dim.S3) - Dim.EDGE), -2, Gravity.START | Gravity.CENTER_VERTICAL);
         hp.leftMargin = Ui.dp(Dim.EDGE + Dim.SQUARE + Dim.S3);
         hero.addView(heroBox, hp);
-        TextView kindLabel = MusicUi.text(a, kind == ALBUM ? "ALBUM" : kind == ARTIST ? "KÜNSTLER" : "PLAYLIST", Dim.T_META, 0xFF9A9AA2, Ui.BOLD);
+        TextView kindLabel = MusicUi.text(a, kind == ALBUM ? "ALBUM" : kind == ARTIST ? "KÜNSTLER" : kind == MIX ? "MIX" : "PLAYLIST", Dim.T_META, 0xFF9A9AA2, Ui.BOLD);
         kindLabel.setLetterSpacing(.06f);
         heroBox.addView(kindLabel, new LinearLayout.LayoutParams(-1, -2));
         title = MusicUi.text(a, it.name, Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
@@ -151,25 +162,27 @@ final class AlbumView extends FrameLayout {
         page.content.addView(listLabel, new LinearLayout.LayoutParams(-1, -2));
 
         msg = Ui.text(a, "Lädt …", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        Spinner.onLoadingText(msg);
         msg.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.S1), 0, 0);
         page.content.addView(msg, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- header with a back button
-        header = new Header(a, true, MusicView.TAB, new Header.Cb() {
-            @Override public void tab(int i) { if (i == MusicView.TAB) host.closeDetail(); else if (host.nav != null) host.nav.goTab(i); }
-            @Override public void search() { if (host.nav != null) host.nav.openSearch(); }
-            @Override public void avatar() { if (host.nav != null) host.nav.showOverlay(Overlays.account(act, jf, host.nav)); }
+        header = new Header(a, true, host.tab(), new Header.Cb() {
+            @Override public void tab(int i) { if (i == host.tab()) host.closeDetail(); else if (host.nav() != null) host.nav().goTab(i); }
+            @Override public void search() { if (host.nav() != null) host.nav().openSearch(); }
+            @Override public void avatar() { if (host.nav() != null) host.nav().showOverlay(Overlays.account(act, jf, host.nav())); }
             @Override public void back() { host.closeDetail(); }
         });
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
-        headLine.v.addAll(header.focusables);
+        header.bind(headLine.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> { header.setScrolled(y > Ui.dp(Dim.S4)); windowPics(); });
 
         load();
     }
 
     private void loadCover(Jf.Item it) {
-        if (kind == PLAYLIST && it.primaryTag == null) { // no own picture: the first track's album cover (set when the tracks are there)
+        if (kind == MIX) { cover.setBackground(PhoneAlbum.mixTile(item.optInt("Mix"), Ui.dp(Dim.R_PANEL))); return; }
+        if (kind >= PLAYLIST && it.primaryTag == null) { // no own picture: the first track's album cover (set when the tracks are there)
             return;
         }
         Img.into(cover, MusicUi.pic(it, Dim.SQUARE));
@@ -180,7 +193,7 @@ final class AlbumView extends FrameLayout {
         final String id = item.optString("Id");
         io.execute(() -> {
             try {
-                List<JSONObject> t = kind == ALBUM ? api.albumTracks(id) : kind == PLAYLIST ? api.playlistTracks(id) : api.artistTracks(id);
+                List<JSONObject> t = kind == ALBUM ? api.albumTracks(id) : kind == PLAYLIST ? api.playlistTracks(id) : kind >= LIKED ? MusicApi.items(new JSONObject(api.pageJson(kind, id)).optJSONArray("t")) : api.artistTracks(id);
                 List<JSONObject> albums = kind == ARTIST ? api.artistAlbums(id) : new ArrayList<JSONObject>();
                 ui.post(() -> { if (!destroyed) show(t, albums); });
             } catch (Exception e) {
@@ -193,10 +206,10 @@ final class AlbumView extends FrameLayout {
         tracks.clear();
         long ms = 0;
         for (JSONObject o : t) { AudioPlayer.Track tr = AudioPlayer.Track.of(o); tracks.add(tr); ms += tr.runMs; }
-        if (kind == PLAYLIST) {
+        if (kind >= PLAYLIST) {
             meta.setText(AudioLogic.albumLine(0, tracks.size(), ms));
             Jf.Item it = Jf.item(item);
-            if (it.primaryTag == null && !tracks.isEmpty()) Img.into(cover, MusicUi.pic(tracks.get(0).it, Dim.SQUARE));
+            if (kind != MIX && it.primaryTag == null && !tracks.isEmpty()) Img.into(cover, MusicUi.pic(tracks.get(0).it, Dim.SQUARE));
         } else if (kind == ARTIST) {
             meta.setText(albums.size() + (albums.size() == 1 ? " Album" : " Alben") + " · " + tracks.size() + " Titel");
             who.setText("");
@@ -207,7 +220,7 @@ final class AlbumView extends FrameLayout {
         if (kind == ARTIST) fillAlbums(albums);
         msg.setVisibility(GONE);
         if (tracks.isEmpty()) {
-            msg.setText(kind == PLAYLIST ? "Diese Playlist ist leer." : "Keine Titel gefunden.");
+            msg.setText(kind == LIKED ? "Noch keine Lieblingssongs." : kind == PLAYLIST ? "Diese Playlist ist leer." : "Keine Titel gefunden.");
             msg.setVisibility(VISIBLE);
             return;
         }
@@ -217,6 +230,7 @@ final class AlbumView extends FrameLayout {
         lazy = new Dpad.Lazy(act, page, tracks.size(), 1, Ui.dp(Dim.S4 + Dim.S1), 0, Ui.dp(Dim.EDGE), Ui.dp(Dim.HEADER + Dim.S3), Ui.dp(Dim.MINI_H + Dim.S3), i -> {
             TrackRow r = new TrackRow(act, tracks.get(i), i, nums, showAlbum);
             Press.click(r, 1f, .97f, () -> ap.playList(new ArrayList<>(tracks), i, false));
+            r.setOnLongClickListener(v -> { trackMenu(act, jf, host, tracks.get(i), null, null); return true; }); // OK held
             return new Dpad.Cell(r, r);
         });
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
@@ -257,6 +271,154 @@ final class AlbumView extends FrameLayout {
         ap.addAll(new ArrayList<>(tracks));
         plus.setKind(Ico.CHECK);
         ui.postDelayed(() -> plus.setKind(Ico.PLUS), 1800);
+    }
+
+    // ------------------------------------------------------------------ track menu (like PhoneTrackMenu)
+    private static void say(Activity a, String s) { android.widget.Toast.makeText(a, s, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    private static List<AudioPlayer.Track> one(AudioPlayer.Track t) { List<AudioPlayer.Track> l = new ArrayList<>(); l.add(t); return l; }
+
+    /** Menu of one track (OK held on a track row, "···" of Läuft gerade). `extra` rows come first; `beforeNav` runs before a page opens. */
+    static void trackMenu(Activity act, Jf jf, Host host, AudioPlayer.Track t, List<Overlays.Row> extra, Runnable beforeNav) {
+        final Nav nav = host.nav();
+        if (nav == null) return;
+        final AudioPlayer ap = host.ap();
+        List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(Overlays.Row.head(t.title));
+        if (extra != null) rows.addAll(extra);
+        if (t.isExternal()) { nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H)); return; } // radio / podcast: fake id, no Jellyfin actions
+        rows.add(new Overlays.Row("Als Nächstes abspielen", null, () -> { if (ap.hasTrack()) ap.playNext(t); else ap.playList(one(t), 0, false); say(act, "Wird als Nächstes gespielt"); }));
+        rows.add(new Overlays.Row("Zur Warteschlange hinzufügen", null, () -> { if (ap.hasTrack()) ap.addToQueue(t); else ap.playList(one(t), 0, false); say(act, "Zur Warteschlange hinzugefügt"); }));
+        final String albumId = t.it.albumId, artistId = PhoneTrackMenu.artistId(t);
+        if (albumId != null && !albumId.isEmpty()) rows.add(new Overlays.Row("Zum Album", null, () -> open(act, jf, host, ALBUM, albumId, beforeNav)));
+        if (artistId != null) rows.add(new Overlays.Row("Zum Künstler", null, () -> open(act, jf, host, ARTIST, artistId, beforeNav)));
+        rows.add(new Overlays.Row(PhoneFav.is(t) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> PhoneFav.toggle(act, jf, t)));
+        rows.add(new Overlays.Row("Zur Playlist hinzufügen", null, () -> pickPlaylist(act, jf, nav, t)));
+        rows.add(new Overlays.Row("Radio starten", null, () -> radio(act, jf, ap, t)));
+        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+    }
+
+    /** Fetches the album / artist item, then opens its page on the music screen. */
+    private static void open(Activity act, Jf jf, Host host, int kind, String id, Runnable before) {
+        new Thread(() -> {
+            try {
+                JSONObject o = new MusicApi(jf).detail(id);
+                act.runOnUiThread(() -> { if (act.isDestroyed()) return; if (before != null) before.run(); if (kind == ALBUM) host.openAlbum(o); else host.openArtist(o); });
+            } catch (Exception e) { act.runOnUiThread(() -> say(act, "Keine Verbindung zum Server.")); }
+        }, "ff-menu").start();
+    }
+
+    private static void radio(Activity act, Jf jf, AudioPlayer ap, AudioPlayer.Track seed) {
+        say(act, "Radio wird gestartet …");
+        new Thread(() -> {
+            List<AudioPlayer.Track> out = one(seed);
+            try {
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                seen.add(seed.id());
+                for (JSONObject o : new MusicApi(jf).list("/Items/" + seed.id() + "/InstantMix?userId=" + jf.user() + "&Limit=50&Fields=MediaSources,Genres" + MusicApi.ART))
+                    if (seen.add(o.optString("Id"))) out.add(AudioPlayer.Track.of(o));
+            } catch (Exception ignored) {}
+            act.runOnUiThread(() -> { if (out.size() < 2) say(act, "Für diesen Titel gibt es kein Radio."); else if (!act.isDestroyed()) ap.playList(out, 0, false); });
+        }, "ff-menu").start();
+    }
+
+    private static void pickPlaylist(Activity act, Jf jf, Nav nav, AudioPlayer.Track t) {
+        new Thread(() -> {
+            List<JSONObject> pl;
+            try { pl = new MusicApi(jf).playlists(300); } catch (Exception e) { act.runOnUiThread(() -> say(act, "Keine Verbindung zum Server.")); return; }
+            act.runOnUiThread(() -> {
+                if (act.isDestroyed()) return;
+                List<Overlays.Row> rows = new ArrayList<>();
+                rows.add(Overlays.Row.head("Zur Playlist hinzufügen"));
+                rows.add(new Overlays.Row("Neue Playlist", "+", () -> newPlaylist(act, jf, java.util.Collections.singletonList(t.id()), null)));
+                if (pl.isEmpty()) rows.add(new Overlays.Row("Keine Playlist vorhanden", null, null));
+                for (JSONObject o : pl) {
+                    final String id = o.optString("Id"), name = o.optString("Name");
+                    rows.add(new Overlays.Row(name, o.optInt("ChildCount") + "", () -> new Thread(() -> {
+                        try {
+                            MusicApi api = new MusicApi(jf);
+                            api.addToPlaylist(id, java.util.Collections.singletonList(t.id()));
+                            api.dc().remove(api.pageKey(PLAYLIST, id));
+                            act.runOnUiThread(() -> say(act, "Zu \u201e" + name + "\u201c hinzugefügt"));
+                        } catch (Exception e) { act.runOnUiThread(() -> say(act, "Hinzufügen hat nicht geklappt.")); }
+                    }, "ff-menu").start()));
+                }
+                nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+            });
+        }, "ff-menu").start();
+    }
+
+    /** Asks for a name and creates a playlist with the tracks (ids may be empty); `done` runs on the main thread afterwards. */
+    static void newPlaylist(Activity act, Jf jf, List<String> ids, Runnable done) {
+        android.widget.EditText in = new android.widget.EditText(act);
+        in.setHint("Name der Playlist");
+        in.setSingleLine(true);
+        int pad = Ui.dp(20);
+        FrameLayout box = new FrameLayout(act);
+        box.setPadding(pad, Ui.dp(8), pad, 0);
+        box.addView(in);
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Neue Playlist").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Erstellen", null).create();
+        dlg.show();
+        dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // set after show(): an empty name keeps the dialog open
+            String name = in.getText().toString().trim();
+            if (name.isEmpty()) { in.setError("Bitte einen Namen eingeben"); in.requestFocus(); return; }
+            dlg.dismiss();
+            new Thread(() -> {
+                try {
+                    MusicApi api = new MusicApi(jf);
+                    api.createPlaylist(name, ids);
+                    api.dc().remove(api.key("m", "m_lists"));
+                    act.runOnUiThread(() -> { say(act, "Playlist \u201e" + name + "\u201c erstellt"); if (done != null) done.run(); });
+                } catch (Exception e) { act.runOnUiThread(() -> say(act, "Erstellen hat nicht geklappt.")); }
+            }, "ff-menu").start();
+        });
+        in.requestFocus();
+    }
+
+    /** The page kind of a tile's item (-1 = not a music tile). */
+    static int kindOf(JSONObject o) {
+        String type = o.optString("Type");
+        if (o.has("Mix")) return MIX;
+        if ("liked".equals(o.optString("Id"))) return LIKED;
+        return type.equals("Playlist") ? PLAYLIST : type.equals("MusicAlbum") ? ALBUM : type.equals("MusicArtist") ? ARTIST : -1;
+    }
+
+    private static boolean tilesBusy; // main thread: a second press while the tracks load would start twice
+
+    private static void withTracks(Activity act, Jf jf, JSONObject o, int kind, java.util.function.Consumer<List<AudioPlayer.Track>> done) {
+        if (tilesBusy) return;
+        tilesBusy = true;
+        say(act, "Lädt …");
+        final String id = o.optString("Id");
+        new Thread(() -> {
+            List<AudioPlayer.Track> l = new ArrayList<>();
+            try {
+                MusicApi api = new MusicApi(jf);
+                String k = api.pageKey(kind, id), json = kind == MIX ? null : api.dc().get(k); // a mix is fresh every time
+                if (json == null) { json = api.pageJson(kind, id); if (kind != MIX) api.dc().put(k, json); }
+                for (JSONObject t : MusicApi.items(new JSONObject(json).optJSONArray("t"))) l.add(AudioPlayer.Track.of(t));
+            } catch (Exception ignored) { /* empty list = message below */ }
+            act.runOnUiThread(() -> { tilesBusy = false; if (act.isDestroyed()) return; if (l.isEmpty()) say(act, "Keine Verbindung zum Server."); else done.accept(l); });
+        }, "ff-menu").start();
+    }
+
+    /** OK held on an album / artist / playlist / mix tile (like the phone's library menu): play, shuffle, next, queue. */
+    static void tileMenu(Activity act, Jf jf, Nav nav, AudioPlayer ap, JSONObject o) {
+        final int kind = kindOf(o);
+        if (kind < 0 || nav == null) return;
+        final String name = o.optString("Name");
+        List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(Overlays.Row.head(name.isEmpty() ? "Lieblingssongs" : name));
+        rows.add(new Overlays.Row("Abspielen", null, () -> withTracks(act, jf, o, kind, l -> { PhoneMusic.markSeen(jf, o.optString("Id")); ap.playList(l, 0, false); })));
+        rows.add(new Overlays.Row("Zufällig", null, () -> withTracks(act, jf, o, kind, l -> { PhoneMusic.markSeen(jf, o.optString("Id")); ap.playList(l, (int) (Math.random() * l.size()), true); })));
+        rows.add(new Overlays.Row("Als Nächstes", null, () -> withTracks(act, jf, o, kind, l -> {
+            if (!ap.hasTrack()) ap.playList(l, 0, false);
+            else for (int i = l.size() - 1; i >= 0; i--) ap.playNext(l.get(i)); // reversed: the first track ends up next
+            say(act, "Wird als Nächstes gespielt");
+        })));
+        rows.add(new Overlays.Row("Zur Warteschlange", null, () -> withTracks(act, jf, o, kind, l -> { ap.addAll(l); say(act, "Zur Warteschlange hinzugefügt"); })));
+        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
     }
 
     // ------------------------------------------------------------------ host interface

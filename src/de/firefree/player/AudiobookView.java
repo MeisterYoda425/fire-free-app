@@ -71,11 +71,13 @@ final class AudiobookView extends FrameLayout {
         this.pillSink = pillSink;
         setClipChildren(false);
         page = new Page(a);
+        page.viewport = true;
         page.content.setPadding(0, 0, 0, Ui.dp(Dim.MINI_CLEAR));
         addView(page, new LayoutParams(-1, -1));
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> window());
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> window());
         msg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         LayoutParams ml = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         ml.leftMargin = Ui.dp(Dim.EDGE);
@@ -114,6 +116,7 @@ final class AudiobookView extends FrameLayout {
     void activate() {
         if (!activated) { activated = true; buildPills(); }
         pillSink.accept(pillViews());
+        if (!loaded) { msg.setText("Lädt …"); msg.setVisibility(VISIBLE); }
         refresh();
     }
 
@@ -236,6 +239,7 @@ final class AudiobookView extends FrameLayout {
             default: Collections.sort(l, (x, y) -> { int c = Long.compare(y.lastTs, x.lastTs); return c != 0 ? c : x.title.compareToIgnoreCase(y.title); });
         }
         shown = l;
+        int had = lazy != null && lazy.owns(act.getCurrentFocus()) ? lazy.last : -1; // the list is rebuilt under the user's focus
         page.content.removeAllViews();
         lazy = null;
         if (l.isEmpty()) {
@@ -249,6 +253,7 @@ final class AudiobookView extends FrameLayout {
         page.content.addView(new View(act), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S1H)));
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
         lazy.window();
+        if (had >= 0) lazy.focusIndex(had);
     }
 
     // ------------------------------------------------------------------ one row
@@ -316,7 +321,7 @@ final class AudiobookView extends FrameLayout {
         AudioLogic.BookPos bp = AudioLogic.BookPos.parse(jf.prefs.getString("bk_" + b.id, null));
         final boolean again = bp != null ? bp.finished(b.totalMs) : b.finished();
         AudioPlayer.Track cur = ap.current();
-        if (!again && cur != null && b.id.equals(cur.bookId)) { ap.play(); return; } // already loaded: just go on
+        if (!again && cur != null && b.id.equals(cur.bookId)) { ap.play(); openPlayer(); return; } // already loaded: just go on
         final int bi = bp != null ? bp.idx : b.index;
         final long bpos = bp != null ? bp.pos : b.posMs;
         io.execute(() -> {
@@ -343,12 +348,15 @@ final class AudiobookView extends FrameLayout {
                 if (parts.isEmpty()) { ui.post(() -> showNote("Dieses Hörbuch enthält keine Dateien.")); return; }
                 int idx = again ? 0 : Math.max(0, Math.min(bi, parts.size() - 1));
                 long pos = again ? 0 : bpos;
-                ui.post(() -> { if (!destroyed) ap.playList(parts, idx, false, pos); });
+                ui.post(() -> { if (!destroyed) { ap.playList(parts, idx, false, pos); openPlayer(); } });
             } catch (Exception e) {
                 ui.post(() -> showNote("Keine Verbindung zum Server."));
             }
         });
     }
+
+    /** The audiobook player (BookPlayerView) opens as soon as a book starts. */
+    private void openPlayer() { if (act instanceof MainActivity) ((MainActivity) act).openNowPlaying(); }
 
     private void showNote(String s) {
         msg.setText(s);

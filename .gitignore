@@ -2,3 +2,5 @@ build/
 *.local
 *.keystore
 *.jks
+libs/*.jar
+libs/compile/

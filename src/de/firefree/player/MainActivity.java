@@ -108,7 +108,12 @@ public final class MainActivity extends Activity implements Nav {
         boolean test = i != null && testHooks();
         String s = test ? i.getStringExtra("screen") : null;
         if (!jf.connected() || "login".equals(s)) { showLogin(); return; }
-        showHome();
+        if (!(i != null && OPEN.equals(i.getAction()) && !stack.isEmpty() && login == null)) showHome(); // an OPEN intent keeps the pages the user is on (TV-1)
+        if (i != null && i.getBooleanExtra("openNowPlaying", false)) { // the music notification / widget
+            i.removeExtra("openNowPlaying");
+            root.post(this::openNowPlaying);
+            return;
+        }
         PlayerActivity.testQuality = 0; // a forced test quality never outlives ADB being switched off
         if (i != null && OPEN.equals(i.getAction())) { // the Fire Free launcher opens a title here (hero, "Weiterschauen")
             String id = i.getStringExtra("id");
@@ -174,6 +179,7 @@ public final class MainActivity extends Activity implements Nav {
         if (old != null) { old.rememberFocus(); old.pause(); if (!(old instanceof HomeView) && !tabCache.containsValue(old)) old.trim(); old.setVisibility(View.GONE); }
         if (stack.size() >= MAX_STACK) { Screen drop = stack.remove(1); release(drop); }
         stack.add(s);
+        s.setVisibility(View.VISIBLE); // cached tab pages were left GONE by the earlier push
         root.addView(s, new FrameLayout.LayoutParams(-1, -1));
         Ui.noClip(s);
         if (resumed) s.resume();
@@ -183,7 +189,8 @@ public final class MainActivity extends Activity implements Nav {
         closeOverlay();
         if (stack.size() <= 1) return;
         Screen gone = stack.remove(stack.size() - 1);
-        release(gone);
+        if (tabCache.containsValue(gone)) { gone.rememberFocus(); gone.pause(); root.removeView(gone); if (tabScreen == gone) tabScreen = null; } // cached tab page stays built (TV-2)
+        else release(gone);
         Screen now = top();
         now.setVisibility(View.VISIBLE);
         if (resumed) now.resume();
@@ -210,6 +217,20 @@ public final class MainActivity extends Activity implements Nav {
     @Override
     public void back() { onBackPressed(); }
 
+    /** Musik tab with "Läuft gerade" open; nothing loaded = a short hint instead. */
+    void openNowPlaying() {
+        if (!AudioPlayer.get(this, jf).hasTrack()) { android.widget.Toast.makeText(this, "Gerade läuft keine Musik", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        AudioPlayer.Track bt = AudioPlayer.get(this, jf).current();
+        if (bt != null && bt.isBook()) { // audiobook: its own player instead of the music "Läuft gerade"
+            if (!(top() instanceof BookPlayerView)) { closeOverlay(); push(new BookPlayerView(this, jf, AudioPlayer.get(this, jf), this::back)); }
+            return;
+        }
+        closeOverlay();
+        goTab(3);
+        Screen s = tabCache.get(3);
+        if (s instanceof MusicView) s.post(((MusicView) s)::openNowPlaying);
+    }
+
     @Override
     public void goTab(int tab) {
         closeOverlay();
@@ -234,6 +255,10 @@ public final class MainActivity extends Activity implements Nav {
             push(s);
         } else if (tab == 3) {
             s = MusicView.create(this, jf, this);
+            tabCache.put(tab, s);
+            push(s);
+        } else if (tab == 4) {
+            s = TvLibraryView.create(this, jf, this);
             tabCache.put(tab, s);
             push(s);
         } else {
@@ -274,8 +299,9 @@ public final class MainActivity extends Activity implements Nav {
 
     @Override
     public void showOverlay(Overlay o) {
+        View prev = overlay != null ? focusBeforeOverlay : getCurrentFocus(); // replacing a menu keeps the original return target (TV-4)
         closeOverlay();
-        focusBeforeOverlay = getCurrentFocus();
+        focusBeforeOverlay = prev;
         overlay = o;
         root.addView(o, new FrameLayout.LayoutParams(-1, -1));
         Ui.noClip(o);
@@ -291,6 +317,7 @@ public final class MainActivity extends Activity implements Nav {
         View f = focusBeforeOverlay;
         focusBeforeOverlay = null;
         if (f != null && f.isAttachedToWindow() && f.getVisibility() == View.VISIBLE) f.requestFocus();
+        else if (f != null && top() != null) top().restoreFocus(); // the old focus is gone: the screen's own default
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -350,19 +377,67 @@ public final class MainActivity extends Activity implements Nav {
     public void onBackPressed() {
         if (overlay != null) { closeOverlay(); return; }
         if (login != null && jf.connected()) { showHome(); return; } // "Server hinzufügen" opened from the account menu: back = stay
+        if (login != null) { super.onBackPressed(); return; } // login page: leave at once, nothing to protect (TV-5)
         if (stack.size() > 1) { pop(); return; }
         if (top() instanceof HomeView && ((HomeView) top()).tab() != 0) { goTab(0); return; } // Filme / Serien: back to the start page, like the phone
+        if (top() instanceof HomeView && ((HomeView) top()).backToTop()) return; // start page below the hero: up first, leave on the next BACK
+        long now = android.os.SystemClock.uptimeMillis(); // one BACK on the start page's top only warns: a slip of the remote must not close the app
+        if (now - lastBackAt > 2000) {
+            lastBackAt = now;
+            android.widget.Toast.makeText(this, "Nochmal Zurück zum Beenden", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         super.onBackPressed();
+    }
+    private long lastBackAt;
+
+    /** ☰ on the remote: closes an open menu / the music player; with music loaded opens it; else the card's menu or the account menu. */
+    private void menuKey() {
+        if (overlay != null) { closeOverlay(); return; }
+        Screen t = top();
+        if (t instanceof MusicView && hasNowPlaying(t)) { t.handleKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)); return; } // BACK closes "Läuft gerade"
+        if (t != null && t.menuOnFocus()) return; // a focused card's menu wins over the music player
+        AudioPlayer ap = AudioPlayer.peek();
+        if (ap != null && ap.hasTrack()) { openNowPlaying(); return; }
+        showOverlay(Overlays.account(this, jf, this));
+    }
+
+    private static boolean hasNowPlaying(View v) {
+        if (v instanceof NowPlayingView) return true;
+        if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) if (hasNowPlaying(g.getChildAt(i))) return true; }
+        return false;
+    }
+
+    /** Transport keys of the remote control the music from any page (the video player is its own activity). True = consumed. */
+    private boolean mediaKey(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (k != KeyEvent.KEYCODE_MEDIA_PLAY && k != KeyEvent.KEYCODE_MEDIA_PAUSE && k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                && k != KeyEvent.KEYCODE_MEDIA_NEXT && k != KeyEvent.KEYCODE_MEDIA_PREVIOUS) return false;
+        AudioPlayer ap = AudioPlayer.peek();
+        if (ap == null || !ap.hasTrack() || top() instanceof MusicView) return false; // the music page handles its own keys
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
+        if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { if (e.getRepeatCount() == 0) ap.toggle(); }
+        else if (k == KeyEvent.KEYCODE_MEDIA_PLAY) ap.play();
+        else if (k == KeyEvent.KEYCODE_MEDIA_PAUSE) ap.pause();
+        else if (k == KeyEvent.KEYCODE_MEDIA_NEXT) ap.next();
+        else ap.prev();
+        return true;
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (RadioPlayer.handleKey(e)) return true; // play/pause/stop go to the radio while a station is loaded, on every page
         int k = e.getKeyCode();
         boolean dpad = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
         if (dpad && !Focus.kb && e.getAction() == KeyEvent.ACTION_DOWN) { // the first arrow key switches ring and scale on
             Focus.kb = true;
             Focus.refresh(getCurrentFocus());
         }
+        if (k == KeyEvent.KEYCODE_MENU && login == null) { // ☰ on the remote: the music player from anywhere, without scrolling to the mini bar
+            if (e.getAction() == KeyEvent.ACTION_UP) menuKey();
+            return true;
+        }
+        if (login == null && mediaKey(e)) return true;
         if (overlay != null) { if (overlay.handleKey(e)) return true; }
         else if (login == null) {
             Screen t = top();

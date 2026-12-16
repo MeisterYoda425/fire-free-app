@@ -55,10 +55,11 @@ final class SearchView extends Screen implements Zoner.Host {
     private final LinearLayout box;
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), fieldZone = new Zoner.Zone("field"), listZone = new Zoner.Zone("list");
     private final Zoner.Zone chipZone = new Zoner.Zone("chips"); // recent searches / result filter (a row between the field and the list)
-    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen"};
+    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik"};
     private int filter;
     private List<Jf.Item> lastItems = new ArrayList<>();
-    private List<org.json.JSONObject> lastPeople = new ArrayList<>();
+    private List<org.json.JSONObject> lastPeople = new ArrayList<>(), lastSongs = new ArrayList<>(), lastLyr = new ArrayList<>();
+    private boolean offline; // the server did not answer: "Musik" shows the downloaded songs only
     private final List<RoundImage> pics = new ArrayList<>();
     private int run;
     private boolean destroyed;
@@ -73,6 +74,7 @@ final class SearchView extends Screen implements Zoner.Host {
         setClipChildren(false);
 
         page = new Page(a);
+        page.viewport = true;
         page.setFillViewport(false);
         LayoutParams pp = new LayoutParams(-1, -1);
         pp.topMargin = Ui.dp(Dim.U204);
@@ -102,7 +104,7 @@ final class SearchView extends Screen implements Zoner.Host {
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a1, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a1, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.postDelayed(go, 400); }
+            @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.postDelayed(go, 400); ui.removeCallbacks(loc); ui.postDelayed(loc, 150); }
         });
         // OK on the field opens the keyboard (the field takes focus, but Fire TV only shows the keyboard on a click)
         input.setOnClickListener(v -> ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(input, 0));
@@ -121,27 +123,60 @@ final class SearchView extends Screen implements Zoner.Host {
             @Override public void back() { nav.back(); }
         });
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
-        headerZone.v.addAll(header.focusables);
+        header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
+        SearchIndex.Net.ensure(jf, false);
         showGenres();
     }
 
     private final Runnable go = this::query;
+    private final Runnable loc = this::local;
+
+    /** Fuzzy songs of the local index (downloaded ones when the server is out), as item JSON. */
+    private List<org.json.JSONObject> musicHits(String term, boolean off) {
+        List<org.json.JSONObject> out = new ArrayList<>();
+        SearchIndex ix = off ? SearchIndex.Net.downloaded(act) : SearchIndex.Net.CUR;
+        if (ix == null) return out;
+        for (SearchIndex.E e : ix.search(term, "Audio", 30)) try { out.add(new org.json.JSONObject(e.json)); } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** While typing (150 ms): only the Musik view changes, the films wait for the server. */
+    private void local() {
+        final String term = input.getText().toString().trim();
+        if (term.isEmpty() || filter != 4) return;
+        io.execute(() -> {
+            List<org.json.JSONObject> songs = musicHits(term, offline);
+            ui.post(() -> { if (!destroyed && term.equals(input.getText().toString().trim()) && filter == 4) { lastSongs = songs; showResults(lastItems); } });
+        });
+    }
 
     private void query() {
         String term = input.getText().toString().trim();
         final int g = ++run;
         if (term.isEmpty()) { showGenres(); return; }
         io.execute(() -> {
+            List<Jf.Item> items = new ArrayList<>();
+            List<org.json.JSONObject> people = new ArrayList<>();
+            boolean off = false;
             try {
-                List<Jf.Item> items = Jf.parse(jf.search(term, false));
-                List<org.json.JSONObject> people = new ArrayList<>();
+                items = Jf.parse(jf.search(term, false));
                 try {
                     org.json.JSONArray ps = new org.json.JSONObject(jf.http("GET", "/Persons?userId=" + jf.user() + "&searchTerm=" + java.net.URLEncoder.encode(term, "UTF-8") + "&Limit=14", null)).optJSONArray("Items");
                     for (int i = 0; ps != null && i < ps.length(); i++) people.add(ps.getJSONObject(i));
                 } catch (Exception ignored) {}
-                ui.post(() -> { if (g == run && !destroyed) { lastItems = items; lastPeople = people; showResults(items); } });
-            } catch (Exception ignored) {}
+            } catch (Exception e) { off = true; } // any failure shows "Keine Verbindung", never a blank page (TV-47)
+            List<org.json.JSONObject> songs = musicHits(term, off), lyr = new ArrayList<>();
+            org.json.JSONArray hits = off || term.length() < 3 ? null : SearchIndex.Net.lyrics(jf, term); // a section only when the server knows /lyrics/search
+            SearchIndex ix = SearchIndex.Net.CUR;
+            for (int i = 0; hits != null && ix != null && i < hits.length() && lyr.size() < 10; i++) {
+                org.json.JSONObject h = hits.optJSONObject(i);
+                SearchIndex.E e = h == null ? null : ix.match(h.optString("artist"), h.optString("title"), h.optString("file"));
+                try { if (e != null) lyr.add(new org.json.JSONObject().put("title", e.name).put("artist", e.artist).put("snippet", h.optString("snippet")).put("_t", e.json)); } catch (Exception ignored) {}
+            }
+            final List<Jf.Item> fi = items;
+            final boolean fo = off;
+            ui.post(() -> { if (g == run && !destroyed) { lastItems = fi; lastPeople = people; lastSongs = songs; lastLyr = lyr; offline = fo; showResults(fi); } });
         });
     }
 
@@ -264,10 +299,13 @@ final class SearchView extends Screen implements Zoner.Host {
     }
 
     private void showResults(List<Jf.Item> all) {
+        boolean inChips = chipZone.v.contains(act.getCurrentFocus()); // the chip row is rebuilt: the focus must stay on it
         reset();
         listZone.cols(Dim.cols(Dim.POSTER_W));
-        if (!all.isEmpty() || !lastPeople.isEmpty()) chips(java.util.Arrays.asList(FILTERS), filter, i -> { filter = i; showResults(lastItems); });
+        if (!all.isEmpty() || !lastPeople.isEmpty() || !lastSongs.isEmpty() || !lastLyr.isEmpty()) chips(java.util.Arrays.asList(FILTERS), filter, i -> { filter = i; showResults(lastItems); });
+        if (inChips && filter < chipZone.v.size()) { chipZone.last = filter; chipZone.v.get(filter).requestFocus(); }
         if (filter == 3) { showPeople(); return; }
+        if (filter == 4) { showMusic(); return; }
         List<Jf.Item> items = new ArrayList<>();
         for (Jf.Item it : all) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
         if (items.isEmpty()) {
@@ -293,6 +331,49 @@ final class SearchView extends Screen implements Zoner.Host {
             pics.add(c.pic);
         }
         windowSoon();
+    }
+
+    /** Filter "Musik": songs (fuzzy, local index; downloaded ones offline) and "Songtexte"; OK plays. One row per line. */
+    private void showMusic() {
+        listZone.cols(1);
+        if (lastSongs.isEmpty() && lastLyr.isEmpty()) {
+            box.addView(Ui.text(act, "Keine Treffer.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+            return;
+        }
+        if (!lastSongs.isEmpty()) box.addView(Ui.text(act, offline ? "Heruntergeladen" : "Songs", Dim.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-2, -2));
+        for (org.json.JSONObject o : lastSongs) {
+            AudioPlayer.Track t = AudioPlayer.Track.of(o);
+            musicRow(t, t.title, t.artist.isEmpty() ? t.album : t.album.isEmpty() ? t.artist : t.artist + " \u00b7 " + t.album);
+        }
+        if (!lastLyr.isEmpty() && !offline) {
+            TextView h = Ui.text(act, "Songtexte", Dim.T_ROW, Ui.TEXT, Ui.BOLD);
+            LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
+            hl.topMargin = Ui.dp(Dim.U20);
+            box.addView(h, hl);
+            for (org.json.JSONObject o : lastLyr) {
+                try { musicRow(AudioPlayer.Track.of(new org.json.JSONObject(o.optString("_t"))), o.optString("title") + " \u00b7 " + o.optString("artist"), "\u201e" + o.optString("snippet") + "\u201c"); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void musicRow(AudioPlayer.Track t, String title, String sub) {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U8), Ui.dp(Dim.U14), Ui.dp(Dim.U8));
+        TextView a1 = Ui.text(act, title, Dim.T_BODY, Ui.TEXT, Ui.BOLD), a2 = Ui.text(act, sub, Dim.T_CAPTION, Ui.TEXT2, Ui.REGULAR);
+        a1.setSingleLine(true); a1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        a2.setSingleLine(true); a2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        r.addView(a1, new LinearLayout.LayoutParams(-1, -2));
+        r.addView(a2, new LinearLayout.LayoutParams(-1, -2));
+        Focus.make(r, Dim.U8);
+        Press.click(r, Focus.SCALE, .98f, () -> {
+            remember();
+            SearchIndex.Net.full(act, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); AudioPlayer.get(act, jf).playList(one, 0, false); });
+        });
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+        rl.topMargin = Ui.dp(Dim.U8);
+        box.addView(r, rl);
+        listZone.v.add(r);
     }
 
     /** Filter "Personen": round photos with names, 7 per line; OK opens the filmography grid. */

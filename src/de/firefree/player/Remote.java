@@ -179,9 +179,15 @@ final class Remote {
         Socket s = new Socket();
         s.connect(new InetSocketAddress(host.startsWith("[") ? host.substring(1, host.length() - 1) : host, port), 6000);
         if (tls) {
-            SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, host, port, true);
-            ss.startHandshake();
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ss.getSession())) { ss.close(); throw new java.io.IOException("certificate does not match the host"); }
+            SSLSocket ss = null;
+            try {
+                ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, host, port, true);
+                ss.startHandshake();
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ss.getSession())) throw new java.io.IOException("certificate does not match the host");
+            } catch (Exception e) { // no leaked socket per retry on a flaky network
+                try { (ss != null ? ss : s).close(); } catch (Exception ignored) {}
+                throw e;
+            }
             s = ss;
         }
         s.setTcpNoDelay(true);

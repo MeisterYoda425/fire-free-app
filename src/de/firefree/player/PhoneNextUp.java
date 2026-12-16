@@ -64,35 +64,76 @@ final class PhoneNextUp {
         return out.size() > limit ? new ArrayList<>(out.subList(0, limit)) : out;
     }
 
-    /** Fetches both lists, merges them, caches the row as `row_phresume.json` and returns it. Resume failing = error; NextUp failing = resume only. */
-    static String fetch(Jf jf) throws Exception {
+    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(3, r -> { Thread t = new Thread(r, "ff-nextup"); t.setDaemon(true); return t; });
+
+    private static List<Cand> fetchResume(Jf jf) throws Exception {
+        List<Cand> resume = new ArrayList<>();
         JSONArray rs = new JSONObject(jf.http("GET", jf.rowPath("resume"), null)).optJSONArray("Items");
-        List<Cand> resume = new ArrayList<>(), next = new ArrayList<>();
         for (int i = 0; rs != null && i < rs.length(); i++) {
             JSONObject o = rs.getJSONObject(i);
             JSONObject ud = o.optJSONObject("UserData");
             resume.add(new Cand(o.optString("Id", null), o.optString("SeriesId", null), ud == null ? "" : ud.optString("LastPlayedDate", ""), true, o));
         }
-        try {
-            JSONArray ns = new JSONObject(jf.http("GET", jf.rowPath("next"), null)).optJSONArray("Items");
-            if (ns != null && ns.length() > 0) {
-                Map<String, String> played = new HashMap<>(); // series -> when an episode of it was last watched
-                try {
-                    JSONArray ps = new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=Episode&Recursive=true&Filters=IsPlayed"
-                            + "&SortBy=DatePlayed&SortOrder=Descending&Limit=60&EnableImages=false&Fields=DateLastSaved", null)).optJSONArray("Items");
-                    for (int i = 0; ps != null && i < ps.length(); i++) {
-                        JSONObject o = ps.getJSONObject(i), ud = o.optJSONObject("UserData");
-                        String s = o.optString("SeriesId", ""), d = ud == null ? "" : ud.optString("LastPlayedDate", "");
-                        if (!s.isEmpty() && !played.containsKey(s)) played.put(s, d);
-                    }
-                } catch (Exception ignored) {}
-                for (int i = 0; i < ns.length(); i++) {
-                    JSONObject o = ns.getJSONObject(i);
-                    String s = o.optString("SeriesId", null);
-                    next.add(new Cand(o.optString("Id", null), s, s == null ? "" : played.containsKey(s) ? played.get(s) : "", false, o));
+        return resume;
+    }
+
+    /** Newest unwatched episode of series the user watched (Browse.newEpisodes), dated by when it was added. */
+    private static List<Cand> fetchNew(Jf jf) throws Exception {
+        List<Cand> out = new ArrayList<>();
+        JSONArray ns = new JSONObject(Browse.newEpisodes(jf)).optJSONArray("Items");
+        for (int i = 0; ns != null && i < ns.length(); i++) {
+            JSONObject o = ns.getJSONObject(i);
+            out.add(new Cand(o.optString("Id", null), o.optString("SeriesId", null), o.optString("DateCreated", ""), false, o));
+        }
+        return out;
+    }
+
+    /** New episodes of series that are not in the row yet (a series already there keeps its next episode, nothing is skipped). */
+    static List<Cand> newOnly(List<Cand> resume, List<Cand> next, java.util.concurrent.Future<List<Cand>> fn) {
+        List<Cand> add = new ArrayList<>();
+        List<Cand> fresh;
+        try { fresh = fn.get(8, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { return add; } // optional: the row still works without it
+        Set<String> have = new HashSet<>();
+        for (Cand c : resume) if (c.seriesId != null) have.add(c.seriesId);
+        for (Cand c : next) if (c.seriesId != null) have.add(c.seriesId);
+        for (Cand c : fresh) if (c.seriesId != null && have.add(c.seriesId)) add.add(c);
+        return add;
+    }
+
+    private static List<Cand> fetchNext(Jf jf) throws Exception {
+        List<Cand> next = new ArrayList<>();
+        JSONArray ns = new JSONObject(jf.http("GET", jf.rowPath("next"), null)).optJSONArray("Items");
+        if (ns != null && ns.length() > 0) {
+            Map<String, String> played = new HashMap<>(); // series -> when an episode of it was last watched
+            try {
+                JSONArray ps = new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=Episode&Recursive=true&Filters=IsPlayed"
+                        + "&SortBy=DatePlayed&SortOrder=Descending&Limit=60&EnableImages=false&Fields=DateLastSaved", null)).optJSONArray("Items");
+                for (int i = 0; ps != null && i < ps.length(); i++) {
+                    JSONObject o = ps.getJSONObject(i), ud = o.optJSONObject("UserData");
+                    String s = o.optString("SeriesId", ""), d = ud == null ? "" : ud.optString("LastPlayedDate", "");
+                    if (!s.isEmpty() && !played.containsKey(s)) played.put(s, d);
                 }
+            } catch (Exception ignored) {}
+            for (int i = 0; i < ns.length(); i++) {
+                JSONObject o = ns.getJSONObject(i);
+                String s = o.optString("SeriesId", null);
+                next.add(new Cand(o.optString("Id", null), s, s == null ? "" : played.containsKey(s) ? played.get(s) : "", false, o));
             }
-        } catch (Exception ignored) {}
+        }
+        return next;
+    }
+
+    /** Fetches both lists in parallel, merges them, caches the row as `row_phresume.json` and returns it. Fails only if both lists failed. */
+    static String fetch(Jf jf) throws Exception {
+        java.util.concurrent.Future<List<Cand>> fr = POOL.submit(() -> fetchResume(jf));
+        java.util.concurrent.Future<List<Cand>> fn = POOL.submit(() -> fetchNew(jf));
+        List<Cand> resume = new ArrayList<>(), next = new ArrayList<>();
+        Exception nextErr = null, resumeErr = null;
+        try { next = fetchNext(jf); } catch (Exception e) { nextErr = e; }
+        try { resume = fr.get(8, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { resumeErr = e; }
+        if (resumeErr != null) throw resumeErr; // no row without the in-progress items: the old cache stays (PH-17)
+        if (nextErr != null && resume.isEmpty()) throw nextErr;
+        next.addAll(newOnly(resume, next, fn)); // "Neu in deinen Serien" lives in this row too
         JSONArray out = new JSONArray();
         for (Cand c : merge(resume, next, 16)) out.put(c.ref);
         String json = Jf.withoutMusicVideos(new JSONObject().put("Items", out).toString());
@@ -126,6 +167,11 @@ final class PhoneNextUp {
         assert ids.toString().equals("n2 e1 m1 n3 ") : ids;
 
         assert merge(resume, next, 2).size() == 2;
+        List<Cand> fresh = new ArrayList<>();
+        fresh.add(c("f1", "A", "2026-12-10T00:00:00Z", false)); // A already in the row: dropped
+        fresh.add(c("f2", "D", "2026-12-10T00:00:00Z", false)); // D new: added
+        List<Cand> add = newOnly(resume, next, java.util.concurrent.CompletableFuture.completedFuture(fresh));
+        assert add.size() == 1 && add.get(0).id.equals("f2") : add.size();
         assert merge(new ArrayList<>(), new ArrayList<>(), 16).isEmpty();
         List<Cand> only = merge(new ArrayList<>(), next, 16); // no resume: the dated next-up of B beats the older duplicate
         assert only.get(0).id.equals("n2") : only.get(0).id;

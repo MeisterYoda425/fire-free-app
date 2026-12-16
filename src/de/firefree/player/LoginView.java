@@ -127,7 +127,9 @@ final class LoginView extends FrameLayout {
                 return;
             }
             int misses = 0;
+            final long dl = System.currentTimeMillis() + 9 * 60_000L; // Jellyfin drops a code after ~10 min: stop polling and say so (TV-45)
             while (!cancelled) {
+                if (System.currentTimeMillis() > dl) { fail("Code abgelaufen"); return; }
                 try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
                 if (cancelled) return;
                 try {

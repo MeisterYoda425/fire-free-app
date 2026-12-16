@@ -52,7 +52,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-np-net"); t.setDaemon(true); return t; });
     private final int slop;
 
-    private final RoundImage cover, miniCover;
+    private final RoundImage cover, miniCover, logo; // logo: radio / podcast artwork, a square card instead of the full-page cover
     private final Shade shadeA;
     private final View shadeC;
     private final LinearLayout topBar;
@@ -77,7 +77,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private boolean qDrag, qDirty;
 
     private int mode = M_A, shownSec = -1, accent = 0xFF7A3A6E, chapShown = -2;
-    private boolean resumed, destroyed, book, dragging, fromSeek, switching;
+    private boolean resumed, destroyed, book, ext, live, pod, dragging, fromSeek, switching;
     private String trackId = "", lyricsFor = "";
     private Lyrics lyrics;
     private TextView speedPill, snack;
@@ -85,6 +85,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private TextView lyrOffText;
     /** Lyrics offset of the playing track (ms, + = text earlier), pref "lyr_off_<id>". */
     private long lyricOffsetMs;
+    private TextView lyrReset;
     private float dx0, dy0;
     private boolean hDrag; // sideways swipe over the cover = next / previous song (Spotify)
     private VelocityTracker vt;
@@ -101,6 +102,11 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
 
         cover = new RoundImage(a, 0);
         addView(cover, new LayoutParams(0, 0, Gravity.CENTER));
+        logo = new RoundImage(a, Ui.dp(16));
+        logo.setVisibility(GONE);
+        LayoutParams ll = new LayoutParams(Ui.dp(260), Ui.dp(260), Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+        ll.topMargin = Ui.dp(150);
+        addView(logo, ll);
         mvView = new MusicVideoView(a, a.jf); // the song's music video (button "Musikvideo"): a 16:9 box above the title, Spotify-like
         mvView.fit = true;
         mvView.sound = true; // the video's own sound: the song pauses while it shows
@@ -131,25 +137,12 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         lyr.setVisibility(GONE);
         pane.addView(lyr, new LayoutParams(-1, -1));
         lyrMsg = Ui.text(a, "", 15, 0x80FFFFFF, Ui.REGULAR);
+        Spinner.onLoadingText(lyrMsg);
         lyrMsg.setGravity(Gravity.CENTER);
         pane.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
         lyrOff = offsetPill();
         pane.addView(lyrOff, new LayoutParams(-2, Ui.dp(32), Gravity.TOP | Gravity.END));
-        lyr.setOnTouchListener(new View.OnTouchListener() {
-            float x0, y0;
-            long t0;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x0 = e.getX(); y0 = e.getY(); t0 = e.getEventTime(); return true; }
-                if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(e.getX() - x0) < slop && Math.abs(e.getY() - y0) < slop && e.getEventTime() - t0 < 400) {
-                    int i = lyr.lineAtY(e.getY());
-                    if (i >= 0 && i != lyr.line()) { // a tap on another line jumps there
-                        v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
-                        ap.seekTo(Math.max(0, lyr.lineStartMs(i) - lyricOffsetMs));
-                    }
-                }
-                return true;
-            }
-        });
+        lyr.onSeek = ms -> ap.seekTo(Math.max(0, ms - lyricOffsetMs)); // LyricsView scrolls on drag and seeks on a tapped line itself
         viz = new Viz(a);
         viz.setVisibility(GONE);
         pane.addView(viz, new LayoutParams(-1, -1));
@@ -258,7 +251,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         speedPill.setPadding(Ui.dp(10), Ui.dp(3), Ui.dp(10), Ui.dp(3));
         speedPill.setBackground(Ui.box(0x26FFFFFF, 12, 0, 0));
         speedPill.setContentDescription("Wiedergabetempo");
-        tap(speedPill, () -> AudioPanels.phoneSpeed(a, ap));
+        tap(speedPill, () -> { if (!live) AudioPanels.phoneSpeed(a, ap); });
         times.addView(speedPill, new LinearLayout.LayoutParams(-2, -2));
         times.addView(ttot, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams tml = new LinearLayout.LayoutParams(-1, -2);
@@ -286,11 +279,11 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         playBtn.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         playBtn.setColor(0xFF000000);
         for (View v : new View[] {shuffle, prev, next, repeat}) ((Ico) v).setColor(0xFFF0F0F2);
-        tap(shuffle, () -> { if (book) ap.skipBy(-ap.backSec * 1000L); else ap.setShuffle(!ap.shuffle()); });
+        tap(shuffle, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.setShuffle(!ap.shuffle()); });
         tap(prev, ap::prev);
         tap(playBtn, () -> { if (mvView.on()) { mvView.toggle(); paintPlay(); } else ap.toggle(); });
         tap(next, ap::next);
-        tap(repeat, () -> { if (book) ap.skipBy(ap.fwdSec * 1000L); else ap.cycleRepeat(); });
+        tap(repeat, () -> { if (book || pod) ap.skipBy((pod ? 30 : ap.fwdSec) * 1000L); else ap.cycleRepeat(); });
         playCell = new FrameLayout(a);
         for (View v : new View[] {shuffle, prev, playBtn, next, repeat}) {
             FrameLayout cell = v == playBtn ? playCell : new FrameLayout(a);
@@ -351,7 +344,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         h.setContentDescription("Favorit");
         tap(h, () -> {
             AudioPlayer.Track t = ap.current();
-            if (t == null || book) return;
+            if (t == null || book || t.isExternal()) return;
             h.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
             PhoneFav.toggle(a, jf, t);
         });
@@ -360,11 +353,11 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
 
     private void paintHearts() {
         AudioPlayer.Track t = ap.current();
-        boolean fav = t != null && !book && PhoneFav.is(t);
+        boolean fav = t != null && !book && !ext && PhoneFav.is(t);
         for (PhoneNowIcon h : new PhoneNowIcon[] {heartA, heartC}) {
             h.setFilled(fav);
             h.setColor(fav ? 0xFF1ED760 : 0xFFF0F0F2);
-            h.setVisibility(book ? GONE : VISIBLE);
+            h.setVisibility(book || ext ? GONE : VISIBLE);
         }
     }
 
@@ -373,6 +366,27 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     }
 
     // ------------------------------------------------------------------ helpers
+    private static android.graphics.Bitmap noArt;
+
+    /** Cover of any track: Jellyfin art, the picture of a radio station / podcast (plain GET, never with the Jellyfin token), else a neutral glyph tile. */
+    static void art(RoundImage v, AudioPlayer.Track t, Jf.Pic jelly) {
+        if (!t.isExternal()) { Img.into(v, jelly); return; }
+        if (t.imageUrl != null && !t.imageUrl.isEmpty()) { Img.into(v, new Jf.Pic(t.imageUrl, null)); return; }
+        v.setTag(null);
+        if (noArt == null) {
+            int px = Ui.dp(96);
+            noArt = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(noArt);
+            c.drawColor(0xFF1C1C20);
+            PhoneNowIcon g = new PhoneNowIcon(v.getContext(), PhoneNowIcon.RADIO, 40);
+            g.setColor(0x80FFFFFF);
+            g.measure(View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY));
+            g.layout(0, 0, px, px);
+            g.draw(c);
+        }
+        v.set(noArt, false);
+    }
+
     /** Tap target with a short dip while the finger is down (Press.click only reacts to keys). */
     static void tap(View v, Runnable r) {
         Press.click(v, 1f, .94f, r);
@@ -402,6 +416,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
 
     // ------------------------------------------------------------------ lifecycle
     @Override void resume() {
+        if (destroyed) return; // executors are shut down then (PH-57)
         resumed = true;
         ap.addListener(this);
         ui.removeCallbacks(clock);
@@ -490,6 +505,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     };
 
     private void tick(boolean force) {
+        if (live) { if (force) { tcur.setText(""); ttot.setText(""); } return; } // radio: no position, no length
         boolean vid = mvView.on(); // the video plays with its own sound: the bar and the times show the video
         long pos = vid ? mvView.pos() : ap.positionMs(), dur = vid ? mvView.dur() : ap.durationMs();
         if (vid) paintPlay();
@@ -506,13 +522,18 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private void paintPlay() {
         playBtn.setKind((mvView.on() ? mvView.videoPlaying() : ap.wantsPlay()) ? Ico.PAUSE : Ico.PLAY);
         float sp = ap.speed();
-        speedPill.setText(AudioPanels.speedText(sp));
-        speedPill.setVisibility(book || Math.abs(sp - 1f) > .001f ? VISIBLE : INVISIBLE); // music at 1.0×: quiet (the ··· menu has it)
-        shuffle.setColor(!book && ap.shuffle() ? 0xFFFFFFFF : 0xFFF0F0F2);
-        repeat.setKind(book ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
-        repeat.setColor(!book && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFF0F0F2);
-        shuffle.setAlpha(!book && !ap.shuffle() ? .7f : 1f);
-        repeat.setAlpha(!book && ap.repeat() == AudioLogic.REPEAT_OFF ? .7f : 1f);
+        speedPill.setText(live ? "LIVE" : AudioPanels.speedText(sp));
+        speedPill.setVisibility(live || book || pod || Math.abs(sp - 1f) > .001f ? VISIBLE : INVISIBLE); // music at 1.0×: quiet (the ··· menu has it)
+        boolean skip = book || pod;
+        shuffle.setVisibility(live ? INVISIBLE : VISIBLE);
+        repeat.setVisibility(live ? INVISIBLE : VISIBLE);
+        prev.setVisibility((live || pod) && ap.q.size() <= 1 ? INVISIBLE : VISIBLE); // a station list can skip, a single station / episode cannot
+        next.setVisibility(prev.getVisibility());
+        shuffle.setColor(!skip && ap.shuffle() ? 0xFFFFFFFF : 0xFFF0F0F2);
+        repeat.setKind(skip ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
+        repeat.setColor(!skip && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFF0F0F2);
+        shuffle.setAlpha(!skip && !ap.shuffle() ? .38f : 1f);
+        repeat.setAlpha(!skip && ap.repeat() == AudioLogic.REPEAT_OFF ? .38f : 1f);
     }
 
     // ------------------------------------------------------------------ track data
@@ -568,14 +589,14 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         mvView.stop(); // next song: back to its cover
         paintVideoBtn();
         mvBtn.setVisibility(GONE);
-        if (t.isBook()) return;
+        if (t.isBook() || t.isExternal()) return;
         final String title = t.title, artist = t.artist;
         new Thread(() -> {
             Jf.Item v = null;
             try { v = a.jf.musicVideoFor(title, artist); } catch (Exception ignored) {}
             android.util.Log.i("ffmusicvideo", v != null ? "found for this song" : "none for this song");
             final Jf.Item f = v;
-            ui.post(() -> { if (destroyed || f == null || !key.equals(mvFor)) return; mv = f; mvBtn.setVisibility(VISIBLE); });
+            ui.post(() -> { if (destroyed || f == null || !key.equals(mvFor)) return; mv = f; mvBtn.setVisibility(VISIBLE); MusicVideoView.prefetch(a.jf, f.id, true); }); // warm the stream: the video starts without a long wait
         }, "ff-musicvideo").start();
     }
 
@@ -583,12 +604,15 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         AudioPlayer.Track t = ap.current();
         if (t == null) { if (!destroyed) ui.post(this::closeNow); return; }
         checkVideo(t);
-        boolean nb = t.isBook();
-        if (first || nb != book) {
-            book = nb;
-            shuffle.setKind(nb ? Ico.BACK : Ico.SHUFFLE);
-            shuffle.setLabel(nb ? String.valueOf(ap.backSec) : "");
-            repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : "");
+        boolean nb = t.isBook(), ne = t.isExternal(), np = t.isPodcast(), nl = ne && ap.isLive();
+        if (first || nb != book || ne != ext || np != pod || nl != live) {
+            book = nb; ext = ne; pod = np; live = nl;
+            shuffle.setKind(nb || np ? Ico.BACK : Ico.SHUFFLE);
+            shuffle.setLabel(nb ? String.valueOf(ap.backSec) : np ? "30" : "");
+            repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : np ? "30" : "");
+            seek.setVisibility(live ? GONE : VISIBLE);
+            speedPill.setTextColor(live ? 0xFF000000 : 0xFFF0F0F2);
+            speedPill.setBackground(Ui.box(live ? 0xFFFFFFFF : 0x26FFFFFF, 12, 0, 0));
             buildButtons();
         }
         paintPlay();
@@ -601,16 +625,20 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         bindTexts(t);
         int hpx = Math.min(2600, Math.round(getResources().getDisplayMetrics().heightPixels * 1.1f));
         Jf.Pic big = Jf.poster(t.it, hpx);
-        Img.into(cover, big);
-        Img.into(miniCover, MusicUi.pic(t.it, 44));
+        cover.setVisibility(ext ? INVISIBLE : VISIBLE); // station / show logos are small and square: no blown-up crop, plain dark page
+        if (!ext) art(cover, t, big);
+        logo.setVisibility(ext ? VISIBLE : GONE);
+        if (ext) art(logo, t, big);
+        art(miniCover, t, MusicUi.pic(t.it, 44));
         final String id = trackId;
-        Img.get(a, big.url, b -> {
+        String bigUrl = ext ? t.imageUrl : big.url;
+        if (bigUrl != null && !bigUrl.isEmpty()) Img.get(a, bigUrl, b -> {
             if (b == null || destroyed || !id.equals(trackId)) return;
             accent = MusicUi.accent(b);
             viz.color(accent);
         });
         loadLyrics(t);
-        if (!book) fetchDetail(t);
+        if (!book && !ext) fetchDetail(t);
         if (mode == M_Q) { if (qDrag) qDirty = true; else buildList(); }
         buildInfo();
     }
@@ -619,7 +647,11 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         title.setText(t.title);
         headTitle.setText(t.title);
         String who;
-        if (book) {
+        if (ext) { // radio: song / station, podcast: episode / show
+            who = t.artist;
+            artist.setText(t.artist);
+            topSub.setText(t.album);
+        } else if (book) {
             who = t.artist.isEmpty() ? t.album : t.artist;
             int c = ap.chapter();
             String line = t.chapMs.length > 0 && c >= 0 ? (t.chapName[c].isEmpty() ? "Kapitel " + (c + 1) : t.chapName[c]) + " · " + (c + 1) + "/" + t.chapMs.length
@@ -634,7 +666,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         headArtist.setText(who);
         if (mode == M_A) topTitle.setText("Läuft gerade");
         chips.removeAllViews();
-        if (!jf.prefs.getBoolean("showQuality", true)) return;
+        if (ext || !jf.prefs.getBoolean("showQuality", true)) return;
         if (book) {
             long left = t.bookTotalMs > 0 ? t.bookTotalMs - ap.bookPositionMs() : t.runMs - ap.positionMs();
             if (left > 0) chip(AudioLogic.left(left));
@@ -683,7 +715,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         lyr.set(null);
         lyricsFor = t.id();
         lyrMsg.setText("");
-        if (book) return;
+        if (book || ext) return;
         lyrMsg.setText("Lädt …");
         final String id = t.id();
         io.execute(() -> {
@@ -733,8 +765,8 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
 
     // ------------------------------------------------------------------ modes (A = player, 1..4 = variant C with a pane)
     private void buildButtons() {
-        int[] modes = book ? new int[] {M_Q, M_INFO} : new int[] {M_LYR, M_VIZ, M_Q, M_INFO};
-        int[] kinds = book ? new int[] {PhoneNowIcon.BOOK, PhoneNowIcon.INFO} : new int[] {PhoneNowIcon.LYRICS, PhoneNowIcon.VIZ, PhoneNowIcon.QUEUE, PhoneNowIcon.INFO};
+        int[] modes = live ? new int[] {M_VIZ} : ext ? new int[] {M_VIZ, M_Q} : book ? new int[] {M_Q, M_INFO} : new int[] {M_LYR, M_VIZ, M_Q, M_INFO};
+        int[] kinds = live ? new int[] {PhoneNowIcon.VIZ} : ext ? new int[] {PhoneNowIcon.VIZ, PhoneNowIcon.QUEUE} : book ? new int[] {PhoneNowIcon.BOOK, PhoneNowIcon.INFO} : new int[] {PhoneNowIcon.LYRICS, PhoneNowIcon.VIZ, PhoneNowIcon.QUEUE, PhoneNowIcon.INFO};
         for (int i = 0; i < 4; i++) {
             boolean used = i < modes.length;
             actMode[i] = used ? modes[i] : -1;
@@ -744,7 +776,13 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             actIcon[i] = new PhoneNowIcon(a, kinds[i], 19);
             actBtn[i].addView(actIcon[i], new FrameLayout.LayoutParams(-1, -1));
         }
-        if (book && (mode == M_LYR || mode == M_VIZ)) mode = M_A;
+        if (book && (mode == M_LYR || mode == M_VIZ) || ext && (mode == M_LYR || mode == M_INFO) || live && mode == M_Q) {
+            mode = M_A; // this panel does not exist for the new kind of track
+            applyLayout(M_A);
+            shadeA.setAlpha(1f);
+            shadeC.setAlpha(0f);
+            pane.setVisibility(GONE);
+        }
         paintButtons();
     }
 
@@ -890,7 +928,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         r.setPadding(Ui.dp(6), 0, Ui.dp(2), 0);
         r.setBackground(current ? Ui.box(0x1FFFFFFF, 12, 0, 0) : null);
         RoundImage c = new RoundImage(a, Ui.dp(6));
-        Img.into(c, MusicUi.pic(t.it, 44));
+        art(c, t, MusicUi.pic(t.it, 44));
         r.addView(c, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
@@ -1030,7 +1068,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private void buildInfo() {
         infoList.removeAllViews();
         AudioPlayer.Track t = ap.current();
-        if (t == null) return;
+        if (t == null || ext) return;
         List<String[]> rows = new ArrayList<>();
         if (book) {
             rows.add(new String[] {"Titel", t.album.isEmpty() ? t.title : t.album});
@@ -1076,8 +1114,9 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         AudioPlayer.Track t = ap.current();
         if (t == null) return;
         PhoneTrackMenu.show(a, t, !book, this::closeNow, s -> {
-            if (!book) s.row(PhoneNowIcon.CAST, "Abspielen auf …", null, this::castHere);
-            s.row(PhoneNowIcon.SPEED, book ? "Hörbuch-Tempo" : "Wiedergabetempo", AudioPanels.speedText(ap.speed()), () -> AudioPanels.phoneSpeed(a, ap));
+            if (!book && !ext) s.row(PhoneNowIcon.CAST, "Abspielen auf …", null, this::castHere);
+            if (!book && !ext) s.row(PhoneNowIcon.CAST, "Auf Fernseher weiter", null, () -> Handoff.musicToTv(a, ap));
+            if (!live) s.row(PhoneNowIcon.SPEED, book ? "Hörbuch-Tempo" : "Wiedergabetempo", AudioPanels.speedText(ap.speed()), () -> AudioPanels.phoneSpeed(a, ap));
             s.row(PhoneNowIcon.EQ, "Klang", ap.fx != null && ap.fx.supported() && ap.fx.on() ? "Equalizer an" : null, () -> AudioPanels.phoneSound(a, ap));
             s.row(PhoneNowIcon.TIMER, "Einschlaftimer", sleepSmall(), this::showSleep);
         });
@@ -1115,7 +1154,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             s.row(PhoneNowIcon.TIMER, min + " Minuten", min == def && ap.sleepMode() == 0 ? "Standard" : null, () -> { ap.sleepIn(min); PhoneTrackMenu.say(a, "Pausiert in " + min + " Minuten"); })
                     .checked(min == def && ap.sleepMode() == 0);
         }
-        s.row(PhoneNowIcon.TIMER, book ? "Ende der Datei" : "Ende des Titels", null, () -> { ap.sleepAtEndOfTrack(); PhoneTrackMenu.say(a, "Pausiert am Ende " + (book ? "der Datei" : "des Titels")); }).checked(ap.sleepMode() == 2);
+        if (!live) s.row(PhoneNowIcon.TIMER, book ? "Ende der Datei" : "Ende des Titels", null, () -> { ap.sleepAtEndOfTrack(); PhoneTrackMenu.say(a, "Pausiert am Ende " + (book ? "der Datei" : "des Titels")); }).checked(ap.sleepMode() == 2);
         if (ap.sleepMode() != 0) s.row(PhoneNowIcon.CLOSE, "Timer ausschalten", null, () -> { ap.cancelSleep(); PhoneTrackMenu.say(a, "Einschlaftimer aus"); }).color(0xFFFF5A5F).iconColor(0xFFFF5A5F);
         s.show();
     }
@@ -1183,6 +1222,15 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         p.addView(minus, new LinearLayout.LayoutParams(Ui.dp(36), -1));
         p.addView(lyrOffText, new LinearLayout.LayoutParams(Ui.dp(64), -1));
         p.addView(plus, new LinearLayout.LayoutParams(Ui.dp(36), -1));
+        lyrReset = Ui.text(a, "0", 13, 0xFF000000, Ui.BOLD); // visible reset: only while an offset is set
+        lyrReset.setGravity(Gravity.CENTER);
+        lyrReset.setBackground(Ui.box(0xFFFFFFFF, 11, 0, 0));
+        lyrReset.setContentDescription("Versatz zurücksetzen");
+        lyrReset.setVisibility(GONE);
+        tap(lyrReset, () -> shiftLyrics(-lyricOffsetMs));
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
+        rl.rightMargin = Ui.dp(6);
+        p.addView(lyrReset, rl);
         return p;
     }
 
@@ -1198,6 +1246,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
 
     private void paintOffset() {
         if (lyrOffText == null) return;
+        if (lyrReset != null) lyrReset.setVisibility(lyricOffsetMs == 0 ? GONE : VISIBLE);
         lyrOffText.setText(lyricOffsetMs == 0 ? "Versatz" : (lyricOffsetMs > 0 ? "+" : "−") + String.format(Locale.GERMAN, "%.1f s", Math.abs(lyricOffsetMs) / 1000f));
     }
 
@@ -1205,7 +1254,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private boolean paneScrolls() {
         if (mode == M_Q) return qScroll.canScrollVertically(-1);
         if (mode == M_INFO) return infoScroll.canScrollVertically(-1);
-        return false;
+        return mode == M_LYR && !lyr.scrolledTop(); // lyrics scrolled down own the drag; at the top a swipe down closes
     }
 
     private boolean onSeek(MotionEvent e) {
@@ -1231,7 +1280,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
                 if (!dragging && !fromSeek) {
                     float dy = e.getRawY() - dy0, dx = e.getRawX() - dx0;
                     if (dy > slop * 2 && dy > Math.abs(dx) * 1.6f && !paneScrolls()) { dragging = true; dy0 = e.getRawY() - slop; }
-                    else if (mode == M_A && !book && Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.6f && aboveTitle(dy0)) hDrag = true;
+                    else if (mode == M_A && !book && !(ext && ap.q.size() <= 1) && Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.6f && aboveTitle(dy0)) hDrag = true;
                 }
                 break;
             default:
@@ -1366,23 +1415,34 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         private final float[] h = new float[28];
         private boolean on, waves, built;
         private int c0 = 0xFF6A1B62, c1 = 0xFFF06AD4;
-        private final Runnable step = new Runnable() { @Override public void run() { if (!on) return; invalidate(); postDelayed(this, 33); } };
+        private final VizTap tap = new VizTap();
+        private float[] live;
+        private int frames;
+        private final Runnable step = new Runnable() { @Override public void run() {
+            if (!on && !settling()) { invalidate(); return; } // paused: keep drawing until the bars have fallen to rest
+            if (on && !tap.running() && ++frames % 30 == 0) tap.start(getContext(), ap.session()); // permission granted meanwhile
+            invalidate();
+            postDelayed(this, 33);
+        } };
 
         Viz(android.content.Context c) { super(c); p.setStrokeCap(Paint.Cap.ROUND); java.util.Arrays.fill(h, .05f); waves = jf.prefs.getInt("vizStyle", 0) == 1; }
 
         void color(int accent) { c0 = android.graphics.Color.rgb(android.graphics.Color.red(accent) * 6 / 10, android.graphics.Color.green(accent) * 6 / 10, android.graphics.Color.blue(accent) * 6 / 10); c1 = MusicUi.light(accent); built = false; invalidate(); }
+
+        private boolean settling() { for (float v : h) if (v > .06f) return true; return false; }
 
         void run(boolean go) {
             if (go == on) return;
             on = go;
             if (go) waves = jf.prefs.getInt("vizStyle", 0) == 1;
             removeCallbacks(step);
-            if (go) post(step);
+            post(step); // stops itself once idle and settled
+            if (go) tap.start(getContext(), ap.session()); else tap.stop();
             invalidate();
         }
 
         @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { built = false; }
-        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); }
+        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); tap.stop(); }
         @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (on) post(step); }
 
         @Override protected void onDraw(Canvas c) {
@@ -1392,8 +1452,10 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             double t = SystemClock.uptimeMillis() / 1000.0;
             int n = h.length;
             double kick = Math.pow(Math.max(0, Math.sin(t * 2.1)), 3);
+            if (live == null || live.length != n) live = new float[n];
+            boolean real = on && tap.bands(live); // the music's own spectrum; the soft animation only without permission
             for (int i = 0; i < n; i++) {
-                double tg = on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
+                double tg = real ? live[i] : on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
                 tg = Math.max(.05, Math.min(1, tg));
                 h[i] += (tg - h[i]) * .2f;
             }

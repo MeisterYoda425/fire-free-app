@@ -40,6 +40,14 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         setBackground(Glass.pill(P.MINI_H)); // same glass pill as the tab bar under it
         setClickable(true);
         setOnClickListener(v -> a.openNowPlaying());
+        setOnLongClickListener(v -> {
+            AudioPlayer.Track t = ap.current();
+            if (t == null) return true;
+            PhoneSheet s = PhoneSheet.of(a).header(t.isExternal() ? null : t.it, t.title, t.artist.isEmpty() ? t.album : t.artist);
+            s.row(PhoneNowIcon.CLOSE, "Wiedergabe beenden", null, () -> { ap.stop(); sync(true); });
+            s.show();
+            return true;
+        });
 
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -108,14 +116,15 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         AudioPlayer.Track t = ap.current();
         play.setKind(ap.wantsPlay() ? Ico.PAUSE : Ico.PLAY);
         if (t == null) { shown = ""; return; }
-        String key = t.id();
+        String key = t.id() + '\n' + t.title; // radio: the song changes under the same station id
         if (key.equals(shown)) return;
         shown = key;
         title.setText(t.title);
         artist.setText(t.artist.isEmpty() ? t.album : t.artist);
         Jf.Pic pic = MusicUi.pic(t.it, 40);
-        Img.into(cover, pic);
-        Img.get(a, pic.url, bm -> { if (bm != null && !destroyed && key.equals(shown)) bar.color(MusicUi.light(MusicUi.accent(bm))); });
+        PhoneNowPlaying.art(cover, t, pic);
+        String url = t.isExternal() ? t.imageUrl : pic.url;
+        if (url != null && !url.isEmpty()) Img.get(a, url, bm -> { if (bm != null && !destroyed && key.equals(shown)) bar.color(MusicUi.light(MusicUi.accent(bm))); });
     }
 
     // ------------------------------------------------------------------ progress line (only while on screen)
@@ -146,7 +155,7 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
             float dx = e.getX() - downX, dy = e.getY() - downY;
             if (-dy > slop * 2 && -dy > Math.abs(dx)) return true;
-            if (Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+            if (Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.5f && canSkip()) {
                 hDrag = true;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
@@ -165,6 +174,7 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (skipping) return true; // a new touch must not cancel the skip animation half way (PH-21)
         int m = e.getActionMasked();
         if (m == MotionEvent.ACTION_DOWN) {
             downX = e.getX();
@@ -204,16 +214,38 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         tx.animate().translationX(0).alpha(1f).setDuration(180).start();
     }
 
+    /** Next chapter, or back to the start of this chapter (the previous one within its first 3 s), like the book player. */
+    private void chapter(AudioPlayer.Track t, boolean forward) {
+        java.util.List<BookPlayerLogic.Ch> l = BookPlayerView.chapters(ap);
+        long pos = BookPlayerView.bookPos(ap, t);
+        int i = BookPlayerLogic.chapterAt(l, pos);
+        if (i < 0) return;
+        int to = forward ? i + 1 : pos - l.get(i).bookMs < 3000 ? i - 1 : i;
+        if (to >= l.size()) return;
+        BookPlayerView.jumpTo(ap, l.get(Math.max(0, to)).bookMs);
+    }
+
+    /** A single radio station has no next / previous. */
+    private boolean canSkip() {
+        AudioPlayer.Track t = ap.current();
+        return t == null || !t.isExternal() || ap.q.size() > 1;
+    }
+
     /** Slides the content out, switches the track, slides the new content in from the other side. */
+    private boolean skipping;
+
     private void skip(boolean forward) {
+        skipping = true;
         final float w = Math.max(1, getWidth()) * .5f, dir = forward ? -1f : 1f;
         cover.animate().translationX(dir * w).alpha(0f).setDuration(110).start();
         tx.animate().translationX(dir * w).alpha(0f).setDuration(110).withEndAction(() -> {
-            if (destroyed) return;
-            if (forward) ap.next(); else ap.prev();
+            if (destroyed) { skipping = false; return; }
+            AudioPlayer.Track cur = ap.current();
+            if (cur != null && cur.isBook()) chapter(cur, forward); // audiobooks: next / previous chapter
+            else if (forward) ap.next(); else ap.prevTrack();
             slide(-dir * w, 0f);
             cover.animate().translationX(0).alpha(1f).setDuration(200).start();
-            tx.animate().translationX(0).alpha(1f).setDuration(200).start();
+            tx.animate().translationX(0).alpha(1f).setDuration(200).withEndAction(() -> skipping = false).start();
         }).start();
     }
 }

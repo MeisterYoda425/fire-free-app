@@ -34,7 +34,8 @@ public final class PhoneActivity extends Activity implements Nav {
     private LinearLayout bar;
     private PhoneMini mini;
     private final Map<Integer, Screen> tabs = new HashMap<>();
-    private final List<Screen> stack = new ArrayList<>(); // pushed pages above the current tab
+    private final Map<Integer, List<Screen>> stacks = new HashMap<>(); // pushed pages per tab: switching tabs keeps each tab's pages
+    private List<Screen> stack = new ArrayList<>(); // pages of the current tab
     private Overlay overlay;
     private int tab = -1;
     private boolean resumed, built;
@@ -87,11 +88,12 @@ public final class PhoneActivity extends Activity implements Nav {
         offBanner.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
         offBanner.setBackground(Ui.box(0xFFF5C542, 14, 0, 0));
         offBanner.setVisibility(View.GONE);
-        offBanner.setOnClickListener(v -> { if (!(current() instanceof PhoneDownloads)) push(new PhoneDownloads(this, null)); });
+        offBanner.setOnClickListener(v -> { checkServer(); if (!(current() instanceof PhoneDownloads) && !(current() instanceof PhoneOffline)) push(new PhoneOffline(this)); }); // tap also rechecks at once (PH-3)
         FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, Ui.dp(28), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         ol.topMargin = P.top + Ui.dp(4);
         root.addView(offBanner, ol);
         checkServer();
+        offUi.postDelayed(() -> PhoneCommon.prebuffer(this), 2500); // after the first screen is up
     }
 
     // ------------------------------------------------------------------ offline mode
@@ -110,6 +112,7 @@ public final class PhoneActivity extends Activity implements Nav {
             // only no network / no answer counts; an HTTP error (proxy 502, server restarting) means the network is there
             try { jf.http("GET", "/System/Info/Public", null, 4000); off = false; } catch (java.io.IOException e) { off = true; } catch (Exception e) { off = false; }
             final boolean o = off;
+            if (!off) ProgressQueue.flush(this, jf, null); // server reachable: send positions watched offline
             runOnUiThread(() -> { if (!isDestroyed()) setOffline(o); });
         }, "ff-online").start();
     }
@@ -120,9 +123,12 @@ public final class PhoneActivity extends Activity implements Nav {
         offline = off;
         offBanner.setVisibility(off ? View.VISIBLE : View.GONE);
         if (off) {
-            if (Downloads.usedBytes(this) > 0 && !PhoneDownloads.autoShown) { PhoneDownloads.autoShown = true; push(new PhoneDownloads(this, null)); }
+            Screen top = current();
+            boolean fullTop = full(top) || top instanceof PhoneBookPlayer; // not on top of a running player
+            if (!fullTop && Downloads.usedBytes(this) > 0 && !PhoneDownloads.autoShown) { PhoneDownloads.autoShown = true; push(new PhoneOffline(this)); }
         } else {
             android.widget.Toast.makeText(this, "Wieder online", android.widget.Toast.LENGTH_SHORT).show();
+            if (current() instanceof PhoneOffline) pop(); // the offline page has no use once the server is back
             Screen sc = current(); if (sc != null) sc.resume();
         }
     }
@@ -178,10 +184,12 @@ public final class PhoneActivity extends Activity implements Nav {
 
     /** Tapping the active tab again: pop its pushed pages, else scroll it back to the top. */
     private void toTop() {
-        if (!stack.isEmpty()) { while (!stack.isEmpty()) pop(); return; }
+        if (!stack.isEmpty()) { popAll(); return; }
         Screen s = tabs.get(tab);
         if (s instanceof PhoneHome) ((PhoneHome) s).scrollTop();
         else if (s instanceof PhoneBrowse) ((PhoneBrowse) s).scrollTop();
+        else if (s instanceof PhoneMusic) ((PhoneMusic) s).scrollTop();
+        else if (s instanceof PhoneLibrary) ((PhoneLibrary) s).scrollTop();
     }
 
     /** Bar + mini player hidden for full-screen pages (Läuft gerade, login). */
@@ -196,11 +204,16 @@ public final class PhoneActivity extends Activity implements Nav {
 
     /** Called by PhoneMini when playback starts or ends. */
     void miniChanged() {
-        boolean full = !stack.isEmpty() && (stack.get(stack.size() - 1) instanceof PhoneNowPlaying || stack.get(stack.size() - 1) instanceof PhoneRemote);
+        boolean full = !stack.isEmpty() && full(stack.get(stack.size() - 1));
         mini.setVisibility(!full && bar.getVisibility() == View.VISIBLE && mini.active() ? View.VISIBLE : View.GONE);
     }
 
     // ------------------------------------------------------------------ screens
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        super.onRequestPermissionsResult(code, p, r);
+        if (code == 4711 && current() instanceof PhoneSearch) ((PhoneSearch) current()).onPermission(r.length > 0 && r[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+    }
 
     private Screen current() { return !stack.isEmpty() ? stack.get(stack.size() - 1) : tabs.get(tab); }
 
@@ -214,15 +227,23 @@ public final class PhoneActivity extends Activity implements Nav {
         }
     }
 
+    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer; }
+
     @Override public void goTab(int i) {
-        while (!stack.isEmpty()) pop();
-        Screen old = tabs.get(tab);
-        if (old != null && i != tab) { old.pause(); old.trim(); old.setVisibility(View.GONE); }
-        tab = i;
+        if (i == tab) { while (!stack.isEmpty()) pop(false); } // the same tab asked for: back to its root page (resumed once below)
+        else {
+            while (!stack.isEmpty() && full(stack.get(stack.size() - 1))) pop(false); // a full-screen player does not wait behind a tab
+            Screen old = current();
+            if (old != null) { old.pause(); old.trim(); old.setVisibility(View.GONE); }
+            tab = i;
+            stack = stacks.get(i);
+            if (stack == null) { stack = new ArrayList<>(); stacks.put(i, stack); }
+        }
         Screen s = tabs.get(i);
         if (s == null) { s = makeTab(i); tabs.put(i, s); host.addView(s, new FrameLayout.LayoutParams(-1, -1)); }
-        s.setVisibility(View.VISIBLE);
-        if (resumed) s.resume();
+        Screen now = current(); // the tab's page, or the last page pushed on it
+        now.setVisibility(View.VISIBLE);
+        if (resumed) now.resume();
         chrome(true);
         paintBar();
     }
@@ -233,21 +254,34 @@ public final class PhoneActivity extends Activity implements Nav {
         if (old != null) { old.pause(); old.trim(); old.setVisibility(View.GONE); }
         stack.add(s);
         host.addView(s, new FrameLayout.LayoutParams(-1, -1));
-        if (s instanceof PhoneNowPlaying || s instanceof PhoneRemote) chrome(false);
+        if (full(s)) chrome(false);
         if (resumed) s.resume();
     }
 
-    private void pop() {
+    private void pop() { pop(true); }
+
+    /** Pops every pushed page of the tab; only the page left on top is resumed, not each one on the way (PH-1). */
+    private void popAll() {
+        while (!stack.isEmpty()) pop(false);
+        Screen now = current();
+        if (now != null && resumed) now.resume();
+    }
+
+    private void pop(boolean res) {
         Screen s = stack.remove(stack.size() - 1);
         s.pause();
         s.destroy();
         host.removeView(s);
         Screen now = current();
-        if (now != null) { now.setVisibility(View.VISIBLE); if (resumed) now.resume(); }
-        if (s instanceof PhoneNowPlaying || s instanceof PhoneRemote) chrome(!(now instanceof PhoneNowPlaying || now instanceof PhoneRemote));
+        if (now != null) { now.setVisibility(View.VISIBLE); if (resumed && res) now.resume(); }
+        if (full(s)) chrome(!full(now));
     }
 
-    void openNowPlaying() { if (!(current() instanceof PhoneNowPlaying)) push(new PhoneNowPlaying(this)); }
+    void openNowPlaying() {
+        if (current() instanceof PhoneNowPlaying || current() instanceof PhoneBookPlayer) return;
+        AudioPlayer.Track t = AudioPlayer.get(this, jf).current();
+        push(t != null && t.isBook() ? new PhoneBookPlayer(this) : new PhoneNowPlaying(this)); // audiobook: its own player
+    }
 
     /** Tap on the music notification / lock-screen player: straight to "Läuft gerade". */
     @Override protected void onNewIntent(android.content.Intent i) {
@@ -276,6 +310,8 @@ public final class PhoneActivity extends Activity implements Nav {
         root.addView(o, new FrameLayout.LayoutParams(-1, -1));
     }
 
+    Overlay overlay() { return overlay; }
+
     @Override public void closeOverlay() {
         if (overlay == null) return;
         root.removeView(overlay);
@@ -296,7 +332,9 @@ public final class PhoneActivity extends Activity implements Nav {
 
     private void showLogin() {
         closeOverlay();
-        while (!stack.isEmpty()) pop();
+        for (List<Screen> l : stacks.values()) for (Screen p : l) { p.pause(); p.destroy(); host.removeView(p); }
+        stacks.clear();
+        stack = new ArrayList<>();
         for (Screen s : tabs.values()) { s.pause(); s.destroy(); host.removeView(s); }
         tabs.clear();
         tab = -1;
@@ -306,11 +344,11 @@ public final class PhoneActivity extends Activity implements Nav {
 
     @Override
     public void onBackPressed() {
-        if (overlay != null) { closeOverlay(); return; }
+        if (overlay != null) { if (overlay instanceof PhoneSheet.Ov) ((PhoneSheet.Ov) overlay).dismiss(); else closeOverlay(); return; }
         Screen s = current();
         if (s != null && s.handleKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))) return; // a page closes its own panel first
         if (!stack.isEmpty()) { pop(); return; }
-        if (tab > 0) { goTab(0); return; }
+        if (tab > 0) { goTab(0); popAll(); return; } // Start opens at its root, not at an old pushed page
         super.onBackPressed();
     }
 
@@ -319,6 +357,7 @@ public final class PhoneActivity extends Activity implements Nav {
 
     @Override protected void onResume() {
         super.onResume();
+        AudioService.ringStop(this); // alarm fallback ringtone: opening the app stops it
         resumed = true;
         if (jf == null) return; // handed over to MainActivity (TV)
         Jf.onSignedOut = signedOut;
@@ -332,7 +371,7 @@ public final class PhoneActivity extends Activity implements Nav {
     protected void onDestroy() {
         offUi.removeCallbacksAndMessages(null);
         if (Jf.onSignedOut == signedOut) Jf.onSignedOut = null;
-        for (Screen s : stack) s.destroy();
+        for (List<Screen> l : stacks.values()) for (Screen s : l) s.destroy();
         for (Screen s : tabs.values()) s.destroy();
         if (mini != null) mini.destroy();
         super.onDestroy();

@@ -8,7 +8,11 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.view.Choreographer;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
  * Synced lyrics (after the launcher's LyricsView): the current line sits near the middle and glides up when the next one starts,
@@ -25,10 +29,26 @@ final class LyricsView extends View {
     interface Clock { long ms(); boolean live(); }
 
     private static final float[] LADDER = {1f, .38f, .22f, .12f}; // the active line stands out clearly
-    private static final float SMALL = .78f, FADE = .22f;
+    private static final float[] LADDER_TV = {1f, .32f, .24f, .18f}; // LCD TV: the rest is much dimmer than the sung line
+    private static final float FADE = .22f;
+    private static final long IDLE_MS = 3000; // free scrolling / line cursor hands back to the song after this
+    private float small = .78f, unsung = .4f;
+    private float[] ladder = LADDER;
+    private boolean tv;
+    /** Called with the song position (ms, lyric time) of a tapped / confirmed line. */
+    interface Seek { void to(long ms); }
+    Seek onSeek;
+    private float vel, downX, downY, lastY;
+    private boolean touching, dragging;
+    private long browseAt;
+    private int sel = -1;
+    private VelocityTracker vt;
+    private final int slop;
+    private final android.graphics.RectF pill = new android.graphics.RectF();
+    private final android.graphics.Paint pillBg = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
     private final TextPaint paint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
-    private float gap;
+    private float gap, baseSize;
     private Lyrics lyrics;
     private StaticLayout[] lay = new StaticLayout[0];
     private float[] top = new float[0], sc = new float[0], al = new float[0], wide = new float[0];
@@ -45,12 +65,119 @@ final class LyricsView extends View {
 
     LyricsView(Context c, float sizeDp) {
         super(c);
+        slop = ViewConfiguration.get(c).getScaledTouchSlop();
         paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         setSize(sizeDp);
     }
 
+    /** TV look: bold, the sung line pure white with a glow, the rest small and dim (contrast on an LCD). */
+    void setTv(boolean on) {
+        tv = on;
+        small = on ? .84f : .78f; // TV: a smaller jump between the lines and the sung one
+        unsung = on ? .5f : .4f;
+        ladder = on ? LADDER_TV : LADDER;
+        paint.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        laidW = 0;
+        snap = true;
+        requestLayout();
+        invalidate();
+    }
+
+    private boolean browsing(long now) { return touching || (browseAt != 0 && now - browseAt < IDLE_MS); }
+
+    /** True while the user scrolls or moves the line cursor (the owner uses it for BACK). */
+    boolean browsing() { return browsing(android.os.SystemClock.uptimeMillis()); }
+
+    /** Back to following the song. */
+    void follow() { browseAt = 0; sel = -1; vel = 0; kick(); }
+
+    private void touch() { browseAt = android.os.SystemClock.uptimeMillis(); kick(); }
+
+    /** D-pad: UP/DOWN moves a line cursor (auto-follow pauses), OK seeks to it, BACK returns to following. True when consumed. */
+    boolean key(int code) {
+        if (lyrics == null || lay.length == 0) return false;
+        boolean up = code == KeyEvent.KEYCODE_DPAD_UP, down = code == KeyEvent.KEYCODE_DPAD_DOWN;
+        if (up || down) {
+            int i = sel >= 0 ? sel : Math.max(0, cur), d = up ? -1 : 1;
+            do i += d; while (i >= 0 && i < lay.length && lyrics.text[i].isEmpty());
+            if (i < 0 || i >= lay.length) return true;
+            sel = i;
+            touch();
+            return true;
+        }
+        if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && sel >= 0) {
+            long ms = lineStartMs(sel);
+            follow();
+            if (onSeek != null && ms >= 0) onSeek.to(ms);
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_BACK && browsing()) { follow(); return true; }
+        return false;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                touching = true; dragging = false; vel = 0; sel = -1;
+                downX = e.getX(); downY = lastY = e.getY();
+                vt = VelocityTracker.obtain();
+                vt.addMovement(e);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                kick();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (vt != null) vt.addMovement(e);
+                if (!dragging && Math.abs(e.getY() - downY) > slop) dragging = true;
+                if (dragging) { scroll += lastY - e.getY(); clampScroll(); touch(); invalidate(); }
+                lastY = e.getY();
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                touching = false;
+                browseAt = android.os.SystemClock.uptimeMillis();
+                if (vt != null) {
+                    vt.addMovement(e);
+                    vt.computeCurrentVelocity(1);
+                    vel = dragging ? -vt.getYVelocity() : 0;
+                    vt.recycle();
+                    vt = null;
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_UP && !dragging && Math.abs(e.getX() - downX) < slop) {
+                    if (pill.contains(e.getX(), e.getY()) && pill.width() > 0) follow();
+                    else {
+                        int i = lineAtY(e.getY());
+                        if (i >= 0 && i != cur && onSeek != null) {
+                            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                            follow();
+                            onSeek.to(lineStartMs(i));
+                        } else if (i < 0 && !browsing(browseAt)) follow();
+                    }
+                }
+                kick();
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+
+    /** True when the line cursor is on the first line with text (or not active): UP leaves the lyrics. */
+    /** The text is scrolled to its very start (a swipe down may close the page). */
+    boolean scrolledTop() { return scroll <= Ui.dp(8); }
+
+    boolean atTop() {
+        if (sel < 0 || lyrics == null) return true;
+        for (int i = 0; i < sel; i++) if (!lyrics.text[i].isEmpty()) return false;
+        return true;
+    }
+
+    private void clampScroll() {
+        if (lay.length == 0) return;
+        int n = lay.length - 1;
+        float lo = top[0] + lay[0].getHeight() * sc[0] / 2f - getHeight() * .45f, hi = top[n] + lay[n].getHeight() * sc[n] / 2f - getHeight() * .45f;
+        scroll = Math.max(lo, Math.min(hi, scroll));
+    }
+
     void setSize(float dp) {
-        paint.setTextSize(Ui.dp(dp));
+        paint.setTextSize(baseSize = Ui.dp(dp));
         gap = Ui.dp(dp * .55f);
         laidW = 0;
         snap = true;
@@ -116,7 +243,7 @@ final class LyricsView extends View {
         wide = new float[lay.length];
         float y = 0;
         for (int i = 0; i < lay.length; i++) {
-            sc[i] = SMALL;
+            sc[i] = small;
             // non-breaking spaces would keep a line in one piece: plain spaces (same length, so the word positions stay valid)
             String t = lyrics.text[i].isEmpty() ? " " : lyrics.text[i].replace(' ', ' ').replace(' ', ' ').replace(' ', ' ');
             lay[i] = StaticLayout.Builder.obtain(t, 0, t.length(), paint, lw).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
@@ -124,7 +251,7 @@ final class LyricsView extends View {
             for (int k = 0; k < lay[i].getLineCount(); k++) m = Math.max(m, lay[i].getLineRight(k));
             wide[i] = m;
             top[i] = y;
-            y += lay[i].getHeight() * SMALL + gap;
+            y += lay[i].getHeight() * small + gap;
         }
         snap = true;
     }
@@ -173,7 +300,10 @@ final class LyricsView extends View {
         int c = lyrics.lineAt(ticks);
         float l = words ? lyrics.litPos(c, ticks, smooth) : (c >= 0 && c < lay.length ? lyrics.text[c].length() : 0);
         running = words && lyrics.running(c, ticks);
-        boolean moved = c != cur || l != lit || snap;
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean br = browsing(now);
+        if (!br && sel >= 0) sel = -1;
+        boolean moved = c != cur || l != lit || snap || br;
         if (c != cur) lineAt = android.os.SystemClock.uptimeMillis();
         long since = android.os.SystemClock.uptimeMillis() - lineAt;
         if (since < FILL_MS + 100) moved = true; // the fill and the pop keep moving
@@ -183,11 +313,11 @@ final class LyricsView extends View {
         float k = snap ? 1f : 1f - (float) Math.pow(.46f, dt / 40f);
         float y = 0;
         for (int i = 0; i < lay.length; i++) {
-            float goal = i == cur ? (since < POP_MS ? 1.045f : 1f) : SMALL;
+            float goal = i == cur ? (since < POP_MS ? 1.045f : 1f) : i == sel ? 1f : small;
             float d = goal - sc[i];
             if (Math.abs(d) > .001f) { sc[i] += d * k; moved = true; } else sc[i] = goal;
             int dist = cur < 0 ? i + 1 : Math.abs(i - cur);
-            float ag = LADDER[Math.min(dist, 3)];
+            float ag = br ? (i == cur || i == sel ? 1f : .6f) : ladder[Math.min(dist, 3)];
             float da = ag - al[i];
             if (snap) al[i] = ag;
             else if (Math.abs(da) > .004f) { al[i] += da * k; moved = true; } else al[i] = ag;
@@ -197,7 +327,15 @@ final class LyricsView extends View {
         int ref = Math.max(0, Math.min(cur, lay.length - 1));
         target = top[ref] + lay[ref].getHeight() * sc[ref] / 2f - getHeight() * .45f;
         float d = target - scroll;
-        if (snap) { scroll = target; snap = false; moved = true; }
+        if (br) {
+            if (!touching) {
+                if (sel >= 0) scroll += (top[sel] + lay[sel].getHeight() * sc[sel] / 2f - getHeight() * .45f - scroll) * k;
+                else if (Math.abs(vel) > .02f) { scroll += vel * dt; vel *= (float) Math.pow(.994f, dt); } else vel = 0;
+            }
+            clampScroll();
+            snap = false;
+        }
+        else if (snap) { scroll = target; snap = false; moved = true; }
         else if (Math.abs(d) > .3f) { scroll += d * k; moved = true; }
         else if (d != 0) { scroll = target; moved = true; }
         if (moved) invalidate();
@@ -210,7 +348,7 @@ final class LyricsView extends View {
 
     /** Draws layout l dim with everything before character position `pos` bright; the edge fades over about one letter. */
     private void softDraw(Canvas c, StaticLayout l, float pos, float a) {
-        paint.setColor(Color.argb((int) (255 * a * .4f), 255, 255, 255));
+        paint.setColor(Color.argb((int) (255 * a * unsung), 255, 255, 255));
         l.draw(c);
         if (pos <= 0) return;
         int n = l.getLineCount(), cut = (int) pos, li = 0;
@@ -230,13 +368,25 @@ final class LyricsView extends View {
             right = x0 + (x1 - x0) * (pos - cut);
         }
         float fw = (l.getLineBottom(li) - l.getLineTop(li)) * .8f; // fade width
-        paint.setShader(new android.graphics.LinearGradient(right - fw, 0, right, 0, 0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        // one gradient per fade width, moved by a matrix (a new shader every frame is garbage)
+        if (fadeShader == null || fadeW != fw) {
+            fadeShader = new android.graphics.LinearGradient(0, 0, fw, 0, 0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+            fadeW = fw;
+        }
+        fadeMat.setTranslate(right - fw, 0);
+        fadeShader.setLocalMatrix(fadeMat);
+        paint.setShader(fadeShader);
         c.save();
         c.clipRect(0, l.getLineTop(li), Math.min(l.getWidth(), right), l.getLineBottom(li));
         l.draw(c);
         c.restore();
         paint.setShader(null);
+        paint.clearShadowLayer();
     }
+
+    private android.graphics.LinearGradient fadeShader;
+    private float fadeW;
+    private final android.graphics.Matrix fadeMat = new android.graphics.Matrix();
 
     @Override
     protected void onDraw(Canvas c) {
@@ -257,6 +407,10 @@ final class LyricsView extends View {
             c.translate(0, y);
             if (s != 1f) c.scale(s, s, 0, 0);
             paint.setColor(Color.argb((int) (255 * a), 255, 255, 255));
+            if (i == sel) {
+                pillBg.setColor(0x33FFFFFF);
+                c.drawRoundRect(-Ui.dp(10), -gap / 3, w / s, lay[i].getHeight() + gap / 3, Ui.dp(10), Ui.dp(10), pillBg);
+            }
             if (on) {
                 boolean split = words && lyrics.hasWords(i);
                 float since = android.os.SystemClock.uptimeMillis() - lineAt;
@@ -264,6 +418,18 @@ final class LyricsView extends View {
                 softDraw(c, lay[i], split ? lit : since < FILL_MS ? since / FILL_MS * (len + 1) : len + 1, a);
             } else lay[i].draw(c);
             c.restore();
+        }
+        pill.setEmpty();
+        if (!tv && cur >= 0 && browsing() && Math.abs(scroll - target) > h * .25f) { // "back to the current line"
+            String t = (scroll > target ? "↑ " : "↓ ") + "Zur aktuellen Zeile";
+            paint.setTextSize(Ui.dp(14));
+            float tw = paint.measureText(t), ph = Ui.dp(36), pw = tw + Ui.dp(28);
+            pill.set((w - pw) / 2f, h - ph - Ui.dp(8), (w + pw) / 2f, h - Ui.dp(8));
+            pillBg.setColor(0xCC000000);
+            c.drawRoundRect(pill, ph / 2f, ph / 2f, pillBg);
+            paint.setColor(0xFFFFFFFF);
+            c.drawText(t, pill.left + Ui.dp(14), pill.centerY() + Ui.dp(5), paint);
+            paint.setTextSize(baseSize);
         }
     }
 }

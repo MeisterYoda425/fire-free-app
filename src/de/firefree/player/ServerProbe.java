@@ -54,14 +54,14 @@ final class ServerProbe {
     static boolean isPrivate(String host) {
         String h = host.toLowerCase(java.util.Locale.ROOT);
         if (h.startsWith("[")) {
-            String v6 = h.substring(1, h.length() - 1);
+            String v6 = h.length() > 2 ? h.substring(1, h.endsWith("]") ? h.length() - 1 : h.length()) : "";
             return v6.equals("::1") || v6.startsWith("fe80:") || v6.startsWith("fc") || v6.startsWith("fd");
         }
         if (h.endsWith(".local") || h.indexOf('.') < 0) return !h.isEmpty();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$").matcher(h);
         if (!m.matches()) return false;
         int a = Integer.parseInt(m.group(1)), b = Integer.parseInt(m.group(2));
-        return a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b >= 16 && b <= 31;
+        return a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b >= 16 && b <= 31 || a == 100 && b >= 64 && b <= 127; // last: CGNAT / Tailscale
     }
 
     /**
@@ -84,6 +84,7 @@ final class ServerProbe {
     static String redirect(String from, String loc) throws Exception {
         URL cur = new URL(from), next = new URL(cur, loc);
         if (!next.getHost().equalsIgnoreCase(cur.getHost())) throw new Exception("redirect to another host");
+        if (cur.getProtocol().equalsIgnoreCase(next.getProtocol()) && (next.getPort() < 0 ? next.getDefaultPort() : next.getPort()) != (cur.getPort() < 0 ? cur.getDefaultPort() : cur.getPort())) throw new Exception("redirect to another port");
         if (cur.getProtocol().equalsIgnoreCase("https") && !next.getProtocol().equalsIgnoreCase("https")) throw new Exception("redirect from https to http");
         return next.toString();
     }
@@ -101,6 +102,7 @@ final class ServerProbe {
             if (code >= 300 && code < 400) {
                 String loc = c.getHeaderField("Location");
                 if (loc == null) throw new Exception("redirect without target");
+                c.disconnect();
                 url = redirect(url, loc);
                 continue;
             }
@@ -150,11 +152,12 @@ final class ServerProbe {
             // https must never be left for http, other hosts never followed, relative and http->https fine
             try { redirect("https://h.example/System/Info/Public", "http://h.example/System/Info/Public"); assert false; } catch (Exception expected) {}
             try { redirect("https://h.example/a", "http://other.example/a"); assert false; } catch (Exception expected) {}
+            try { redirect("http://h.example/a", "http://h.example:9999/a"); assert false; } catch (Exception expected) {}
             assert redirect("http://h.example/a", "https://h.example/a").equals("https://h.example/a");
             assert redirect("https://h.example/a", "/b").equals("https://h.example/b");
             // home network only: http fallback
-            for (String ok : new String[] {"10.0.0.5", "172.16.0.10", "172.31.255.1", "192.168.1.2", "127.0.0.1", "nas.local", "nas", "localhost", "[::1]", "[fd12::1]"}) assert isPrivate(ok) : ok;
-            for (String no : new String[] {"8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.0.1", "jellyfin.example.org", "11.0.0.1", "[2001:db8::1]"}) assert !isPrivate(no) : no;
+            for (String ok : new String[] {"10.0.0.5", "172.16.0.10", "172.31.255.1", "192.168.1.2", "127.0.0.1", "nas.local", "nas", "localhost", "[::1]", "[fd12::1]", "100.100.1.1"}) assert isPrivate(ok) : ok;
+            for (String no : new String[] {"8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.0.1", "jellyfin.example.org", "11.0.0.1", "[2001:db8::1]", "100.128.0.1", "[", "["}) assert !isPrivate(no) : no;
             assert hostOf("http://user:pw@nas.local:8096/jellyfin").equals("nas.local") && hostOf("[::1]:8096").equals("[::1]") && hostOf("10.0.0.1:8096/x").equals("10.0.0.1");
             // a public name without a scheme and without TLS is refused (no http fallback)
             try { probe("no-such-host.invalid"); assert false; } catch (Exception expected) { assert "Nur mit https erreichbar".equals(expected.getMessage()) : expected.getMessage(); }

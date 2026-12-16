@@ -86,7 +86,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         api = new MusicApi(a.jf);
         setBackgroundColor(Ui.BG);
         Jf.Item it = Jf.item(item);
-        if (kind == PLAYLIST) PhoneMusic.markSeen(a.jf, it.id); // "Zuletzt" order of the Playlists tab
+        if (kind == PLAYLIST || kind == ALBUM || kind == ARTIST) PhoneMusic.markSeen(a.jf, it.id); // "Zuletzt" order of the Playlists tab and "Zuletzt verwendet" in the Bibliothek
 
         amb = new MusicUi.Amb(a);
         addView(amb, new LayoutParams(-1, Ui.dp(520), Gravity.TOP));
@@ -176,8 +176,10 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         PhoneNowPlaying.tap(play, () -> playAll(false));
         btns.addView(play, new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f));
         Ico sh = round(Ico.SHUFFLE);
+        sh.setContentDescription("Zufallswiedergabe");
         PhoneNowPlaying.tap(sh, () -> playAll(true));
         plus = round(Ico.PLUS);
+        plus.setContentDescription("Zur Warteschlange hinzufügen");
         PhoneNowPlaying.tap(plus, this::queueAll);
         View[] extra = {sh, plus};
         if (kind != ARTIST) { // download the whole album / playlist: arrow, progress ring, done
@@ -224,6 +226,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         tlb.topMargin = Ui.dp(24);
         hd.addView(tracksLabel, tlb);
         msg = Ui.text(a, "Lädt …", P.T_BODY, Ui.INK3, Ui.REGULAR);
+        Spinner.onLoadingText(msg);
         msg.setVisibility(GONE); // only shown when the cache and the server are both slow (load())
         LinearLayout.LayoutParams msl = new LinearLayout.LayoutParams(-2, -2);
         msl.topMargin = Ui.dp(24);
@@ -233,6 +236,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
 
         // ---- back button (floats over the list)
         Ico back = new Ico(a, Ico.LEFT, 22);
+        back.setContentDescription("Zurück");
         back.setColor(0xFFFFFFFF);
         back.setBackground(Ui.oval(0x99000000, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
         PhoneNowPlaying.tap(back, a::back);
@@ -296,7 +300,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
 
             @Override public void fail(boolean hadCache) {
                 if (hadCache) return;
-                List<JSONObject> off = offlineTracks(id);
+                List<JSONObject> off = kind == ALBUM ? offlineTracks(a, id) : new ArrayList<JSONObject>();
                 if (!off.isEmpty()) { ui.post(() -> { if (!destroyed) show(off, new ArrayList<>()); }); return; }
                 ui.post(() -> { if (!destroyed) { msg.setText("Keine Verbindung zum Server."); msg.setVisibility(VISIBLE); } });
             }
@@ -304,9 +308,8 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     }
 
     /** No answer from the server and nothing stored: the downloaded tracks of this album (albums only), from the index. */
-    private List<JSONObject> offlineTracks(String albumId) {
+    static List<JSONObject> offlineTracks(android.content.Context a, String albumId) {
         List<JSONObject> out = new ArrayList<>();
-        if (kind != ALBUM) return out;
         List<DownloadLogic.Entry> es = new ArrayList<>();
         for (DownloadLogic.Entry e : Downloads.done(a)) if (e.isAudio() && albumId.equals(e.albumId) && e.raw != null) es.add(e);
         es.sort(DownloadLogic.MUSIC);
@@ -339,6 +342,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         msg.setVisibility(GONE);
         adapter.notifyDataSetChanged(); // same list object, so the scroll position and the highlighted playing track stay
         prefetchCovers();
+        if (wish >= 0) { int w = wish; wish = -1; playAll(w == 1); }
     }
 
     /** Covers of the rows below the first screen are fetched ahead (playlists and artists show one per row; an album has only its own). */
@@ -376,8 +380,10 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     }
 
     // ------------------------------------------------------------------ actions
+    private int wish = -1; // Abspielen (0) / Zufall (1) tapped before the tracks arrived: runs when they are there
+
     private void playAll(boolean shuffle) {
-        if (tracks.isEmpty()) return;
+        if (tracks.isEmpty()) { wish = shuffle ? 1 : 0; PhoneTrackMenu.say(a, "Lädt noch …"); return; }
         ap.playList(new ArrayList<>(tracks), shuffle ? (int) (Math.random() * tracks.size()) : 0, shuffle);
     }
 
@@ -389,8 +395,9 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     }
 
     private void queueAll() {
-        if (tracks.isEmpty()) return;
+        if (tracks.isEmpty()) { PhoneTrackMenu.say(a, "Lädt noch …"); return; }
         ap.addAll(new ArrayList<>(tracks));
+        PhoneTrackMenu.say(a, "Zur Warteschlange hinzugefügt");
         plus.setKind(Ico.CHECK);
         ui.postDelayed(() -> plus.setKind(Ico.PLUS), 1800);
     }
@@ -448,7 +455,11 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             dur.setGravity(Gravity.END);
             addView(dur, new LayoutParams(-2, -2));
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Ui.dp(56)));
-            PhoneNowPlaying.tap(this, () -> ap.playList(new ArrayList<>(tracks), index, false));
+            PhoneNowPlaying.tap(this, () -> {
+                AudioPlayer.Track cur = ap.current();
+                if (cur != null && cur.id().equals(tracks.get(index).id())) { ap.toggle(); return; } // the playing row: pause / resume
+                ap.playList(new ArrayList<>(tracks), index, ap.shuffle()); // keeps shuffle as it is
+            });
             PhoneSwipe.queue(this, () -> { // swipe right = into the queue; with nothing playing it just plays
                 AudioPlayer.Track t = tracks.get(index);
                 if (ap.hasTrack()) ap.addToQueue(t); else ap.playList(new ArrayList<>(tracks), index, false);

@@ -32,9 +32,9 @@ import org.json.JSONObject;
  * Hörbücher), the "Weiterhören" hero and rows, the album grid with A-Z bar, and the slim mini player at the bottom. Album, artist and
  * playlist pages open as overlays (AlbumView); "Läuft gerade" is NowPlayingView. D-pad moves through Dpad blocks.
  */
-final class MusicView extends Screen implements AudioPlayer.Listener {
-    static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_LISTS = 3, SUB_VIDEOS = 4, SUB_BOOKS = 5;
-    static final String[] SUBS = {"Zuletzt gehört", "Alben", "Künstler", "Playlists", "Musikvideos", "Hörbücher"};
+final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.Host {
+    static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_LISTS = 3, SUB_VIDEOS = 4, SUB_BOOKS = 5, SUB_RADIO = 6, SUB_PODCASTS = 7;
+    static final String[] SUBS = {"Zuletzt gehört", "Alben", "Künstler", "Playlists", "Musikvideos", "Hörbücher", "Radio", "Podcasts"};
     static final int TAB = 3; // "Musik" in Header.TABS
     private static final int MINI_COVER = Dim.MINI_H - 2 * Dim.S1;
     static final int HEAD_H = Dim.BAR_BOTTOM + Dim.S0 + Dim.CTRL + Dim.S1; // header bar, sub tabs row, small gap
@@ -56,6 +56,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
     private final MusicUi.Amb amb;
     private final Page page;
     private final AudiobookView books;
+    private final RadioView radio;
+    private final PodcastView podcasts;
     private Screen videos; // "Musikvideos": the 16:9 grid of LibraryView, built on first use, its header hidden under ours
     private final VideosBlock videosBlock = new VideosBlock();
     private List<Jf.Item> newVideos = new ArrayList<>();
@@ -63,6 +65,9 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
     private final Header header;
     private final LinearLayout subBar, pills;
     private final List<TextView> subTabs = new ArrayList<>();
+    private int subPending;
+    private void subPause() { if (subPending != sub && act.getCurrentFocus() == subTabs.get(subPending)) selectSub(subPending); }
+    private final Runnable subPauseR = this::subPause;
     private final Dpad.Line navLine = new Dpad.Line(), subLine = new Dpad.Line(), pillLine = new Dpad.Line(), miniLine = new Dpad.Line();
     private final Mini mini;
     private final View miniFade;
@@ -103,7 +108,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         addView(amb, new LayoutParams(-1, -1));
 
         page = new Page(a);
-        page.content.setPadding(0, 0, 0, Ui.dp(Dim.MINI_CLEAR));
+        page.content.setPadding(0, 0, 0, Ui.dp(Dim.S3));
+        page.viewport = true; // rows no longer scroll under the header and sub tabs (like LibraryView)
         LayoutParams pl = new LayoutParams(-1, -1);
         pl.topMargin = Ui.dp(HEAD_H);
         addView(page, pl);
@@ -116,7 +122,20 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         bl.topMargin = Ui.dp(HEAD_H);
         addView(books, bl);
 
+        radio = new RadioView(a, true, ap);
+        radio.setVisibility(GONE);
+        LayoutParams rl = new LayoutParams(-1, -1);
+        rl.topMargin = Ui.dp(HEAD_H);
+        addView(radio, rl);
+
+        podcasts = new PodcastView(a, true, ap);
+        podcasts.setVisibility(GONE);
+        LayoutParams pcl = new LayoutParams(-1, -1);
+        pcl.topMargin = Ui.dp(HEAD_H);
+        addView(podcasts, pcl);
+
         msg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         LayoutParams ml = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         ml.leftMargin = Ui.dp(Dim.EDGE);
@@ -139,7 +158,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             @Override public boolean tabFocus(int i) { if (i == TAB) return true; if (nav != null) nav.goTab(i); return true; }
         });
         head.addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
-        navLine.v.addAll(header.focusables);
+        header.bind(navLine.v);
         navLine.last = header.tabView(TAB);
 
         subBar = new LinearLayout(a);
@@ -148,8 +167,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         subBar.setPadding(Ui.dp(Dim.S0), Ui.dp(Dim.S0), Ui.dp(Dim.S0), Ui.dp(Dim.S0));
         subBar.setClipChildren(false);
         subBar.setBackground(Glass.pill(Dim.CTRL));
-        LayoutParams sbl = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.START);
-        sbl.leftMargin = Ui.dp(Dim.EDGE);
+        LayoutParams sbl = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.CENTER_HORIZONTAL); // centred under the main bar
         sbl.topMargin = Ui.dp(Dim.BAR_BOTTOM + Dim.S0);
         head.addView(subBar, sbl);
         for (int i = 0; i < SUBS.length; i++) {
@@ -163,6 +181,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
                 float s = f && Focus.kb ? Focus.SCALE : 1f;
                 v.animate().scaleX(s).scaleY(s).setDuration(Focus.MS).start();
                 paintSub();
+                ui.removeCallbacks(subPauseR);
+                if (f && Focus.kb && idx != sub) { subPending = idx; ui.postDelayed(subPauseR, 350); } // like the main header: the page follows the focus once it rests
             });
             Press.click(t, Focus.SCALE, .94f, () -> selectSub(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL - 2 * Dim.S0));
@@ -174,9 +194,9 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         pills.setOrientation(LinearLayout.HORIZONTAL);
         pills.setGravity(Gravity.CENTER_VERTICAL);
         pills.setClipChildren(false);
-        LayoutParams pil = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.START);
-        pil.leftMargin = Ui.dp(Dim.EDGE);
-        pil.topMargin = Ui.dp(Dim.BAR_BOTTOM + Dim.S0 + Dim.CTRL + Dim.S2);
+        LayoutParams pil = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.END); // sort pills share the sub tab row: one DOWN less
+        pil.rightMargin = Ui.dp(Dim.EDGE);
+        pil.topMargin = Ui.dp(Dim.BAR_BOTTOM + Dim.S0);
         head.addView(pills, pil);
 
         // ---- mini player
@@ -353,16 +373,19 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         paintSub();
         page.scrollTo(0, 0);
         msg.setVisibility(GONE);
-        boolean b = i == SUB_BOOKS, v = i == SUB_VIDEOS;
-        page.setVisibility(b || v ? GONE : VISIBLE);
+        boolean b = i == SUB_BOOKS, v = i == SUB_VIDEOS, r = i == SUB_RADIO, pc = i == SUB_PODCASTS;
+        page.setVisibility(b || v || r || pc ? GONE : VISIBLE);
         books.setVisibility(b ? VISIBLE : GONE);
+        radio.setVisibility(r ? VISIBLE : GONE);
+        podcasts.setVisibility(pc ? VISIBLE : GONE);
         showVideos(v);
         amb.animate().alpha(i == SUB_RECENT ? 1f : 0f).setDuration(200).start();
         pills.removeAllViews();
+        ((LayoutParams) pills.getLayoutParams()).topMargin = Ui.dp(Dim.BAR_BOTTOM + Dim.S0); // back on the sub tab row
         pillLine.v.clear();
         subLine.v.clear();
         subLine.v.addAll(subTabs);
-        setHeadH(i == SUB_ALBUMS || i == SUB_BOOKS ? HEAD_PILLS : HEAD_H);
+        setHeadH(HEAD_H);
         removeAz();
         page.content.removeAllViews();
         lazy = null;
@@ -375,6 +398,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         else if (i == SUB_ARTISTS) buildArtists();
         else if (i == SUB_LISTS) buildLists();
         else if (i == SUB_BOOKS) books.activate();
+        else if (i == SUB_RADIO) radio.activate();
+        else if (i == SUB_PODCASTS) podcasts.activate();
         rebuildBlocks();
     }
 
@@ -384,6 +409,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         head.requestLayout();
         ((LayoutParams) page.getLayoutParams()).topMargin = Ui.dp(h);
         ((LayoutParams) books.getLayoutParams()).topMargin = Ui.dp(h);
+        ((LayoutParams) radio.getLayoutParams()).topMargin = Ui.dp(h);
+        ((LayoutParams) podcasts.getLayoutParams()).topMargin = Ui.dp(h);
         ((LayoutParams) msg.getLayoutParams()).topMargin = Ui.dp(h + Dim.S4);
         page.requestLayout();
     }
@@ -392,10 +419,11 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         blocks = new ArrayList<>();
         blocks.add(navLine);
         blocks.add(subLine);
-        if (!pillLine.v.isEmpty()) blocks.add(pillLine);
         if (sub == SUB_RECENT) { if (heroLine != null) blocks.add(heroLine); if (rows != null) blocks.add(rows); }
         else if (sub == SUB_BOOKS) blocks.add(books.block());
         else if (sub == SUB_VIDEOS) blocks.add(videosBlock);
+        else if (sub == SUB_RADIO) blocks.add(radio.block());
+        else if (sub == SUB_PODCASTS) blocks.add(podcasts.block());
         else if (lazy != null) { blocks.add(lazy); }
         blocks.add(miniLine);
         subLine.last = Math.max(0, Math.min(subLine.last, subLine.v.size() - 1));
@@ -404,12 +432,16 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
     /** Pills of the Hörbücher page are created by AudiobookView and put into the header row. */
     private void bookPill(List<View> list) {
         pills.removeAllViews();
+        ((LayoutParams) pills.getLayoutParams()).topMargin = Ui.dp(HEAD_H); // own row under the sub tabs: two wide pills would cover Radio / Podcasts
+        setHeadH(HEAD_PILLS);
+        subLine.v.removeAll(pillLine.v);
         pillLine.v.clear();
         for (View v : list) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL));
             if (pills.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
             pills.addView(v, lp);
             pillLine.v.add(v);
+            subLine.v.add(v);
         }
     }
 
@@ -430,6 +462,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             pills.addView(p, lp);
             ps.add(p);
             pillLine.v.add(p);
+            subLine.v.add(p);
         }
         Ico g = new Ico(act, compact ? Ico.LIST : Ico.GRID, Dim.ICON);
         g.setBackground(MusicUi.pillBg(false));
@@ -444,6 +477,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         gp.leftMargin = Ui.dp(Dim.S1);
         pills.addView(g, gp);
         pillLine.v.add(g);
+        subLine.v.add(g);
     }
 
     // ------------------------------------------------------------------ sub 0: Weiterhören + rows
@@ -455,11 +489,12 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         page.content.addView(wh, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.SQUARE + Dim.S2)));
         heroLine = new Dpad.Line();
         heroLine.onEnter = () -> page.smoothScrollTo(0, 0);
+        heroLine.last = 1; // focus starts on "Abspielen", not the cover
         wh.setVisibility(GONE);
 
         rows = new Dpad.Rows(page, Ui.dp(Dim.S0), Ui.dp(Dim.EDGE));
         rows.moved = this::windowSoon;
-        String[] titles = {"Zuletzt gehört", "Für dich", "Top 10 der Woche", "Neue Musikvideos"};
+        String[] titles = {"Zuletzt gehört", "Playlists", "Mixe", "Top 10 der Woche", "Neue Musikvideos"};
         for (String t : titles) {
             LinearLayout sec = new LinearLayout(act);
             sec.setOrientation(LinearLayout.VERTICAL);
@@ -469,7 +504,6 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             lab.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.ROW_TITLE_GAP), Ui.dp(Dim.EDGE), 0);
             sec.addView(lab, new LinearLayout.LayoutParams(-1, -2));
             FocusRow fr = new FocusRow(act, Ui.dp(Dim.EDGE), Ui.dp(Dim.EDGE));
-            fr.items.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.S3), Ui.dp(Dim.EDGE), Ui.dp(Dim.S4 + Dim.S3));
             fr.onMove = this::windowSoon;
             sec.addView(fr, new LinearLayout.LayoutParams(-1, -2));
             page.content.addView(sec, new LinearLayout.LayoutParams(-1, -2));
@@ -483,7 +517,9 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
     private void fillRecent() {
         if (sub != SUB_RECENT || rows == null || destroyed) return;
         View focused = act.getCurrentFocus();
-        int fi = -1;
+        int hi = heroLine.v.indexOf(focused), ri = -1; // where the focus was: hero button or card idx in a row (keyed by its section view)
+        View hadSec = null;
+        for (Dpad.Rows.R r : rows.rows) if (r.foc.indexOf(focused) >= 0) { hadSec = r.section; ri = r.foc.indexOf(focused); }
         for (int s = 0; s < sections.size(); s++) rowOf(s).items.removeAllViews();
         rows.rows.clear();
         heroLine.v.clear();
@@ -495,10 +531,11 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
 
         fillAlbumRow(0, recent);
         fillMixRow();
+        fillMixesRow();
         fillTopRow();
         fillVideoRow();
-        boolean any = hero != null;
-        for (int s = 0; s < sections.size(); s++) { boolean has = rowOf(s).items.getChildCount() > 0; sections.get(s).setVisibility(has ? VISIBLE : GONE); any |= has; }
+        boolean any = hero != null || !lists.isEmpty() || !top.isEmpty() || !newVideos.isEmpty();
+        for (int s = 0; s < sections.size(); s++) sections.get(s).setVisibility(rowOf(s).items.getChildCount() > 0 ? VISIBLE : GONE);
         for (int s = 0; s < sections.size(); s++) {
             FocusRow fr = rowOf(s);
             if (fr.items.getChildCount() == 0) continue;
@@ -517,7 +554,12 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             msg.setVisibility(VISIBLE);
         } else msg.setVisibility(GONE);
         rebuildBlocks();
-        if (focused == null || !focused.isAttachedToWindow()) focusDefault();
+        if (focused != null && !focused.isAttachedToWindow()) { // rebuilt under the user: same row, same card
+            if (hi >= 0 && !heroLine.v.isEmpty()) heroLine.v.get(Math.min(hi, heroLine.v.size() - 1)).requestFocus();
+            else if (hadSec != null) for (Dpad.Rows.R r : rows.rows) if (r.section == hadSec && !r.foc.isEmpty()) { r.foc.get(Math.min(ri, r.foc.size() - 1)).requestFocus(); break; }
+        }
+        View now = act.getCurrentFocus();
+        if (now == null || !now.isAttachedToWindow()) focusDefault();
     }
 
     private void buildHero(JSONObject al, boolean resume) {
@@ -569,7 +611,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         ptl.leftMargin = Ui.dp(Dim.S1);
         play.addView(pt, ptl);
         Focus.make(play, Dim.CTA / 2f);
-        Press.click(play, Focus.SCALE, .94f, () -> playAlbum(al, false));
+        Press.click(play, Focus.SCALE, .94f, () -> heroPlay(al, resume));
         btns.addView(play, new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTA)));
         Ico sh = MusicUi.round(act, Ico.SHUFFLE, Dim.CTRL, Dim.ICON, false);
         Press.click(sh, Focus.SCALE, .94f, () -> playAlbum(al, true));
@@ -604,11 +646,14 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         for (JSONObject al : list) {
             Jf.Item it = Jf.item(al);
             Dpad.Cell c = MusicUi.card(act, it, Dim.SQUARE, Dim.R_CARD, it.name, it.artist);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al));
+            Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al)); held(c.foc, al);
             c.wrap.setTag(c.foc);
             fr.items.addView(c.wrap, cardLp(fr));
         }
     }
+
+    /** OK held on an album / artist / playlist / mix tile: play, shuffle, next, queue. */
+    private void held(View v, JSONObject o) { v.setOnLongClickListener(x -> { AlbumView.tileMenu(act, jf, nav, ap, o); return true; }); }
 
     private LinearLayout.LayoutParams cardLp(FocusRow fr) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -618,17 +663,30 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
 
     private void fillMixRow() {
         FocusRow fr = rowOf(1);
+        addTile(fr, PhoneAlbum.likedItem()); // pinned first, like the phone's library
         for (JSONObject pl : lists) {
             Dpad.Cell c = playlistCard(pl, Dim.SQUARE);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> openList(pl));
+            Press.click(c.foc, Focus.SCALE, .94f, () -> openList(pl)); held(c.foc, pl);
             c.wrap.setTag(c.foc);
             fr.items.addView(c.wrap, cardLp(fr));
             if (fr.items.getChildCount() >= 12) break;
         }
     }
 
-    private void fillTopRow() {
+    private void addTile(FocusRow fr, JSONObject it) {
+        Dpad.Cell c = TvLibraryView.tile(act, it, Dim.SQUARE);
+        Press.click(c.foc, Focus.SCALE, .94f, () -> openTile(it)); held(c.foc, it);
+        c.wrap.setTag(c.foc);
+        fr.items.addView(c.wrap, cardLp(fr));
+    }
+
+    private void fillMixesRow() {
         FocusRow fr = rowOf(2);
+        for (int i = 0; i < PhoneAlbum.MIXES.length; i++) addTile(fr, PhoneAlbum.mixItem(i));
+    }
+
+    private void fillTopRow() {
+        FocusRow fr = rowOf(3);
         if (top.size() < 3) return; // a "top 10" of one or two albums is no chart
         int n = 0;
         for (JSONObject al : top) {
@@ -640,7 +698,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             OutlineNum num = new OutlineNum(act, String.valueOf(++n));
             wrap.addView(num, new LinearLayout.LayoutParams(num.widthPx(), Ui.dp(Dim.SQUARE)));
             Dpad.Cell c = MusicUi.card(act, it, Dim.SQUARE, Dim.R_CARD, null, null);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al));
+            Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al)); held(c.foc, al);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(Dim.SQUARE), Ui.dp(Dim.SQUARE));
             lp.leftMargin = -Ui.dp(Dim.S3);
             wrap.addView(c.wrap, lp);
@@ -651,7 +709,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
 
     /** "Neue Musikvideos": the newest videos as 16:9 cards; OK plays. */
     private void fillVideoRow() {
-        FocusRow fr = rowOf(3);
+        FocusRow fr = rowOf(4);
         for (Jf.Item it : newVideos) {
             String a = it.artist == null ? "" : it.artist;
             String name = a.isEmpty() || it.name.contains(" - ") ? it.name : a + " - " + it.name;
@@ -671,6 +729,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             LayoutParams lp = new LayoutParams(-1, -1);
             lp.topMargin = Ui.dp(HEAD_H - Dim.HEADER); // its own header sits under ours; its title and controls start below our strip
             addView(videos, indexOfChild(head), lp);
+            ((LibraryView) videos).hideHeader();
             if (resumed) videos.resume();
         }
         if (videos == null) return;
@@ -699,6 +758,14 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             if (dir == Dpad.UP) {
                 List<Zoner.Zone> z = lv.zones();
                 if (z.get(0).v.contains(f) || z.get(1).v.contains(f)) return false; // controls: up to the sub tabs
+                for (Zoner.Zone zz : z) { // header hidden here: the first shown zone's top line also leaves upwards, else focus would sit on nothing
+                    boolean vis = false;
+                    for (View v : zz.v) if (v.isShown()) vis = true;
+                    if (!vis) continue;
+                    int ix = zz.v.indexOf(f);
+                    if (ix >= 0 && (zz.cols == Integer.MAX_VALUE || ix < zz.cols)) return false;
+                    break;
+                }
             }
             lv.handleKey(new KeyEvent(KeyEvent.ACTION_DOWN, dir));
             return !(dir == Dpad.DOWN && act.getCurrentFocus() == f); // nothing below: on to the mini player
@@ -765,12 +832,12 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
 
     // ------------------------------------------------------------------ sub 1: album grid with A-Z bar
     /** Columns of the grids: as many cards of about the given size as fill the page width between the edges (the A-Z strip lives in the right edge band). */
-    private static int gridCols(int cardW) {
+    static int gridCols(int cardW) {
         return Math.max(1, Math.round((Ui.W - 2 * Dim.EDGE + Dim.GAP) / (float) (cardW + Dim.GAP)));
     }
 
     /** Card width for n columns: the cards stretch (or shrink) a little so the row ends exactly at the right edge. */
-    private static int gridSize(int n) {
+    static int gridSize(int n) {
         return (Ui.W - 2 * Dim.EDGE - (n - 1) * Dim.GAP) / n;
     }
 
@@ -801,7 +868,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             Jf.Item it = Jf.item(al);
             Dpad.Cell c = MusicUi.card(act, it, size, Dim.R_CARD, it.name, albumSort == 2 && it.year > 0 ? it.artist + " · " + it.year : it.artist);
             c.wrap.setPadding(0, Ui.dp(Dim.S2), 0, 0);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al));
+            Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al)); held(c.foc, al);
             return c;
         });
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
@@ -879,7 +946,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             Jf.Item it = Jf.item(ar);
             Dpad.Cell c = MusicUi.card(act, it, gridSize(gridCols(Dim.SQUARE)), Dim.R_CARD, it.name, null);
             c.wrap.setPadding(0, Ui.dp(Dim.S2), 0, 0);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> openArtist(ar));
+            Press.click(c.foc, Focus.SCALE, .94f, () -> openArtist(ar)); held(c.foc, ar);
             return c;
         });
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
@@ -901,20 +968,17 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         if (sub != SUB_LISTS) return;
         page.content.removeAllViews();
         removeAz();
-        if (lists.isEmpty()) {
-            msg.setText(listsLoaded ? "Keine Playlists vorhanden." : "Lädt …");
-            msg.setVisibility(VISIBLE);
-            lazy = null;
-            rebuildBlocks();
-            return;
-        }
         msg.setVisibility(GONE);
-        final List<JSONObject> list = lists;
+        final List<JSONObject> list = new ArrayList<>(); // Lieblingssongs pinned first, then the playlists, then the mixes
+        list.add(PhoneAlbum.likedItem());
+        list.addAll(lists);
+        for (int m = 0; m < PhoneAlbum.MIXES.length; m++) list.add(PhoneAlbum.mixItem(m));
         lazy = new Dpad.Lazy(act, page, list.size(), gridCols(Dim.SQUARE), Ui.dp(Dim.S2 + gridSize(gridCols(Dim.SQUARE)) + Dim.CAPTION_H + Dim.ROW_GAP), Ui.dp(Dim.GAP), Ui.dp(Dim.EDGE), Ui.dp(Dim.S1), Ui.dp(Dim.MINI_H + Dim.S3), i -> {
             JSONObject pl = list.get(i);
-            Dpad.Cell c = playlistCard(pl, gridSize(gridCols(Dim.SQUARE)));
+            boolean tile = pl.has("Mix") || "liked".equals(pl.optString("Id"));
+            Dpad.Cell c = tile ? TvLibraryView.tile(act, pl, gridSize(gridCols(Dim.SQUARE))) : playlistCard(pl, gridSize(gridCols(Dim.SQUARE)));
             c.wrap.setPadding(0, Ui.dp(Dim.S2), 0, 0);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> openList(pl));
+            Press.click(c.foc, Focus.SCALE, .94f, () -> { if (tile) openTile(pl); else openList(pl); }); held(c.foc, pl);
             return c;
         });
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
@@ -949,9 +1013,22 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
         });
     }
 
-    void openAlbum(JSONObject al) { openDetail(AlbumView.ALBUM, al); }
-    void openArtist(JSONObject ar) { openDetail(AlbumView.ARTIST, ar); }
+    @Override public Nav nav() { return nav; }
+    @Override public int tab() { return TAB; }
+    @Override public AudioPlayer ap() { return ap; }
+    @Override public void openAlbum(JSONObject al) { openDetail(AlbumView.ALBUM, al); }
+    @Override public void openArtist(JSONObject ar) { openDetail(AlbumView.ARTIST, ar); }
     void openList(JSONObject pl) { openDetail(AlbumView.PLAYLIST, pl); }
+    /** Lieblingssongs / a mix (tiles of TvLibraryView.tile). */
+    void openTile(JSONObject it) { openDetail(it.has("Mix") ? AlbumView.MIX : AlbumView.LIKED, it); }
+
+    /** "Abspielen" of the Weiterhören hero: same album playing = pause / play; a paused saved queue just continues (no restart at track 1). */
+    private void heroPlay(JSONObject al, boolean resume) {
+        AudioPlayer.Track c = ap.current();
+        if (c != null && al.optString("Id").equals(c.it.albumId)) ap.toggle();
+        else if (c != null && resume && !ap.wantsPlay()) ap.play();
+        else playAlbum(al, false);
+    }
 
     private final List<AlbumView> stack = new ArrayList<>();
 
@@ -965,7 +1042,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
     }
 
     /** Closes the top detail page (the one below it comes back). */
-    void closeDetail() {
+    @Override public void closeDetail() {
         if (detail == null) return;
         detailHost.removeView(detail);
         detail.destroy();
@@ -983,8 +1060,10 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
 
     void openNowPlaying() {
         if (np != null || !ap.hasTrack()) return;
+        if (ap.current().isBook() && act instanceof MainActivity) { ((MainActivity) act).openNowPlaying(); return; } // audiobook: BookPlayerView
         rememberFocus();
         np = new NowPlayingView(act, jf, ap, api, this::closeNowPlaying);
+        np.host = this;
         addView(np, new LayoutParams(-1, -1));
         if (resumed) np.resume();
         np.focusDefault();
@@ -1002,7 +1081,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
 
     // ------------------------------------------------------------------ mini player
     private void syncMini() {
-        boolean on = ap.hasTrack();
+        boolean on = false; // user wish 15.12.: the header's music pill is the only "now playing" display (OK or MENU opens the player)
         miniFade.setVisibility(on ? VISIBLE : GONE);
         mini.setVisibility(on ? VISIBLE : GONE);
         if (on) mini.bind(ap.current());
@@ -1106,8 +1185,10 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
     private void focusDefault() {
         if (destroyed) return;
         View v = null;
-        if (sub == SUB_RECENT && heroLine != null && !heroLine.v.isEmpty()) v = heroLine.v.get(0);
+        if (sub == SUB_RECENT && heroLine != null && !heroLine.v.isEmpty()) v = heroLine.v.get(Math.min(1, heroLine.v.size() - 1)); // "Abspielen"
         else if (sub == SUB_BOOKS) { books.focusFirst(); return; }
+        else if (sub == SUB_RADIO) { radio.focusFirst(); return; }
+        else if (sub == SUB_PODCASTS) { podcasts.focusFirst(); return; }
         else if (sub == SUB_VIDEOS && videos != null) { ((LibraryView) videos).focusStart(); return; }
         else if (lazy != null && lazy.count > 0) { lazy.focusIndex(0); return; }
         if (v == null) v = subTabs.get(sub);
@@ -1190,7 +1271,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener {
             return true;
         }
         if (az != null && f == az && detail == null) return azBlock.key(k, f);
-        return Dpad.dispatch(use, k, f) || true;
+        if (!Dpad.dispatch(use, k, f)) { if (detail != null) detail.firstFocus(); else focusDefault(); } // no block owns the focused view: back to a known spot
+        return true;
     }
 
     private List<Dpad.Block> withMini(List<Dpad.Block> l) {

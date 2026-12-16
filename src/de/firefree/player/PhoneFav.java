@@ -51,6 +51,8 @@ final class PhoneFav {
             try { jf.setFavorite(id, want); }
             catch (Exception e) {
                 MAIN.post(() -> {
+                    long[] cur = STATE.get(id);
+                    if (cur != null && cur[0] != (want ? 1 : 0)) return; // a newer toggle already decided the state (PH-26)
                     set(id, t, !want);
                     Toast.makeText(c, "Favorit konnte nicht gespeichert werden.", Toast.LENGTH_SHORT).show();
                 });
@@ -59,6 +61,7 @@ final class PhoneFav {
     }
 
     private static void set(String id, AudioPlayer.Track t, boolean v) {
+        if (STATE.size() > 300) { long now = System.currentTimeMillis(); STATE.values().removeIf(b -> now - b[1] > KEEP_MS); }
         STATE.put(id, new long[] {v ? 1 : 0, System.currentTimeMillis()});
         t.it.isFav = v;
         for (Listener l : new ArrayList<>(LISTENERS)) l.favChanged(id);

@@ -17,6 +17,12 @@ import android.view.ViewGroup;
 final class PhoneSwipe {
     private PhoneSwipe() {}
 
+    /** A touch within 24 dp of the left/right screen edge belongs to the system back gesture. */
+    private static boolean edge(View v, float rawX) {
+        int w = v.getResources().getDisplayMetrics().widthPixels, m = Ui.dp(24);
+        return rawX < m || rawX > w - m;
+    }
+
     static void queue(ViewGroup row, Runnable onQueue) {
         Label bg = new Label();
         row.setBackground(bg);
@@ -26,10 +32,11 @@ final class PhoneSwipe {
         row.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    st[0] = e.getRawX(); st[1] = e.getRawY(); st[2] = 0;
+                    st[0] = e.getRawX(); st[1] = e.getRawY(); st[2] = edge(v, st[0]) ? -1 : 0; // -1: starts at the screen edge (system back gesture)
                     v.animate().scaleX(.97f).scaleY(.97f).setDuration(80).start();
                     return false;
                 case MotionEvent.ACTION_MOVE: {
+                    if (st[2] < 0) return false;
                     float dx = e.getRawX() - st[0], dy = e.getRawY() - st[1];
                     if (st[2] == 0) {
                         if (Math.abs(dy) > slop) { release(row); return false; } // a vertical scroll: leave it to the list
@@ -77,10 +84,11 @@ final class PhoneSwipe {
         row.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    st[0] = e.getRawX(); st[1] = e.getRawY(); st[2] = 0;
+                    st[0] = e.getRawX(); st[1] = e.getRawY(); st[2] = edge(v, st[0]) ? -1 : 0; // -1: starts at the screen edge (system back gesture)
                     v.animate().scaleX(.97f).scaleY(.97f).setDuration(80).start();
                     return false;
                 case MotionEvent.ACTION_MOVE: {
+                    if (st[2] < 0) return false;
                     float dx = st[0] - e.getRawX(), dy = e.getRawY() - st[1]; // dx > 0 = to the left
                     if (st[2] == 0) {
                         if (Math.abs(dy) > slop) { release(row); return false; }
@@ -120,7 +128,17 @@ final class PhoneSwipe {
                             row.setLayoutParams(lp);
                         });
                         va.addListener(new android.animation.AnimatorListenerAdapter() {
-                            @Override public void onAnimationEnd(android.animation.Animator an) { onRemove.run(); }
+                            @Override public void onAnimationEnd(android.animation.Animator an) {
+                                onRemove.run();
+                                row.postDelayed(() -> { // removal failed or the row was recycled: bring it back instead of leaving a zero-height row (PH-23)
+                                    ViewGroup.LayoutParams l2 = row.getLayoutParams();
+                                    if (l2 == null || l2.height != 0) return;
+                                    l2.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                                    row.setLayoutParams(l2);
+                                    for (int i = 0; i < row.getChildCount(); i++) { View c = row.getChildAt(i); c.setTranslationX(0); c.setAlpha(1f); }
+                                    bg.armed = false; bg.progress = 0; bg.invalidateSelf();
+                                }, 600);
+                            }
                         });
                         va.start();
                         return true;

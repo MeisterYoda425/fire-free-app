@@ -1,0 +1,310 @@
+package de.firefree.player;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Local, spelling-forgiving music search: an index of all songs, albums, artists and playlists (name, album, artist, type).
+ * The scoring is plain Strings (JVM self-test in main()); the network/disk/Android side lives in {@link Net}.
+ * Words are folded one by one with AudioLogic.fold ("Don't" -> "dont", "Beyoncé" -> "beyonce").
+ */
+final class SearchIndex {
+    /** One entry. json = compact item JSON (what Track.of / Jf.item / PhoneAlbum need), kept as text. */
+    static final class E {
+        final String id, name, album, artist, type, json;
+        final int plays;
+        final String[] nw, aw, alw;
+        final String nameFold;
+
+        E(String id, String name, String album, String artist, String type, int plays, String json) {
+            this.id = id; this.name = name == null ? "" : name; this.album = album == null ? "" : album; this.artist = artist == null ? "" : artist;
+            this.type = type; this.plays = plays; this.json = json;
+            nw = words(this.name); aw = words(this.artist); alw = words(this.album);
+            nameFold = AudioLogic.fold(this.name);
+        }
+    }
+
+    final List<E> all = new ArrayList<>();
+
+    void add(E e) { all.add(e); }
+
+    static String[] words(String s) {
+        List<String> l = new ArrayList<>();
+        for (String p : (s == null ? "" : s).split("[^\\p{L}\\p{N}'’\\p{M}]+")) {
+            String f = AudioLogic.fold(p);
+            if (!f.isEmpty()) l.add(f);
+        }
+        return l.toArray(new String[0]);
+    }
+
+    /** Damerau-Levenshtein (adjacent swap = 1); cap + 1 when larger than cap. */
+    static int dist(String a, String b, int cap) {
+        if (Math.abs(a.length() - b.length()) > cap) return cap + 1;
+        int[] p2 = null, p = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) p[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int[] c = new int[b.length() + 1];
+            c[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                c[j] = Math.min(Math.min(p[j] + 1, c[j - 1] + 1), p[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1)) c[j] = Math.min(c[j], p2[j - 2] + 1);
+            }
+            p2 = p; p = c;
+        }
+        return Math.min(p[b.length()], cap + 1);
+    }
+
+    /** How well one query word fits one of the words: exact 100, prefix 80, inside 50, typo 40/30 (1/2 edits; 1 from 4 letters, 2 from 8). 0 = no. */
+    static int wordQ(String q, String[] ws) {
+        int best = 0, cap = q.length() >= 8 ? 2 : q.length() >= 4 ? 1 : 0;
+        for (String w : ws) {
+            int s;
+            if (w.equals(q)) return 100;
+            else if (w.startsWith(q)) s = 80;
+            else if (q.length() >= 3 && w.contains(q)) s = 50;
+            else if (cap > 0 && w.length() >= 3) { int d = dist(q, w, cap); s = d <= cap ? 50 - 10 * d : 0; }
+            else s = 0;
+            if (s > best) best = s;
+        }
+        return best;
+    }
+
+    /** 0 = no hit; else higher is better. Every query word must fit; name beats artist beats album; exact/prefix beat typos; plays break ties. */
+    static int score(String[] qw, E e) {
+        if (qw.length == 0) return 0;
+        int sum = 0;
+        for (String q : qw) {
+            int s = Math.max(wordQ(q, e.nw) * 10, Math.max(wordQ(q, e.aw) * 7, wordQ(q, e.alw) * 5));
+            if (s == 0) return 0;
+            sum += s;
+        }
+        int sc = sum / qw.length;
+        String qf = String.join("", qw);
+        if (e.nameFold.equals(qf)) sc += 600;
+        else if (e.nameFold.startsWith(qf)) sc += 200;
+        return sc + Math.min(e.plays, 50);
+    }
+
+    /** Best hits of one type (null = every type), best first. */
+    List<E> search(String query, String type, int limit) {
+        String[] qw = words(query);
+        final List<int[]> hit = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            E e = all.get(i);
+            if (type != null && !type.equals(e.type)) continue;
+            int s = score(qw, e);
+            if (s > 0) hit.add(new int[] {i, s});
+        }
+        Collections.sort(hit, (x, y) -> x[1] != y[1] ? y[1] - x[1] : x[0] - y[0]);
+        List<E> out = new ArrayList<>();
+        for (int i = 0; i < hit.size() && i < limit; i++) out.add(all.get(hit.get(i)[0]));
+        return out;
+    }
+
+    /** The song for a lyrics hit: same title and artist (folded), else the only song with that title, else "title - artist" file names in either order. */
+    E match(String artist, String title, String file) {
+        String ft = AudioLogic.fold(title), fa = AudioLogic.fold(artist), ff = AudioLogic.fold(file);
+        E byTitle = null;
+        int n = 0;
+        for (E e : all) {
+            if (!"Audio".equals(e.type)) continue;
+            if (!ft.isEmpty() && e.nameFold.equals(ft)) {
+                String ea = AudioLogic.fold(e.artist);
+                if (!fa.isEmpty() && (ea.equals(fa) || ea.contains(fa) || fa.contains(ea))) return e;
+                if (byTitle == null || e.plays > byTitle.plays) byTitle = e;
+                n++;
+            }
+        }
+        if (n == 1 || n > 1 && fa.isEmpty()) return byTitle;
+        if (!ff.isEmpty()) for (E e : all) {
+            if (!"Audio".equals(e.type)) continue;
+            String ea = AudioLogic.fold(e.artist);
+            if (ff.equals(e.nameFold + ea) || ff.equals(ea + e.nameFold)) return e;
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ network, disk cache, Android (only touched on the device)
+    static final class Net {
+        static volatile SearchIndex CUR;
+        private static volatile long loaded;
+        private static volatile boolean busy;
+        static final long MAX_AGE = 6L * 3600_000L;
+
+        static boolean ready() { return CUR != null && !CUR.all.isEmpty(); }
+
+        /** Loads the stored index at once and asks the server again when it is older than 6 h (force = pull-to-refresh). Background thread, returns at once. */
+        static void ensure(Jf jf, boolean force) {
+            if (busy || !force && CUR != null && System.currentTimeMillis() - loaded < MAX_AGE) return;
+            busy = true;
+            Thread t = new Thread(() -> {
+                try {
+                    final String key = DataCache.key(jf.user(), "searchindex", "v1");
+                    DataCache.of(jf.ctx.getFilesDir()).swr(key, "searchindex", force ? 0 : MAX_AGE, () -> build(jf), new DataCache.Sink() {
+                        @Override public void data(String json, boolean cached) {
+                            try { CUR = parse(json); loaded = System.currentTimeMillis(); } catch (Exception ignored) {}
+                        }
+                        @Override public void fail(boolean hadCache) {}
+                    });
+                } catch (Throwable ignored) {
+                } finally { busy = false; }
+            }, "ff-searchindex");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        private static final String[] KEEP = {"Id", "Name", "Type", "Album", "AlbumId", "AlbumArtist", "AlbumPrimaryImageTag", "ImageTags", "RunTimeTicks", "ChildCount", "ProductionYear"};
+
+        private static void page(Jf jf, String path, org.json.JSONArray out) throws Exception {
+            int total = Integer.MAX_VALUE;
+            for (int start = 0; start < total; start += 500) {
+                org.json.JSONObject o = new org.json.JSONObject(jf.http("GET", path + "&StartIndex=" + start + "&Limit=500", null));
+                org.json.JSONArray a = o.optJSONArray("Items");
+                if (a == null || a.length() == 0) break;
+                for (int i = 0; i < a.length(); i++) {
+                    org.json.JSONObject s = a.getJSONObject(i), k = new org.json.JSONObject();
+                    for (String key : KEEP) if (s.has(key)) k.put(key, s.get(key));
+                    org.json.JSONArray ar = s.optJSONArray("Artists");
+                    if (ar != null && ar.length() > 0) k.put("Artists", new org.json.JSONArray().put(ar.optString(0)));
+                    org.json.JSONObject ud = s.optJSONObject("UserData");
+                    if (ud != null && ud.optInt("PlayCount") > 0) k.put("UserData", new org.json.JSONObject().put("PlayCount", ud.optInt("PlayCount")));
+                    out.put(k);
+                }
+                total = o.optInt("TotalRecordCount", out.length());
+                if (a.length() < 500) break;
+            }
+        }
+
+        /** Songs, albums, artists (music scope) and playlists as one JSON array. Throws when the server cannot be reached. */
+        static String build(Jf jf) throws Exception {
+            org.json.JSONArray out = new org.json.JSONArray();
+            String u = "userId=" + jf.user();
+            MusicApi api = new MusicApi(jf);
+            String[] docs = {api.allAlbumsJson(), api.allArtistsJson()}, types = {"MusicAlbum", "MusicArtist"};
+            for (int d = 0; d < 2; d++) {
+                String doc = docs[d];
+                org.json.JSONArray a = new org.json.JSONObject(doc).optJSONArray("Items");
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    org.json.JSONObject s = a.getJSONObject(i), k = new org.json.JSONObject();
+                    for (String key : KEEP) if (s.has(key)) k.put(key, s.get(key));
+                    k.put("Type", types[d]);
+                    out.put(k);
+                }
+            }
+            page(jf, "/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName" + jf.musicScope() + MusicApi.ART, out);
+            try { page(jf, "/Items?" + u + "&IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName" + MusicApi.ART, out); } catch (Exception ignored) {}
+            return out.toString();
+        }
+
+        static SearchIndex parse(String json) throws Exception {
+            SearchIndex ix = new SearchIndex();
+            org.json.JSONArray a = new org.json.JSONArray(json);
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                String type = o.optString("Type");
+                org.json.JSONArray ar = o.optJSONArray("Artists");
+                String artist = "Audio".equals(type) && ar != null && ar.length() > 0 ? ar.optString(0) : o.optString("AlbumArtist", "");
+                org.json.JSONObject ud = o.optJSONObject("UserData");
+                ix.add(new E(o.optString("Id"), o.optString("Name"), "Audio".equals(type) ? o.optString("Album", "") : "", artist, type, ud == null ? 0 : ud.optInt("PlayCount"), o.toString()));
+            }
+            return ix;
+        }
+
+        /** Index of the downloaded songs (works without the server). */
+        static SearchIndex downloaded(android.content.Context c) {
+            SearchIndex ix = new SearchIndex();
+            for (DownloadLogic.Entry d : Downloads.done(c)) {
+                if (!d.isAudio()) continue;
+                String json = d.raw;
+                try {
+                    if (json == null || json.isEmpty()) {
+                        org.json.JSONObject o = new org.json.JSONObject().put("Id", d.id).put("Name", d.title).put("Album", d.album == null ? "" : d.album)
+                                .put("AlbumArtist", d.albumArtist == null ? "" : d.albumArtist).put("AlbumId", d.albumId).put("Type", "Audio")
+                                .put("Artists", new org.json.JSONArray().put(d.artist == null ? "" : d.artist)).put("RunTimeTicks", d.runMs * 10_000L);
+                        json = o.toString();
+                    }
+                } catch (Exception ex) { continue; }
+                ix.add(new E(d.id, d.title, d.album, d.artist, "Audio", 0, json));
+            }
+            return ix;
+        }
+
+        /** The track with its media sources (the index only holds names and ids): fetched unless it is downloaded; `then` runs on the main thread. */
+        static void full(android.content.Context c, Jf jf, AudioPlayer.Track t, java.util.function.Consumer<AudioPlayer.Track> then) {
+            final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+            if (t.raw == null || t.raw.has("MediaSources") || Downloads.isDone(c, t.id())) { then.accept(t); return; }
+            Thread th = new Thread(() -> {
+                AudioPlayer.Track f = t;
+                try {
+                    List<org.json.JSONObject> l = new MusicApi(jf).list("/Items?userId=" + jf.user() + "&Ids=" + t.id() + "&Fields=MediaSources,Genres" + MusicApi.ART);
+                    if (!l.isEmpty()) f = AudioPlayer.Track.of(l.get(0));
+                } catch (Exception ignored) {}
+                final AudioPlayer.Track r = f;
+                ui.post(() -> then.accept(r));
+            }, "ff-full");
+            th.setDaemon(true);
+            th.start();
+        }
+
+        /** statusUrl pref, else http://<jellyfin host>:8095/status.json (same rule as the now-playing screen). */
+        static String statusUrl(Jf jf) {
+            String s = jf.prefs.getString("statusUrl", "");
+            if (!s.isEmpty()) return s;
+            try {
+                java.net.URI u = new java.net.URI(Jf.base);
+                return u.getHost() == null ? null : "http://" + u.getHost() + ":8095/status.json";
+            } catch (Exception e) { return null; }
+        }
+
+        private static volatile boolean noLyricSearch; // the server answered 404 once: no more asking this session
+
+        /** GET <server origin>/lyrics/search; no token, 4 s, no redirects. null = not available (404 / unreachable); the array otherwise. */
+        static org.json.JSONArray lyrics(Jf jf, String q) {
+            if (noLyricSearch) return null;
+            try {
+                String w = Lyrics.wordsUrl(statusUrl(jf), "a");
+                if (w == null) return null;
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(w.substring(0, w.length() - "/words/a".length()) + "/lyrics/search?limit=20&q="
+                        + java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
+                try {
+                    c.setConnectTimeout(3000);
+                    c.setReadTimeout(4000);
+                    c.setInstanceFollowRedirects(false);
+                    int code = c.getResponseCode();
+                    if (code == 404) { noLyricSearch = true; return null; }
+                    if (code != 200) return null;
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    try (java.io.InputStream in = c.getInputStream()) { for (int r; (r = in.read(buf)) > 0 && bo.size() < (1 << 20); ) bo.write(buf, 0, r); }
+                    return new org.json.JSONArray(bo.toString("UTF-8"));
+                } finally { c.disconnect(); }
+            } catch (Exception e) { return null; }
+        }
+    }
+
+    public static void main(String[] x) {
+        SearchIndex ix = new SearchIndex();
+        ix.add(new E("1", "Don't Stop Me Now", "Jazz", "Queen", "Audio", 5, "{}"));
+        ix.add(new E("2", "Linkin Park", "", "", "MusicArtist", 0, "{}"));
+        ix.add(new E("3", "Halo", "I Am... Sasha Fierce", "Beyoncé", "Audio", 0, "{}"));
+        ix.add(new E("4", "Beyoncé", "", "", "MusicArtist", 0, "{}"));
+        ix.add(new E("5", "Numb", "Meteora", "Linkin Park", "Audio", 0, "{}"));
+        ix.add(new E("6", "Stop", "", "Spice Girls", "Audio", 0, "{}"));
+        ix.add(new E("7", "Bohemian Rhapsody", "A Night at the Opera", "Queen", "Audio", 0, "{}"));
+        assert ix.search("dont stop", null, 5).get(0).id.equals("1") : "apostrophe";
+        assert ix.search("Don't Stop", "Audio", 5).get(0).id.equals("1");
+        assert ix.search("linkn park", "MusicArtist", 5).get(0).id.equals("2") : "typo";
+        assert ix.search("linkn park", null, 5).get(0).id.equals("2") : "artist exact beats song by artist";
+        assert ix.search("beyonce", null, 5).get(0).id.equals("4") && ix.search("beyonce", "Audio", 5).get(0).id.equals("3") : "accents";
+        assert ix.search("bohemain rapsody", null, 5).get(0).id.equals("7") : "two typos, swap";
+        assert ix.search("stop", "Audio", 5).get(0).id.equals("6") : "exact name beats prefix/inside";
+        assert ix.search("queen bohem", null, 5).get(0).id.equals("7") : "artist + name prefix";
+        assert ix.search("zzzz", null, 5).isEmpty() && ix.search("", null, 5).isEmpty();
+        assert ix.search("sto", null, 5).size() >= 2 : "prefix";
+        assert dist("linkn", "linkin", 2) == 1 && dist("teh", "the", 2) == 1 && dist("abc", "xyz", 2) == 3;
+        assert ix.match("queen", "Don't stop me now", "").id.equals("1") && ix.match("", "numb", "").id.equals("5") && ix.match("x", "nothing", "") == null;
+        assert ix.match("", "x", "Stop - Spice Girls").id.equals("6") : "file name 'title - artist'";
+        System.out.println("SearchIndex OK");
+    }
+}

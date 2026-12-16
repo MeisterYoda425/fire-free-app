@@ -209,6 +209,8 @@ final class Lyrics {
     static String fetchWords(String statusUrl, String id) throws java.io.IOException {
         String url = wordsUrl(statusUrl, id);
         if (url == null) return null;
+        String local = Downloads.wordsLocal(id); // stored with the download
+        if (local != null) return local;
         long dead = System.nanoTime() + 4_000_000_000L;
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         try {

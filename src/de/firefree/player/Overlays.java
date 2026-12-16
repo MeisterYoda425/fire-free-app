@@ -94,7 +94,15 @@ final class Overlays {
             col.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.U38)));
             focusables.add(row);
         }
-        ScrollView sv = new ScrollView(a);
+        ScrollView sv = new ScrollView(a) { // stays clipped when showOverlay runs Ui.noClip: long menus scroll inside their box
+            @Override public void setClipChildren(boolean c) { super.setClipChildren(true); }
+            @Override protected void dispatchDraw(android.graphics.Canvas c) {
+                c.save();
+                c.clipRect(getScrollX(), getScrollY(), getScrollX() + getWidth(), getScrollY() + getHeight());
+                super.dispatchDraw(c);
+                c.restore();
+            }
+        };
         sv.setVerticalScrollBarEnabled(false);
         sv.addView(col, new FrameLayout.LayoutParams(-1, -2));
         sv.setBackground(Glass.menu(Dim.R_PANEL));
@@ -123,8 +131,15 @@ final class Overlays {
         String u = jf.userName();
         rows.add(new Row(u.isEmpty() ? "Angemeldet" : u, null, null).checked(true));
         rows.add(new Row("Einstellungen", null, () -> openSettings(a)).icon(IconView.GEAR).first());
+        rows.add(new Row("Vom Handy übernehmen", null, () -> Handoff.pullToTv(a, nav, jf)));
         rows.add(new Row("Server hinzufügen", "+", nav::addServer));
-        rows.add(new Row("Abmelden", null, nav::logout).color(0xFFFF5B50));
+        rows.add(new Row("Abmelden", null, () -> { // asks first: one slip of OK would end the session
+            List<Row> ask = new ArrayList<>();
+            ask.add(Row.head("Wirklich abmelden?"));
+            ask.add(new Row("Abbrechen", null, null).first());
+            ask.add(new Row("Abmelden", null, nav::logout).color(0xFFFF5B50));
+            nav.showOverlay(menu(a, nav, ask, Dim.PANEL_W, -1, 35, Dim.BAR_BOTTOM, 260));
+        }).color(0xFFFF5B50));
         return menu(a, nav, rows, Dim.PANEL_W, -1, 35, Dim.BAR_BOTTOM, 260); // hangs right under the header bar
     }
 }

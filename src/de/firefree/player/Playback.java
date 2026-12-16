@@ -50,6 +50,7 @@ final class Playback {
         long maxBitrate = 80_000_000L;
         int audioIndex = -1, subtitleIndex = -1; // audio: -1 = server default; subtitles: -1 = none (always sent)
         boolean audioKeepsDirect; // audioIndex is only a default from the settings: direct play stays allowed (the player picks the track)
+        boolean exo; // the DeviceProfile for ExoPlayer (MKV with Dolby audio, AV1, VP9 in mp4) instead of the MediaPlayer one
         int capW, capH; // screen size: a transcode that encodes the video anyway is not made bigger than this
     }
 
@@ -59,6 +60,8 @@ final class Playback {
         long runTicks, posTicks; // posTicks: the saved resume position on the server
         Trick trick; // trickplay thumbnails (Jellyfin 10.9+), null if the server has none
         boolean episode;
+        boolean blocked; // child mode: the title is above the limit
+        boolean failed; // placeholder after a failed request: the player asks again later
         final List<Chapter> chapters = new ArrayList<>();
         final List<Stream> audio = new ArrayList<>(), subs = new ArrayList<>(); // from the item, for the default tracks of the settings
     }
@@ -125,6 +128,19 @@ final class Playback {
         } catch (Exception e) {
             Log.w(TAG, "MediaCodecList: " + e);
         }
+        // No decoder for DTS / TrueHD here, but the TV or soundbar may take the bitstream over HDMI (ExoPlayer passes it through).
+        if (android.os.Build.VERSION.SDK_INT >= 29) try {
+            android.media.AudioAttributes aa = new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build();
+            int[][] enc = {{android.media.AudioFormat.ENCODING_DTS, 0}, {android.media.AudioFormat.ENCODING_DOLBY_TRUEHD, 1}};
+            for (int[] e : enc) {
+                android.media.AudioFormat f = new android.media.AudioFormat.Builder().setEncoding(e[0]).setSampleRate(48000)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_5POINT1).build();
+                if (android.media.AudioTrack.isDirectPlaybackSupported(f, aa)) { caps.audio.add(e[1] == 0 ? "dts" : "truehd"); caps.maxChannels = Math.max(caps.maxChannels, 6); }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "passthrough: " + e);
+        }
         for (Map.Entry<String, int[]> e : video.entrySet()) {
             int[] m = e.getValue();
             caps.video.add(new DeviceProfile.Video(e.getKey(), m[0], m[1], m[2], m[3]));
@@ -143,6 +159,7 @@ final class Playback {
         Info i = new Info();
         Jf.Item it = Jf.item(o);
         i.runTicks = it.runTicks;
+        i.blocked = RatingFilter.max < RatingFilter.ALL && RatingFilter.filter(java.util.Collections.singletonList(it)).isEmpty();
         i.posTicks = it.posTicks;
         i.seriesId = it.seriesId;
         i.seasonId = it.seasonId;
@@ -279,7 +296,7 @@ final class Playback {
                 .put("AllowVideoStreamCopy", true)
                 .put("AllowAudioStreamCopy", true)
                 .put("AutoOpenLiveStream", false)
-                .put("DeviceProfile", new JSONObject(DeviceProfile.build(caps, o.maxBitrate)));
+                .put("DeviceProfile", new JSONObject(DeviceProfile.build(caps, o.maxBitrate, o.exo)));
         if (o.audioIndex >= 0) body.put("AudioStreamIndex", o.audioIndex);
         body.put("SubtitleStreamIndex", o.subtitleIndex); // -1 = none: without it the server picks a default track and may burn it in
         JSONObject r = new JSONObject(call("POST", "/Items/" + id + "/PlaybackInfo?userId=" + jf.user(), body.toString(), 30_000));
@@ -341,7 +358,7 @@ final class Playback {
     }
 
     // ---- reports (the caller runs these on one single-thread executor, so they arrive in order)
-    private void report(String path, String id, Plan p, long posTicks, boolean paused, String event, int audio, int sub) {
+    private boolean report(String path, String id, Plan p, long posTicks, boolean paused, String event, int audio, int sub) {
         try {
             JSONObject b = new JSONObject()
                     .put("ItemId", id)
@@ -355,14 +372,28 @@ final class Playback {
             if (audio >= 0) b.put("AudioStreamIndex", audio);
             if (sub >= 0) b.put("SubtitleStreamIndex", sub);
             call("POST", path, b.toString(), 8000);
+            return true;
         } catch (Exception e) {
             Log.w(TAG, "report " + path + ": " + e.getMessage());
+            return false; // the caller queues the position for later
         }
     }
 
-    void started(String id, Plan p, long posTicks, int audio, int sub) { report("/Sessions/Playing", id, p, posTicks, false, null, audio, sub); }
-    void progress(String id, Plan p, long posTicks, boolean paused, String event, int audio, int sub) { report("/Sessions/Playing/Progress", id, p, posTicks, paused, event, audio, sub); }
-    void stopped(String id, Plan p, long posTicks) { report("/Sessions/Playing/Stopped", id, p, posTicks, false, null, -1, -1); }
+    boolean started(String id, Plan p, long posTicks, int audio, int sub) { return report("/Sessions/Playing", id, p, posTicks, false, null, audio, sub); }
+    boolean progress(String id, Plan p, long posTicks, boolean paused, String event, int audio, int sub) { return report("/Sessions/Playing/Progress", id, p, posTicks, paused, event, audio, sub); }
+    /** Ends the server's transcode of a plan that never played, without a Stopped report (that would store position 0 as the resume point). */
+    void dropEncoding(Plan p) {
+        try { call("DELETE", "/Videos/ActiveEncodings?deviceId=" + jf.deviceId + "&playSessionId=" + p.playSessionId, null, 8000); } catch (Exception ignored) {}
+    }
+
+    boolean stopped(String id, Plan p, long posTicks) { return report("/Sessions/Playing/Stopped", id, p, posTicks, false, null, -1, -1); }
+
+    /** A position that waited in ProgressQueue (no session any more): a played item is marked played, else a Stopped report stores the position. Throws on failure. */
+    void late(String id, long posTicks, boolean played) throws Exception {
+        if (played) { jf.setPlayed(id, true); return; }
+        JSONObject b = new JSONObject().put("ItemId", id).put("MediaSourceId", id).put("PositionTicks", Math.max(0, posTicks)).put("PlayMethod", "DirectPlay");
+        call("POST", "/Sessions/Playing/Stopped", b.toString(), 8000);
+    }
 
     /** Intro/Recap/Outro/Preview segments (Jellyfin 10.10+). Empty when the server has none or no such endpoint (404). */
     List<PlayerLogic.Segment> segments(String itemId) {

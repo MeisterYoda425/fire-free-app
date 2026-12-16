@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.content.Intent;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -48,6 +50,16 @@ final class PhoneSearch extends Screen {
     private int run, lastOver;
     private android.view.ViewTreeObserver.OnGlobalLayoutListener layoutWatch;
     private boolean destroyed, opened;
+    // results per source: server (srv*), local fuzzy index (loc*), downloads (dl), lyrics server (lyr); a source counts only for the term it answered
+    private volatile boolean offline;
+    private String srvTerm = "", locTerm = "", lyrTerm = "";
+    private List<Jf.Item> srvItems = new ArrayList<>();
+    private List<JSONObject> srvPeople = new ArrayList<>(), srvSongs = new ArrayList<>(), srvAlbums = new ArrayList<>(), srvArtists = new ArrayList<>();
+    private List<JSONObject> locSongs = new ArrayList<>(), locAlbums = new ArrayList<>(), locArtists = new ArrayList<>(), locLists = new ArrayList<>();
+    private List<JSONObject> dlSongs = new ArrayList<>(), lyr = new ArrayList<>(), curLists = new ArrayList<>(), curLyr = new ArrayList<>();
+    private MicView mic;
+    private android.speech.SpeechRecognizer sr;
+    private boolean listening;
 
     private static int mix(int x, int y, float t) {
         return Color.rgb(Math.round(Color.red(x) * (1 - t) + Color.red(y) * t), Math.round(Color.green(x) * (1 - t) + Color.green(y) * t),
@@ -91,7 +103,7 @@ final class PhoneSearch extends Screen {
         mag.setColor(Ui.INK3);
         fw.addView(mag, new FrameLayout.LayoutParams(Ui.dp(40), -1, Gravity.START));
         input = new EditText(a);
-        input.setHint("Filme, Serien, Menschen");
+        input.setHint("Filme, Serien, Musik …");
         input.setHintTextColor(Ui.INK3);
         input.setTextColor(Ui.TEXT);
         input.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.dp(P.T_BODY + 1));
@@ -99,14 +111,20 @@ final class PhoneSearch extends Screen {
         input.setIncludeFontPadding(false);
         input.setBackground(null);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        input.setPadding(Ui.dp(40), 0, Ui.dp(P.S2), 0);
+        input.setPadding(Ui.dp(40), 0, Ui.dp(44), 0);
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
             @Override public void onTextChanged(CharSequence s, int x, int y, int z) {}
-            @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.postDelayed(go, 300); }
+            @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.postDelayed(go, 300); ui.removeCallbacks(loc); ui.postDelayed(loc, 150); }
         });
-        input.setOnEditorActionListener((v, act, e) -> { ui.removeCallbacks(go); query(); remember(); hideKeyboard(); return true; });
+        input.setOnEditorActionListener((v, act, e) -> { ui.removeCallbacks(go); query(); runLocal(); remember(); hideKeyboard(); return true; });
         fw.addView(input, new FrameLayout.LayoutParams(-1, -1));
+        if (android.speech.SpeechRecognizer.isRecognitionAvailable(a)) { // no recognizer on the device: no button
+            mic = new MicView(a);
+            mic.setContentDescription("Spracheingabe");
+            PhoneLogin.tap(mic, this::micTap);
+            fw.addView(mic, new FrameLayout.LayoutParams(Ui.dp(44), -1, Gravity.END));
+        }
         LayoutParams il = new LayoutParams(-1, barH, Gravity.TOP | Gravity.START);
         il.leftMargin = Ui.dp(P.EDGE + 44 + P.S1);
         il.rightMargin = Ui.dp(P.EDGE);
@@ -123,10 +141,76 @@ final class PhoneSearch extends Screen {
             if (over != lastOver) { lastOver = over; page.setPadding(0, 0, 0, over); }
         };
         getViewTreeObserver().addOnGlobalLayoutListener(layoutWatch);
+        SearchIndex.Net.ensure(jf, false);
         showGenres();
     }
 
     private final Runnable go = this::query;
+    private final Runnable loc = this::runLocal;
+
+    // ------------------------------------------------------------------ voice input (offline recognizer preferred)
+    /** A microphone drawn by hand (no icon of it exists); red while listening. */
+    private static final class MicView extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        boolean on;
+        MicView(Context c) { super(c); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), u = Ui.dp(1), cx = w / 2;
+            p.setColor(on ? 0xFFFF5A5A : Ui.INK3);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            c.drawRoundRect(cx - 3.5f * u, h / 2 - 9 * u, cx + 3.5f * u, h / 2 + 2 * u, 3.5f * u, 3.5f * u, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(1.6f * u);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            c.drawArc(cx - 7 * u, h / 2 - 8 * u, cx + 7 * u, h / 2 + 6 * u, 0, 180, false, p);
+            c.drawLine(cx, h / 2 + 6 * u, cx, h / 2 + 10 * u, p);
+        }
+    }
+
+    private void micTap() {
+        if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            a.requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, 4711);
+            return;
+        }
+        if (listening) { if (sr != null) sr.stopListening(); return; }
+        try {
+            if (sr == null) {
+                sr = android.speech.SpeechRecognizer.createSpeechRecognizer(a);
+                sr.setRecognitionListener(new android.speech.RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle b) {}
+                    @Override public void onBeginningOfSpeech() {}
+                    @Override public void onRmsChanged(float v) {}
+                    @Override public void onBufferReceived(byte[] b) {}
+                    @Override public void onEndOfSpeech() {}
+                    @Override public void onEvent(int t, Bundle b) {}
+                    @Override public void onError(int e) { micState(false); }
+                    @Override public void onPartialResults(Bundle b) { heard(b, false); }
+                    @Override public void onResults(Bundle b) { heard(b, true); micState(false); }
+                });
+            }
+            hideKeyboard();
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "de-DE")
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+            micState(true);
+            sr.startListening(i);
+        } catch (Exception e) { micState(false); }
+    }
+
+    private void micState(boolean on) { listening = on; if (mic != null) { mic.on = on; mic.invalidate(); } }
+
+    private void heard(Bundle b, boolean fin) {
+        ArrayList<String> l = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+        if (l == null || l.isEmpty() || destroyed) return;
+        input.setText(l.get(0));
+        input.setSelection(input.getText().length());
+        if (fin) { ui.removeCallbacks(go); query(); runLocal(); remember(); }
+    }
+
+    /** PhoneActivity.onRequestPermissionsResult hands the microphone answer here. */
+    void onPermission(boolean granted) { if (granted) micTap(); }
 
     private void showKeyboard() {
         input.requestFocus();
@@ -145,20 +229,89 @@ final class PhoneSearch extends Screen {
         if (term.isEmpty()) { showGenres(); return; }
         final String key = DataCache.key(jf.user(), "search", term.toLowerCase(java.util.Locale.ROOT));
         // the last answer for the same term shows at once (any age); the server is always asked again, a differing answer replaces it
-        io.execute(() -> DataCache.of(jf.ctx.getFilesDir()).swr(key, "search", 0, () -> searchJson(term), new DataCache.Sink() {
+        io.execute(() -> { if (g != run) return; DataCache.of(jf.ctx.getFilesDir()).swr(key, "search", 0, () -> searchJson(term), new DataCache.Sink() { // a query already replaced by a newer one is dropped before it starts (PH-41)
             @Override public void data(String json, boolean cached) {
                 try {
                     JSONObject o = new JSONObject(json);
                     List<Jf.Item> items = Jf.parse(o.optJSONArray("i") == null ? null : o.optJSONArray("i").toString());
-                    List<JSONObject> people = MusicApi.items(o.optJSONArray("p")), albums = MusicApi.items(o.optJSONArray("al")), artists = MusicApi.items(o.optJSONArray("ar"));
-                    List<AudioPlayer.Track> songs = new ArrayList<>();
-                    for (JSONObject t : MusicApi.items(o.optJSONArray("s"))) songs.add(AudioPlayer.Track.of(t));
-                    ui.post(() -> { if (g == run && !destroyed) showResults(items, people, songs, albums, artists); });
+                    List<JSONObject> people = MusicApi.items(o.optJSONArray("p")), albums = MusicApi.items(o.optJSONArray("al")), artists = MusicApi.items(o.optJSONArray("ar")), songs = MusicApi.items(o.optJSONArray("s"));
+                    ui.post(() -> {
+                        if (g != run || destroyed) return;
+                        srvItems = items; srvPeople = people; srvSongs = songs; srvAlbums = albums; srvArtists = artists; srvTerm = term; offline = false;
+                        render();
+                    });
                 } catch (Exception ignored) {}
             }
 
-            @Override public void fail(boolean hadCache) {}
-        }));
+            @Override public void fail(boolean hadCache) {
+                if (hadCache) return; // the cached answer stays on screen
+                ui.post(() -> { if (g == run && !destroyed) { offline = true; render(); } });
+            }
+        }); });
+        if (term.length() >= 3) io.execute(() -> { if (g != run) return; // lyrics: a section only when the server knows /lyrics/search and a hit is a song of the index
+            org.json.JSONArray hits = SearchIndex.Net.lyrics(jf, term);
+            SearchIndex ix = SearchIndex.Net.CUR;
+            List<JSONObject> out = new ArrayList<>();
+            for (int i = 0; hits != null && ix != null && i < hits.length() && out.size() < 10; i++) {
+                JSONObject h = hits.optJSONObject(i);
+                if (h == null) continue;
+                SearchIndex.E e = ix.match(h.optString("artist"), h.optString("title"), h.optString("file"));
+                try { if (e != null) out.add(new JSONObject().put("title", e.name).put("artist", e.artist).put("snippet", h.optString("snippet")).put("_t", e.json)); } catch (Exception ignored) {}
+            }
+            ui.post(() -> { if (g == run && !destroyed) { lyr = out; lyrTerm = term; render(); } });
+        });
+    }
+
+    /** Instant results while typing: the local fuzzy index (songs, albums, artists, playlists) and the downloaded songs. */
+    private void runLocal() {
+        final String term = input.getText().toString().trim();
+        if (term.isEmpty()) return;
+        io.execute(() -> {
+            List<JSONObject> s1 = new ArrayList<>(), al = new ArrayList<>(), ar = new ArrayList<>(), pl = new ArrayList<>(), dl = new ArrayList<>();
+            SearchIndex ix = SearchIndex.Net.CUR;
+            if (ix != null) {
+                objs(ix.search(term, "Audio", 8), s1); objs(ix.search(term, "MusicAlbum", 12), al);
+                objs(ix.search(term, "MusicArtist", 12), ar); objs(ix.search(term, "Playlist", 8), pl);
+            }
+            objs(SearchIndex.Net.downloaded(a).search(term, "Audio", 30), dl);
+            ui.post(() -> {
+                if (destroyed || !term.equals(input.getText().toString().trim())) return;
+                locSongs = s1; locAlbums = al; locArtists = ar; locLists = pl; dlSongs = dl; locTerm = term;
+                render();
+            });
+        });
+    }
+
+    private static void objs(List<SearchIndex.E> l, List<JSONObject> out) {
+        for (SearchIndex.E e : l) try { out.add(new JSONObject(e.json)); } catch (Exception ignored) {}
+    }
+
+    private static List<JSONObject> merge(List<JSONObject> first, List<JSONObject> then) {
+        java.util.LinkedHashMap<String, JSONObject> m = new java.util.LinkedHashMap<>();
+        for (JSONObject o : first) m.put(o.optString("Id"), o);
+        for (JSONObject o : then) if (!m.containsKey(o.optString("Id"))) m.put(o.optString("Id"), o);
+        return new ArrayList<>(m.values());
+    }
+
+    /** Local fuzzy hits first (they come at once), the server's after them without doubles. Offline only the downloaded songs count. */
+    private void render() {
+        String term = input.getText().toString().trim();
+        if (term.isEmpty() || destroyed) return;
+        boolean s = srvTerm.equals(term), l = locTerm.equals(term);
+        if (!s && !l) return;
+        if (offline && !l) return;
+        List<JSONObject> songs, albums, artists;
+        if (offline) { songs = dlSongs; albums = artists = new ArrayList<>(); curLists = new ArrayList<>(); curLyr = new ArrayList<>(); }
+        else {
+            songs = merge(l ? locSongs : new ArrayList<>(), s ? srvSongs : new ArrayList<>());
+            albums = merge(l ? locAlbums : new ArrayList<>(), s ? srvAlbums : new ArrayList<>());
+            artists = merge(l ? locArtists : new ArrayList<>(), s ? srvArtists : new ArrayList<>());
+            curLists = l ? locLists : new ArrayList<>();
+            curLyr = lyrTerm.equals(term) ? lyr : new ArrayList<>();
+        }
+        List<AudioPlayer.Track> tr = new ArrayList<>();
+        for (JSONObject o : songs) tr.add(AudioPlayer.Track.of(o));
+        showResults(s && !offline ? srvItems : new ArrayList<>(), s && !offline ? srvPeople : new ArrayList<>(), tr, albums, artists);
     }
 
     /** All searches of one term as one document (the cache stores this); throws when every request failed, so nothing half is stored. */
@@ -177,8 +330,8 @@ final class PhoneSearch extends Screen {
         MusicApi api = new MusicApi(jf);
         String enc = URLEncoder.encode(term, "UTF-8"), u = "userId=" + jf.user() + "&searchTerm=" + enc;
         try { for (JSONObject t : api.list("/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&Limit=8&Fields=MediaSources,Genres" + MusicApi.ART)) songs.put(t); ok = true; } catch (Exception ignored) {}
-        try { for (JSONObject t : api.list("/Items?" + u + "&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=12&Fields=ChildCount" + MusicApi.ART)) albums.put(t); ok = true; } catch (Exception ignored) {}
-        try { for (JSONObject t : api.list("/Artists?" + u + "&Limit=12" + MusicApi.ART)) artists.put(t); ok = true; } catch (Exception ignored) {}
+        try { for (JSONObject t : api.list("/Items?" + u + "&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=12" + jf.musicScope() + "&Fields=ChildCount" + MusicApi.ART)) albums.put(t); ok = true; } catch (Exception ignored) {}
+        try { for (JSONObject t : api.list("/Artists/AlbumArtists?" + u + "&Limit=12" + jf.musicScope() + MusicApi.ART)) artists.put(t); ok = true; } catch (Exception ignored) {}
         if (!ok) throw new Exception("offline");
         return o.put("s", songs).put("al", albums).put("ar", artists).toString();
     }
@@ -373,7 +526,7 @@ final class PhoneSearch extends Screen {
     private void showResults(List<Jf.Item> items0, List<JSONObject> people0, List<AudioPlayer.Track> songs0, List<JSONObject> albums0, List<JSONObject> artists0) {
         reshow = () -> showResults(items0, people0, songs0, albums0, artists0);
         reset();
-        boolean any = !items0.isEmpty() || !people0.isEmpty() || !songs0.isEmpty() || !albums0.isEmpty() || !artists0.isEmpty();
+        boolean any = !items0.isEmpty() || !people0.isEmpty() || !songs0.isEmpty() || !albums0.isEmpty() || !artists0.isEmpty() || !curLists.isEmpty() || !curLyr.isEmpty();
         if (any) addChips();
         List<Jf.Item> items = new ArrayList<>();
         for (Jf.Item it : items0) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
@@ -387,8 +540,8 @@ final class PhoneSearch extends Screen {
             else if ("Series".equals(it.type)) series.add(it);
             else if (it.isEpisode()) eps.add(it);
         }
-        if (films.isEmpty() && series.isEmpty() && eps.isEmpty() && people.isEmpty() && songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
-            TextView t = Ui.text(a, "Keine Treffer.", P.T_BODY, Ui.TEXT2, Ui.REGULAR);
+        if (films.isEmpty() && series.isEmpty() && eps.isEmpty() && people.isEmpty() && songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && curLists.isEmpty() && curLyr.isEmpty()) {
+            TextView t = Ui.text(a, offline ? "Keine Verbindung zum Server." : "Keine Treffer.", P.T_BODY, Ui.TEXT2, Ui.REGULAR);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = Ui.dp(P.EDGE);
             lp.topMargin = Ui.dp(P.S2);
@@ -402,12 +555,13 @@ final class PhoneSearch extends Screen {
             for (Jf.Item e : eps) {
                 String sub = (e.series == null ? "" : e.series + " · ") + e.episodeLabel(" · ");
                 Cards.C c = Cards.landscape(a, e, Jf.still(e, 360), P.WIDE_W, P.WIDE_H, e.name, sub, Ui.dp(P.S1 + 4));
-                PhoneLogin.tap(c.focus, () -> { remember(); a.openDetail(e.id); });
+                PhoneLogin.tap(c.focus, () -> { remember(); if ("Book".equals(e.type)) { BookReader.open(a, e.id); return; } a.openDetail(e.id); });
                 row.addView(c.wrap);
                 pics.add(c.pic);
             }
         }
         music(songs, albums, artists);
+        if (music && !offline) { lyricsSection(); }
         if (!people.isEmpty()) {
             LinearLayout row = strip("Menschen");
             int d = Ui.dp(72);
@@ -454,7 +608,7 @@ final class PhoneSearch extends Screen {
         LinearLayout row = strip(title);
         for (Jf.Item it : list) {
             Cards.C c = Cards.poster(a, it, P.POSTER_W, P.POSTER_H, 1, true, Ui.dp(P.S1 + 4));
-            PhoneLogin.tap(c.focus, () -> { remember(); a.openDetail(it.id); });
+            PhoneLogin.tap(c.focus, () -> { remember(); if ("Book".equals(it.type)) { BookReader.open(a, it.id); return; } a.openDetail(it.id); });
             row.addView(c.wrap);
             pics.add(c.pic);
         }
@@ -464,7 +618,7 @@ final class PhoneSearch extends Screen {
     private void music(List<AudioPlayer.Track> songs, List<JSONObject> albums, List<JSONObject> artists) {
         AudioPlayer ap = AudioPlayer.get(a, jf);
         if (!songs.isEmpty()) {
-            heading("Songs", P.S3);
+            heading(offline ? "Heruntergeladen" : "Songs", P.S3);
             LinearLayout list = new LinearLayout(a);
             list.setOrientation(LinearLayout.VERTICAL);
             for (AudioPlayer.Track t : songs) list.addView(songRow(ap, t), new LinearLayout.LayoutParams(-1, Ui.dp(56)));
@@ -472,27 +626,8 @@ final class PhoneSearch extends Screen {
             lp.topMargin = Ui.dp(P.S1);
             box.addView(list, lp);
         }
-        if (!albums.isEmpty()) {
-            LinearLayout row = strip("Alben");
-            int size = 132;
-            for (JSONObject al : albums) {
-                Jf.Item it = Jf.item(al);
-                LinearLayout card = new LinearLayout(a);
-                card.setOrientation(LinearLayout.VERTICAL);
-                RoundImage c = new RoundImage(a, Ui.dp(P.R_CARD));
-                Img.into(c, MusicUi.pic(it, size * 2));
-                card.addView(c, new LinearLayout.LayoutParams(Ui.dp(size), Ui.dp(size)));
-                LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(size), -2);
-                nl.topMargin = Ui.dp(8);
-                card.addView(MusicUi.text(a, it.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM), nl);
-                String sub = it.artist != null && !it.artist.isEmpty() ? it.artist : it.year > 0 ? String.valueOf(it.year) : "";
-                if (!sub.isEmpty()) card.addView(MusicUi.text(a, sub, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(size), -2));
-                PhoneNowPlaying.tap(card, () -> { remember(); a.push(new PhoneAlbum(a, PhoneAlbum.ALBUM, al)); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = Ui.dp(12);
-                row.addView(card, lp);
-            }
-        }
+        albumStrip("Alben", albums, PhoneAlbum.ALBUM);
+        albumStrip("Playlists", curLists, PhoneAlbum.PLAYLIST);
         if (!artists.isEmpty()) {
             LinearLayout row = strip("Künstler");
             int d = 104;
@@ -526,6 +661,59 @@ final class PhoneSearch extends Screen {
         }
     }
 
+    private void albumStrip(String title, List<JSONObject> albums, int kind) {
+        if (!albums.isEmpty()) {
+            LinearLayout row = strip(title);
+            int size = 132;
+            for (JSONObject al : albums) {
+                Jf.Item it = Jf.item(al);
+                LinearLayout card = new LinearLayout(a);
+                card.setOrientation(LinearLayout.VERTICAL);
+                RoundImage c = new RoundImage(a, Ui.dp(P.R_CARD));
+                Img.into(c, MusicUi.pic(it, size * 2));
+                card.addView(c, new LinearLayout.LayoutParams(Ui.dp(size), Ui.dp(size)));
+                LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(size), -2);
+                nl.topMargin = Ui.dp(8);
+                card.addView(MusicUi.text(a, it.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM), nl);
+                String sub = it.artist != null && !it.artist.isEmpty() ? it.artist : it.year > 0 ? String.valueOf(it.year) : "";
+                if (!sub.isEmpty()) card.addView(MusicUi.text(a, sub, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(size), -2));
+                PhoneNowPlaying.tap(card, () -> { remember(); a.push(new PhoneAlbum(a, kind, al)); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = Ui.dp(12);
+                row.addView(card, lp);
+            }
+        }
+    }
+
+    /** "Songtexte": songs whose lyrics contain the words; the matching line is the second line of the row. */
+    private void lyricsSection() {
+        if (curLyr.isEmpty()) return;
+        heading("Songtexte", P.S3);
+        AudioPlayer ap = AudioPlayer.get(a, jf);
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (JSONObject h : curLyr) {
+            LinearLayout r = new LinearLayout(a);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), Ui.dp(6));
+            String who = h.optString("artist");
+            r.addView(MusicUi.text(a, h.optString("title") + (who.isEmpty() ? "" : " \u00b7 " + who), P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+            r.addView(MusicUi.text(a, "\u201e" + h.optString("snippet") + "\u201c", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+            PhoneNowPlaying.tap(r, () -> {
+                remember();
+                try {
+                    AudioPlayer.Track t = AudioPlayer.Track.of(new JSONObject(h.optString("_t")));
+                    SearchIndex.Net.full(a, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); ap.playList(one, 0, false); });
+                } catch (Exception ignored) {}
+            });
+            list.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(P.S1);
+        box.addView(list, lp);
+    }
+
     /** A song: tap plays it (similar tracks follow), swipe right puts it in the queue, long press opens the track menu. */
     private View songRow(AudioPlayer ap, AudioPlayer.Track t) {
         LinearLayout r = new LinearLayout(a);
@@ -546,17 +734,15 @@ final class PhoneSearch extends Screen {
         r.addView(Ui.text(a, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         PhoneNowPlaying.tap(r, () -> {
             remember();
-            List<AudioPlayer.Track> one = new ArrayList<>();
-            one.add(t);
-            ap.playList(one, 0, false);
+            SearchIndex.Net.full(a, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); ap.playList(one, 0, false); });
         });
-        PhoneSwipe.queue(r, () -> {
-            if (ap.hasTrack()) ap.addToQueue(t);
-            else { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(t); ap.playList(one, 0, false); }
-        });
+        PhoneSwipe.queue(r, () -> SearchIndex.Net.full(a, jf, t, f -> {
+            if (ap.hasTrack()) ap.addToQueue(f);
+            else { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); ap.playList(one, 0, false); }
+        }));
         r.setOnLongClickListener(v -> {
             r.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            PhoneTrackMenu.show(a, t, true, null, null);
+            SearchIndex.Net.full(a, jf, t, f -> PhoneTrackMenu.show(a, f, true, null, null));
             return true;
         });
         return r;
@@ -574,13 +760,14 @@ final class PhoneSearch extends Screen {
     private void windowSoon() { ui.removeCallbacks(windowRun); ui.post(windowRun); }
 
     @Override void trim() { for (RoundImage p : pics) p.release(); }
-    @Override void pause() { hideKeyboard(); }
+    @Override void pause() { hideKeyboard(); if (sr != null && listening) sr.cancel(); micState(false); }
     @Override void resume() {
         windowSoon();
         if (!opened) { opened = true; ui.postDelayed(this::showKeyboard, 250); } // opens by itself, once
     }
     @Override void destroy() {
         destroyed = true;
+        if (sr != null) { try { sr.destroy(); } catch (Exception ignored) {} sr = null; }
         ui.removeCallbacksAndMessages(null);
         io.shutdownNow();
         hideKeyboard();

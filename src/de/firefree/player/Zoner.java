@@ -31,6 +31,7 @@ final class Zoner {
     }
 
     private final Host host;
+    private Zone lastZone; // zone that last held focus: fallback when focus sits on a view of no zone (TV-6)
     Zoner(Host h) { host = h; }
 
     /** Zone that holds `f`, or null. */
@@ -42,7 +43,7 @@ final class Zoner {
     void focus(Zone z, int idx, boolean vertical) {
         if (z.v.isEmpty()) return;
         idx = Math.max(0, Math.min(idx, z.v.size() - 1));
-        z.last = idx;
+        z.last = idx; lastZone = z;
         z.v.get(idx).requestFocus();
         host.reveal(z, idx, vertical);
     }
@@ -53,6 +54,11 @@ final class Zoner {
         for (int i = Math.max(0, from); i < zs.size(); i++) if (!zs.get(i).v.isEmpty()) { focus(zs.get(i), zs.get(i).first ? 0 : zs.get(i).last, true); return; }
     }
 
+    private static boolean shown(Zone z) {
+        for (View v : z.v) if (v.getVisibility() == View.VISIBLE) return true;
+        return false;
+    }
+
     /** True = the key was a D-pad key and is consumed. */
     boolean handleKey(KeyEvent e, View f) {
         int k = e.getKeyCode();
@@ -60,10 +66,10 @@ final class Zoner {
             return false;
         if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
         List<Zone> zs = new ArrayList<>();
-        for (Zone z : host.zones()) if (!z.v.isEmpty()) zs.add(z);
+        for (Zone z : host.zones()) if (shown(z)) zs.add(z); // hidden zones (hidden header) are skipped, TV-7
         if (zs.isEmpty()) return true;
         Zone z = f == null ? null : zoneOf(f, zs);
-        if (z == null) { focus(zs.get(0), zs.get(0).first ? 0 : zs.get(0).last, true); return true; }
+        if (z == null) { Zone b = zs.contains(lastZone) ? lastZone : zs.get(0); focus(b, b.first ? 0 : b.last, true); return true; }
         int idx = z.v.indexOf(f);
         if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
             int d = k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1, n = idx + d;

@@ -38,7 +38,7 @@ import org.json.JSONObject;
  * so thousands of albums stay cheap.
  */
 final class PhoneMusic extends Screen {
-    static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_LISTS = 3, SUB_VIDEOS = 4, SUB_BOOKS = 5;
+    static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_LISTS = 3, SUB_VIDEOS = 4, SUB_BOOKS = 5, SUB_RADIO = 6, SUB_PODCASTS = 7;
     private static final int GAP = 12;
 
     final PhoneActivity a;
@@ -47,14 +47,13 @@ final class PhoneMusic extends Screen {
     private final AudioPlayer ap;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-pm-net"); t.setDaemon(true); return t; });
-    private final ExecutorService pre = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-pm-pre"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY); return t; });
     private final MusicUi.Amb amb;
     private final LinearLayout pillBox;
     private final HorizontalScrollView pillScroll;
     private final FrameLayout content;
     private final TextView msg;
     private final List<TextView> pills = new ArrayList<>();
-    private final View[] views = new View[6];
+    private final View[] views = new View[8];
     private final float density;
     private final int screenDp;
     private boolean destroyed, offline;
@@ -140,6 +139,7 @@ final class PhoneMusic extends Screen {
         cl.topMargin = P.top + Ui.dp(P.TOP_GAP + 44 + 8 + P.CTRL + 12);
         addView(content, cl);
         msg = Ui.text(a, "", P.T_BODY, Ui.INK3, Ui.REGULAR);
+        Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         LayoutParams ml = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         ml.leftMargin = Ui.dp(P.EDGE);
@@ -147,11 +147,20 @@ final class PhoneMusic extends Screen {
         content.addView(msg, ml);
 
         selectSub(SUB_RECENT);
-        ui.postDelayed(this::prebuffer, 2500); // after the first screen is up
     }
 
     // ------------------------------------------------------------------ Screen
     @Override boolean handleKey(KeyEvent e) { return false; }
+
+    /** Re-tap of the active tab: the visible page back to its top. */
+    void scrollTop() {
+        View v = sub >= 0 ? views[sub] : null;
+        if (v instanceof ScrollView) ((ScrollView) v).smoothScrollTo(0, 0);
+        else if (v instanceof GridPane) PhoneCommon.scrollTop(((GridPane) v).lv);
+        else if (sub == SUB_BOOKS && bookList != null) PhoneCommon.scrollTop(bookList);
+        else if (v instanceof RadioView) ((RadioView) v).scrollTop();
+        else if (v instanceof PodcastView) ((PodcastView) v).scrollTop();
+    }
 
     @Override void resume() {
         if (sub == SUB_RECENT && recentLoaded && SystemClock.uptimeMillis() - recentAt > 30_000) loadRecent();
@@ -161,7 +170,6 @@ final class PhoneMusic extends Screen {
         destroyed = true;
         ui.removeCallbacksAndMessages(null);
         io.shutdownNow();
-        pre.shutdownNow();
     }
 
     // ------------------------------------------------------------------ small builders
@@ -269,7 +277,7 @@ final class PhoneMusic extends Screen {
         ui.postDelayed(() -> { if (!destroyed && sub == forSub && empty.getAsBoolean()) showMsg("Lädt …"); }, 450);
     }
 
-    private static String pack(List<JSONObject> l) {
+    static String pack(List<JSONObject> l) {
         try { return new JSONObject().put("Items", new JSONArray(l)).toString(); } catch (Exception e) { return "{}"; }
     }
 
@@ -301,12 +309,12 @@ final class PhoneMusic extends Screen {
     }
 
     private void loadLists(boolean show) {
-        load("m_lists", () -> pack(withCovers(api.playlists(LISTS_MAX))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (listGrid != null) refreshLists(); if (sub == SUB_RECENT) fillRecent(); },
+        load("m_lists", () -> pack(withCovers(api, api.playlists(LISTS_MAX))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (listGrid != null) refreshLists(); if (sub == SUB_RECENT) fillRecent(); },
                 () -> { listsLoaded = true; if (listGrid != null) refreshLists(); });
     }
 
     /** First tracks of a playlist, from the cache while younger than 30 min (the overview refresh then needs one request instead of 25). */
-    private List<JSONObject> head(String id) throws Exception {
+    private static List<JSONObject> head(MusicApi api, String id) throws Exception {
         String k = api.key("head", id);
         DataCache dc = api.dc();
         String s = dc.get(k);
@@ -317,11 +325,11 @@ final class PhoneMusic extends Screen {
     }
 
     /** Playlists with their first covers and "A, B und mehr" written into the JSON as FfCovers / FfArtists. */
-    private List<JSONObject> withCovers(List<JSONObject> pl) {
+    static List<JSONObject> withCovers(MusicApi api, List<JSONObject> pl) {
         List<JSONObject> out = new ArrayList<>();
         for (JSONObject p : pl) {
             try {
-                List<JSONObject> head = head(p.optString("Id"));
+                List<JSONObject> head = head(api, p.optString("Id"));
                 JSONArray covers = new JSONArray();
                 List<String> seen = new ArrayList<>(), names = new ArrayList<>();
                 for (JSONObject t : head) {
@@ -369,32 +377,6 @@ final class PhoneMusic extends Screen {
         }));
     }
 
-    /**
-     * Prebuffering (WLAN only, one low priority thread): the first 12 playlists' track pages go into the cache, so opening one is instant,
-     * and the first covers of each are fetched. Anything younger than 10 minutes is skipped.
-     */
-    private void prebuffer() {
-        if (destroyed) return;
-        if (!DataCache.Droid.unmetered(jf.ctx)) { DataCache.note("skip", "prebuffer-metered", 0); return; }
-        pre.execute(() -> {
-            long t0 = SystemClock.uptimeMillis();
-            int n = 0;
-            try {
-                DataCache dc = api.dc();
-                for (JSONObject p : api.playlists(12)) {
-                    if (Thread.currentThread().isInterrupted() || destroyed) return;
-                    String id = p.optString("Id"), k = api.pageKey(PhoneAlbum.PLAYLIST, id);
-                    if (!dc.fresh(k, 10 * 60_000L)) { dc.put(k, api.pageJson(PhoneAlbum.PLAYLIST, id)); n++; Thread.sleep(150); }
-                    String json = dc.get(k);
-                    if (json == null) continue;
-                    List<JSONObject> t = MusicApi.items(new JSONObject(json).optJSONArray("t"));
-                    for (int i = 0; i < t.size() && i < 8; i++) { String url = MusicUi.pic(Jf.item(t.get(i)), 88).url; if (url != null) Img.get(a, url, b -> {}); }
-                }
-            } catch (Exception ignored) {}
-            DataCache.note("prebuffer", "playlists" + n, SystemClock.uptimeMillis() - t0);
-        });
-    }
-
     // ------------------------------------------------------------------ sub tabs
     private void selectSub(int i) {
         if (i == sub) return;
@@ -418,6 +400,8 @@ final class PhoneMusic extends Screen {
             case SUB_ARTISTS: loadArtists(); lazyMsg(i, () -> !artistsLoaded); break;
             case SUB_LISTS: if (listsLoaded) refreshLists(); else { lazyMsg(i, () -> !listsLoaded); loadLists(true); } break;
             case SUB_VIDEOS: loadVideos(); lazyMsg(i, () -> !videosLoaded); break;
+            case SUB_RADIO: ((RadioView) views[i]).activate(); break;
+            case SUB_PODCASTS: ((PodcastView) views[i]).activate(); break;
             default: loadBooks(); lazyMsg(i, () -> !booksLoaded);
         }
     }
@@ -449,6 +433,10 @@ final class PhoneMusic extends Screen {
             case SUB_VIDEOS:
                 videoGrid = new GridPane(new String[] {"Name A–Z", "Neu", "Künstler"}, videoSort, k -> { videoSort = k; refreshVideos(); }, false, false, 9f / 16f, this::bindVideo, o -> PlayerActivity.play(a, o.optString("Id"), 0));
                 return videoGrid;
+            case SUB_RADIO:
+                return new RadioView(a, false, ap);
+            case SUB_PODCASTS:
+                return new PodcastView(a, false, ap);
             default:
                 return buildBooks();
         }
@@ -489,7 +477,7 @@ final class PhoneMusic extends Screen {
             recentBox.addView(tile, 0, tl);
             if (offline && !any && used > 0 && !PhoneDownloads.autoShown) {
                 PhoneDownloads.autoShown = true;
-                ui.post(() -> { if (!destroyed) a.push(new PhoneDownloads(a, null)); });
+                ui.post(() -> { if (!destroyed) a.push(new PhoneOffline(a)); });
             }
         }
     }
@@ -546,10 +534,17 @@ final class PhoneMusic extends Screen {
         pi.setColor(0xFF000000);
         play.addView(pi, new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
         TextView pt = Ui.text(a, "Abspielen", 15, 0xFF000000, Ui.BOLD);
+        Runnable paint = () -> {
+            AudioPlayer.Track c = ap.current();
+            boolean same = c != null && al.optString("Id").equals(c.it.albumId);
+            pi.setKind(same && ap.wantsPlay() ? Ico.PAUSE : Ico.PLAY);
+            pt.setText(same ? (ap.wantsPlay() ? "Pause" : "Fortsetzen") : "Abspielen");
+        };
+        paint.run();
         LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(-2, -2);
         ptl.leftMargin = Ui.dp(8);
         play.addView(pt, ptl);
-        PhoneNowPlaying.tap(play, () -> playAlbum(al, false));
+        PhoneNowPlaying.tap(play, () -> heroPlay(al, paint));
         btns.addView(play, new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f));
         Ico sh = round(Ico.SHUFFLE);
         PhoneNowPlaying.tap(sh, () -> playAlbum(al, true));
@@ -609,6 +604,17 @@ final class PhoneMusic extends Screen {
                 holder.addView(rank, new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(20), Gravity.TOP | Gravity.START));
                 ((FrameLayout.LayoutParams) rank.getLayoutParams()).setMargins(Ui.dp(6), Ui.dp(6), 0, 0);
             }
+            if (kind != 3) { // small play button on the cover: starts the album / playlist without opening it
+                Ico pp = new Ico(a, Ico.PLAY, 14);
+                pp.setColor(0xFFFFFFFF);
+                pp.setPadding(Ui.dp(9), Ui.dp(9), Ui.dp(9), Ui.dp(9));
+                pp.setBackground(Ui.oval(0xB3000000, 0, 0));
+                final int pk = kind == 1 ? PhoneAlbum.PLAYLIST : PhoneAlbum.ALBUM;
+                PhoneNowPlaying.tap(pp, () -> playItem(o, pk, false));
+                FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Ui.dp(34), Ui.dp(34), Gravity.BOTTOM | Gravity.END);
+                pl.setMargins(0, 0, Ui.dp(6), Ui.dp(6));
+                holder.addView(pp, pl);
+            }
             card.addView(holder, new LinearLayout.LayoutParams(Ui.dp(w), Ui.dp(h)));
             TextView t1 = MusicUi.text(a, l1, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM);
             LinearLayout.LayoutParams t1l = new LinearLayout.LayoutParams(Ui.dp(w), -2);
@@ -629,15 +635,32 @@ final class PhoneMusic extends Screen {
     // ------------------------------------------------------------------ actions
     void openAlbum(JSONObject al) { a.push(new PhoneAlbum(a, PhoneAlbum.ALBUM, al)); }
 
-    private void playAlbum(JSONObject al, boolean shuffle) {
+    private void playAlbum(JSONObject al, boolean shuffle) { playItem(al, PhoneAlbum.ALBUM, shuffle); }
+
+    /** Plays an album or playlist without opening it; tracks from the page cache when there, else from the server. */
+    private boolean itemBusy;
+
+    private void playItem(JSONObject al, int kind, boolean shuffle) {
+        if (itemBusy) return; // double tap (PH-51)
+        itemBusy = true;
         final String id = al.optString("Id");
+        markSeen(jf, id); // "Zuletzt verwendet" in the Bibliothek
         io.execute(() -> {
             try {
+                String cached = api.dc().get(api.pageKey(kind, id));
+                List<JSONObject> t = cached != null ? MusicApi.items(new JSONObject(cached).optJSONArray("t")) : kind == PhoneAlbum.PLAYLIST ? api.playlistTracks(id) : api.albumTracks(id);
                 List<AudioPlayer.Track> l = new ArrayList<>();
-                for (JSONObject o : api.albumTracks(id)) l.add(AudioPlayer.Track.of(o));
-                if (!l.isEmpty()) ui.post(() -> ap.playList(l, shuffle ? (int) (Math.random() * l.size()) : 0, shuffle));
-            } catch (Exception ignored) {}
+                for (JSONObject o : t) l.add(AudioPlayer.Track.of(o));
+                ui.post(() -> { itemBusy = false; if (!l.isEmpty()) ap.playList(l, shuffle ? (int) (Math.random() * l.size()) : 0, shuffle); });
+            } catch (Exception ignored) { ui.post(() -> { itemBusy = false; PhoneTrackMenu.say(a, "Konnte nicht geladen werden"); }); }
         });
+    }
+
+    /** Hero button: the album is already in the queue (also the restored one) = play/pause there, else start it. */
+    private void heroPlay(JSONObject al, Runnable paint) {
+        AudioPlayer.Track c = ap.current();
+        if (c != null && al.optString("Id").equals(c.it.albumId)) { ap.toggle(); paint.run(); }
+        else { playAlbum(al, false); }
     }
 
     private void queueAlbum(JSONObject al, Ico plus) {
@@ -651,7 +674,7 @@ final class PhoneMusic extends Screen {
                     plus.setKind(Ico.CHECK);
                     ui.postDelayed(() -> plus.setKind(Ico.PLUS), 1800);
                 });
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) { ui.post(() -> PhoneTrackMenu.say(a, "Konnte nicht geladen werden")); }
         });
     }
 
@@ -753,7 +776,7 @@ final class PhoneMusic extends Screen {
             if (strip) {
                 az = new AzStrip(a);
                 FrameLayout.LayoutParams zl = new FrameLayout.LayoutParams(Ui.dp(26), -1, Gravity.END);
-                zl.rightMargin = Ui.dp(2);
+                zl.rightMargin = Ui.dp(12); // clear of the system back-gesture edge (PH-50)
                 zl.bottomMargin = P.bottom + Ui.dp(P.BAR_SIDE + P.BAR_H + P.MINI_GAP + P.MINI_H + 4);
                 zl.topMargin = Ui.dp(2);
                 box.addView(az, zl);
@@ -926,17 +949,21 @@ final class PhoneMusic extends Screen {
     private LinearLayout listHead;
 
     /** Opened on this phone (PhoneAlbum stamps it) or played as a whole according to the server, else 0. */
-    private long played(JSONObject pl) {
+    static long played(Jf jf, JSONObject pl) {
         JSONObject ud = pl.optJSONObject("UserData");
         long server = ud == null ? 0 : MusicApi.date(ud.optString("LastPlayedDate"));
         return Math.max(server, jf.prefs.getLong(SEEN + pl.optString("Id"), 0));
     }
 
     /** "Zuletzt" order: last played, then the newest created. */
-    private long recency(JSONObject pl) {
-        long p = played(pl);
+    static long recency(Jf jf, JSONObject pl) {
+        long p = played(jf, pl);
         return p > 0 ? p : MusicApi.date(pl.optString("DateCreated")) / 1000; // created ranks below anything played
     }
+
+    private long played(JSONObject pl) { return played(jf, pl); }
+
+    private long recency(JSONObject pl) { return recency(jf, pl); }
 
     private static final String SEEN = "plseen_";
 
@@ -1014,50 +1041,7 @@ final class PhoneMusic extends Screen {
         if (sub == SUB_VIDEOS) showMsg(list.isEmpty() ? (!videosLoaded ? "Lädt …" : offline ? "Keine Verbindung zum Server." : "Keine Musikvideos gefunden.") : "");
     }
 
-    // ---- playlist mosaic: 2 x 2 of its first covers, composed once
-    /** Composed mosaics, capped at 12 MB (two columns of big cards would otherwise keep every playlist's picture forever). */
-    private final android.util.LruCache<String, Bitmap> mosaics = new android.util.LruCache<String, Bitmap>(12 << 20) {
-        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
-    };
-
-    private void mosaic(RoundImage into, JSONObject pl, int sizeDp) {
-        JSONArray cv = pl.optJSONArray("FfCovers");
-        String key = pl.optString("Id") + sizeDp;
-        Bitmap have = mosaics.get(key);
-        into.setTag(key);
-        if (have != null) { into.set(have, false); return; }
-        into.set(null, false);
-        if (cv == null || cv.length() == 0) { // no covers known: the playlist's own picture, if any
-            Jf.Item it = Jf.item(pl);
-            if (it.primaryTag != null) Img.into(into, MusicUi.pic(it, sizeDp * 2));
-            return;
-        }
-        int n = cv.length(), px = Ui.dp(sizeDp), half = px / 2;
-        final Bitmap[] got = new Bitmap[4];
-        final int[] left = {n};
-        for (int i = 0; i < n; i++) {
-            final int k = i;
-            JSONArray c = cv.optJSONArray(i);
-            String url = Jf.img(new Jf.Item(), c.optString(0), "Primary", c.optString(1), "maxHeight=" + half).url;
-            Img.get(a, url, b -> {
-                got[k] = b;
-                if (--left[0] > 0 || destroyed) return;
-                Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.RGB_565);
-                Canvas cvs = new Canvas(out);
-                Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
-                int gap = Math.max(1, Ui.dp(1));
-                for (int j = 0; j < 4; j++) {
-                    Bitmap src = got[n == 1 ? 0 : j % n];
-                    if (src == null) continue;
-                    int x = (j % 2) * half, y = (j / 2) * half;
-                    cvs.drawBitmap(src, new android.graphics.Rect(0, 0, src.getWidth(), src.getHeight()),
-                            new android.graphics.Rect(x + (j % 2 == 1 ? gap : 0), y + (j / 2 == 1 ? gap : 0), x + half - (j % 2 == 0 ? gap : 0), y + half - (j / 2 == 0 ? gap : 0)), p);
-                }
-                mosaics.put(key, out);
-                if (key.equals(into.getTag())) into.set(out, true);
-            });
-        }
-    }
+    private void mosaic(RoundImage into, JSONObject pl, int sizeDp) { PhoneCommon.mosaic(a, into, pl, sizeDp); }
 
     // ------------------------------------------------------------------ audiobooks
     private View buildBooks() {
@@ -1161,19 +1145,25 @@ final class PhoneMusic extends Screen {
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
         xl.leftMargin = Ui.dp(12);
         r.addView(tx, xl);
-        PhoneNowPlaying.tap(r, () -> playBook(b));
+        PhoneNowPlaying.tap(r, () -> playBook(b, r));
         return r;
     }
 
     /** Starts (or resumes) the book; a finished book starts again from the beginning. */
-    private void playBook(AudiobookView.Book b) {
+    private boolean bookBusy;
+
+    private void playBook(AudiobookView.Book b, View row) {
+        if (bookBusy) return; // a second tap while the first one still loads must not start the book twice
         // The list was read at page load: the saved record is newer (the player writes it while the book runs).
         AudioLogic.BookPos bp = AudioLogic.BookPos.parse(jf.prefs.getString("bk_" + b.id, null));
         final boolean again = bp != null ? bp.finished(b.totalMs) : b.finished();
         AudioPlayer.Track cur = ap.current();
-        if (!again && cur != null && b.id.equals(cur.bookId)) { ap.play(); return; } // already loaded: just go on
+        if (!again && cur != null && b.id.equals(cur.bookId)) { ap.play(); a.openNowPlaying(); return; } // already loaded: just go on (in the book player)
         final int bi = bp != null ? bp.idx : b.index;
         final long bpos = bp != null ? bp.pos : b.posMs;
+        bookBusy = true;
+        row.setAlpha(.5f);
+        final Runnable done = () -> { bookBusy = false; row.setAlpha(1f); };
         io.execute(() -> {
             try {
                 List<AudioPlayer.Track> parts = new ArrayList<>();
@@ -1195,12 +1185,12 @@ final class PhoneMusic extends Screen {
                     t.bookTotalMs = t.runMs;
                     parts.add(t);
                 }
-                if (parts.isEmpty()) { ui.post(() -> note("Dieses Hörbuch enthält keine Dateien.")); return; }
+                if (parts.isEmpty()) { ui.post(() -> { done.run(); PhoneTrackMenu.say(a, "Dieses Hörbuch enthält keine Dateien."); }); return; }
                 int idx = again ? 0 : Math.max(0, Math.min(bi, parts.size() - 1));
                 long pos = again ? 0 : bpos;
-                ui.post(() -> { if (!destroyed) ap.playList(parts, idx, false, pos); });
+                ui.post(() -> { done.run(); if (!destroyed) { ap.playList(parts, idx, false, pos); a.openNowPlaying(); } }); // opens the book player
             } catch (Exception e) {
-                ui.post(() -> note("Keine Verbindung zum Server."));
+                ui.post(() -> { done.run(); PhoneTrackMenu.say(a, "Das Hörbuch konnte nicht geladen werden."); });
             }
         });
     }

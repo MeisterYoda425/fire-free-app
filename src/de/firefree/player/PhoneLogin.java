@@ -30,7 +30,9 @@ final class PhoneLogin extends FrameLayout {
     private final ScrollView sv;
     private final LinearLayout col;
     private final EditText field;
-    private final TextView go, status, codeLabel, code, hint, other;
+    private final TextView go, status, codeLabel, code, hint, other, pwGo;
+    private final EditText userF, pwF;
+    private String pwUrl;
     private volatile int gen; // bumped to stop a running poll
     private volatile boolean cancelled;
     private boolean busy;
@@ -110,7 +112,7 @@ final class PhoneLogin extends FrameLayout {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
         cp.topMargin = Ui.dp(P.S1);
         col.addView(code, cp);
-        hint = Ui.text(a, "In Jellyfin unter Quick Connect eingeben", P.T_META, Ui.TEXT2, Ui.REGULAR);
+        hint = Ui.text(a, "Am Server: Profil \u203a Quick Connect", P.T_META, Ui.TEXT2, Ui.REGULAR);
         hint.setGravity(Gravity.CENTER);
         hint.setVisibility(GONE);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-2, -2);
@@ -126,6 +128,17 @@ final class PhoneLogin extends FrameLayout {
         LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-2, -2);
         op.topMargin = Ui.dp(P.S4);
         col.addView(other, op);
+
+        userF = pwField(a, "Benutzername", false);
+        pwF = pwField(a, "Passwort", true);
+        pwF.setImeOptions(EditorInfo.IME_ACTION_GO);
+        pwF.setOnEditorActionListener((v, act, e) -> { passwordLogin(); return true; });
+        pwGo = Ui.text(a, "Anmelden", P.T_BODY, 0xFF000000, Ui.BOLD);
+        pwGo.setGravity(Gravity.CENTER);
+        pwGo.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
+        pwGo.setVisibility(GONE);
+        tap(pwGo, this::passwordLogin);
+        col.addView(pwGo, gp2());
 
         place(false);
         // keep the field above the keyboard: whatever of this page the keyboard covers becomes bottom padding of the scroller
@@ -158,12 +171,70 @@ final class PhoneLogin extends FrameLayout {
         field.clearFocus();
     }
 
+    private EditText pwField(Context a, String hintText, boolean secret) {
+        EditText f = new EditText(a);
+        f.setSingleLine(true);
+        f.setInputType(secret ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        f.setHint(hintText);
+        f.setHintTextColor(Ui.INK3);
+        f.setTextColor(Ui.TEXT);
+        f.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.dp(P.T_BODY + 1));
+        f.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
+        f.setBackground(Ui.box(Ui.CARD, P.R_CARD, Ui.LINE, Math.max(1, Ui.dp(1))));
+        f.setVisibility(GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(52));
+        lp.topMargin = Ui.dp(P.S2);
+        lp.leftMargin = lp.rightMargin = Ui.dp(P.EDGE);
+        col.addView(f, lp);
+        return f;
+    }
+
+    private LinearLayout.LayoutParams gp2() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA));
+        p.topMargin = Ui.dp(P.S2);
+        p.leftMargin = p.rightMargin = Ui.dp(P.EDGE);
+        return p;
+    }
+
+    /** Quick Connect is off on the server: ask for user name and password instead. */
+    private void showPassword(String url) {
+        pwUrl = url;
+        busy = false;
+        userF.setVisibility(VISIBLE);
+        pwF.setVisibility(VISIBLE);
+        pwGo.setVisibility(VISIBLE);
+        say("Quick Connect ist auf dem Server aus. Mit Passwort anmelden:");
+    }
+
+    private void passwordLogin() {
+        if (busy || pwUrl == null) return;
+        final String u = userF.getText().toString().trim(), pw = pwF.getText().toString(), url = pwUrl;
+        if (u.isEmpty()) { say("Bitte Benutzername eingeben"); return; }
+        busy = true;
+        hideKeyboard();
+        say("Melde an …");
+        final int my = ++gen;
+        Thread t = new Thread(() -> {
+            try {
+                jf.login(url, u, pw);
+                ui.post(() -> { if (!cancelled) { pwF.setText(""); done.run(); } });
+            } catch (Exception e) {
+                ui.post(() -> { if (my == gen && !cancelled) { busy = false; say("Anmeldung fehlgeschlagen"); } });
+            }
+        }, "ff-login-pw");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void say(String s) { status.setText(s); }
 
     private void showCode(String c) {
         field.setVisibility(GONE);
         go.setVisibility(GONE);
         status.setVisibility(GONE);
+        userF.setVisibility(GONE);
+        pwF.setVisibility(GONE);
+        pwGo.setVisibility(GONE);
         codeLabel.setVisibility(VISIBLE);
         code.setText(c);
         code.setVisibility(VISIBLE);
@@ -183,6 +254,10 @@ final class PhoneLogin extends FrameLayout {
         code.setVisibility(GONE);
         hint.setVisibility(GONE);
         other.setVisibility(GONE);
+        userF.setVisibility(GONE);
+        pwF.setVisibility(GONE);
+        pwGo.setVisibility(GONE);
+        pwUrl = null;
         place(false);
     }
 
@@ -210,7 +285,8 @@ final class PhoneLogin extends FrameLayout {
                 String c = qc.getString("Code");
                 ui.post(() -> { if (my == gen && !cancelled) showCode(c); });
             } catch (Exception e) {
-                fail(my, "Quick Connect ist auf dem Server nicht verfügbar");
+                final String pu = url;
+                ui.post(() -> { if (my == gen && !cancelled) showPassword(pu); });
                 return;
             }
             int misses = 0;
@@ -221,7 +297,9 @@ final class PhoneLogin extends FrameLayout {
                     if (jf.quickConnectDone(secret, sg)) { ui.post(() -> { if (!cancelled) done.run(); }); return; }
                     misses = 0;
                 } catch (Exception e) {
-                    if (++misses >= 4) { fail(my, "Code abgelaufen"); return; }
+                    String m = String.valueOf(e.getMessage()); // 401/404 = the code is really gone; anything else is a network hiccup
+                    boolean gone = m.equals("HTTP 401") || m.equals("HTTP 404");
+                    if (gone || ++misses >= 10) { fail(my, gone ? "Code abgelaufen" : "Verbindung zum Server verloren"); return; }
                 }
             }
         }, "ff-login");

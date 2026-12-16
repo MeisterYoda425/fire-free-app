@@ -45,6 +45,16 @@ Ein eigener [Jellyfin](https://jellyfin.org)-Player für **Fire TV** (Fernbedien
 - Anmeldung nur per Quick Connect. Es wird nie ein Passwort eingetippt.
 - Fernsteuerung von anderen Jellyfin-Geräten.
 
+## Installieren
+
+Die fertige APK liegt unter [Releases](https://github.com/MeisterYoda425/fire-free-app/releases/latest): `fire-free-player.apk` herunterladen und installieren. Dieselbe Datei läuft auf dem Fire TV und auf dem Handy.
+
+- **Handy:** APK im Browser öffnen, „Installation aus unbekannten Quellen“ für den Browser erlauben.
+- **Fire TV:** Mit der App *Downloader* die Adresse der APK eingeben, oder per ADB: `adb install -r fire-free-player.apk`.
+- Prüfsumme: `SHA256SUMS` im selben Release.
+
+Beim ersten Start fragt die App nach der Adresse deines Jellyfin-Servers.
+
 ## Bauen
 
 Voraussetzungen: Android SDK (build-tools, eine `platforms/android-*`) und ein JDK 11 oder neuer. Windows mit PowerShell:
@@ -53,7 +63,7 @@ Voraussetzungen: Android SDK (build-tools, eine `platforms/android-*`) und ein J
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Das Ergebnis liegt in `build/fire-free-player.apk`. Beim Bauen laufen die Selbsttests der Logik-Klassen auf der JVM.
+Vorher einmal `python -I libs/fetch.py` (lädt Media3/ExoPlayer nach `libs/`). Das Ergebnis liegt in `build/fire-free-player.apk`. Beim Bauen laufen die Selbsttests der Logik-Klassen auf der JVM.
 
 Optional, nicht im Repo:
 - `jellyfin.local`: eine Zeile mit der Standard-Serveradresse. Ohne die Datei fragt die App danach.

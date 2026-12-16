@@ -17,6 +17,9 @@ final class Browse {
 
     static final String LATER = "later", NEW_EPS = "newEps";
 
+    /** A home row with too little in it is hidden (one lone card looks broken); the personal rows show even a single item. */
+    static boolean sparse(String key, int n) { return n == 0 || n < 3 && !("resume".equals(key) || LATER.equals(key) || "fav".equals(key)); }
+
     /** True for the keys fetch() serves. */
     static boolean isExtra(String key) { return LATER.equals(key) || NEW_EPS.equals(key); }
 
@@ -42,7 +45,7 @@ final class Browse {
         }
         JSONArray out = new JSONArray();
         if (started.isEmpty()) return new JSONObject().put("Items", out).toString();
-        JSONArray fresh = new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=Episode&Recursive=true&Filters=IsUnplayed&SortBy=DateCreated&SortOrder=Descending&Limit=120" + Jf.FIELDS, null)).optJSONArray("Items");
+        JSONArray fresh = new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=Episode&Recursive=true&Filters=IsUnplayed&SortBy=DateCreated&SortOrder=Descending&Limit=120" + Jf.FIELDS.replace("&Fields=", "&Fields=DateCreated,"), null)).optJSONArray("Items");
         Set<String> done = new HashSet<>();
         for (int i = 0; fresh != null && i < fresh.length() && out.length() < 16; i++) {
             JSONObject e = fresh.getJSONObject(i);

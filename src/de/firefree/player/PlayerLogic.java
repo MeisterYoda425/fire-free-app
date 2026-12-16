@@ -99,6 +99,12 @@ final class PlayerLogic {
     /** Wait before reconnect attempt n (0-based), -1 = give up. About a minute in all: enough for a server restart or a WLAN switch. */
     static int retryDelayMs(int attempt) { return attempt >= 0 && attempt < RETRY_MS.length ? RETRY_MS[attempt] : -1; }
 
+    /** Engine choice: ExoPlayer, except a downloaded file (MediaPlayer, as before) and an item where Exo already failed. */
+    static boolean useExo(boolean local, boolean exoFailed) { return !local && !exoFailed; }
+
+    /** ExoPlayer failed: switch to MediaPlayer once, and only before anything of this item was ever shown (afterwards: reconnect). */
+    static boolean exoFallback(boolean exo, boolean everPlayed, boolean exoFailed) { return exo && !everPlayed && !exoFailed; }
+
     /** HLS on NuPlayer sometimes signals "completed" when the connection drops: an end more than a minute before the running time is no real end. */
     static boolean earlyEnd(long posMs, long durMs) { return durMs > 120_000 && posMs < durMs - 60_000; }
 
@@ -217,7 +223,8 @@ final class PlayerLogic {
                 StringBuilder t = new StringBuilder();
                 for (int j = i + 1; j < lines.length; j++) t.append(t.length() > 0 ? "\n" : "").append(lines[j]);
                 String text = cleanText(t.toString());
-                if (!text.isEmpty()) out.add(new Cue(ms(m.group(1), m.group(2), m.group(3), m.group(4)), ms(m.group(5), m.group(6), m.group(7), m.group(8)), text));
+                try { if (!text.isEmpty()) out.add(new Cue(ms(m.group(1), m.group(2), m.group(3), m.group(4)), ms(m.group(5), m.group(6), m.group(7), m.group(8)), text)); }
+                catch (NumberFormatException bad) { /* a corrupted time: this cue only */ }
                 break;
             }
         }
@@ -349,7 +356,23 @@ final class PlayerLogic {
     /** Resume prompt only for a real position: more than 30 s in and not within the last 3 % (that counts as watched). */
     static boolean askResume(long posMs, long durMs) { return posMs > 30_000 && (durMs <= 0 || posMs < durMs * 97 / 100); }
 
+    /** Index of the refresh rate that shows `fps` evenly: an exact multiple (within 0.1 %), the lowest such rate >= 47 Hz preferred; -1 = none fits (keep the current mode). */
+    static int bestRate(float[] rates, float fps, float current) {
+        int best = -1;
+        for (int i = 0; i < rates.length; i++) {
+            double k = Math.round(rates[i] / fps);
+            if (k < 1 || Math.abs(rates[i] - k * fps) > rates[i] * .001) continue;
+            if (best < 0) { best = i; continue; }
+            boolean okI = rates[i] >= 47, okB = rates[best] >= 47; // 24 Hz modes flicker on some TVs: prefer 47.95/48/59.94/60
+            if (okI != okB ? okI : Math.abs(rates[i] - current) < Math.abs(rates[best] - current)) best = i;
+        }
+        return best;
+    }
+
     public static void main(String[] a) {
+        assert useExo(false, false) && !useExo(true, false) && !useExo(false, true) && !useExo(true, true);
+        assert exoFallback(true, false, false) && !exoFallback(false, false, false) && !exoFallback(true, true, false) && !exoFallback(true, false, true);
+        { float[] r = {60f, 59.94f, 50f, 24f, 23.976f}; assert bestRate(r, 23.976f, 60f) == 4; assert bestRate(r, 29.97f, 60f) == 1; assert bestRate(r, 25f, 60f) == 2; assert bestRate(new float[] {60f}, 23.976f, 60f) == -1; assert bestRate(new float[] {60f, 30f}, 30f, 60f) == 0; }
         assert fmt(0).equals("0:00") && fmt(65_000).equals("1:05") && fmt(3_600_000).equals("1:00:00") && fmt(-5).equals("0:00");
         assert fmt(3_725_000).equals("1:02:05") && remaining(550_000).equals("-9:10");
         TimeZone utc = TimeZone.getTimeZone("UTC");
@@ -378,6 +401,7 @@ final class PlayerLogic {
 
         String srt = "﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Hallo</i>\r\nWelt\r\n\r\n2\r\n01:00:00,250 --> 01:00:02,000\r\n{\\an8}Spät\r\n\r\n"
                 + "garbage block\r\n\r\n3\r\n00:00:02,000 --> 00:00:05,000\r\nUeberlappend\r\n";
+        assert parseSrt("1\n00:00:01,000 --> 00:00:02,000\nA\n\n2\n99999999999999999999:00:01,000 --> 00:00:02,000\nB\n").size() == 1; // overflow: skip the cue, keep the track
         List<Cue> c = parseSrt(srt);
         assert c.size() == 3 : c.size();
         assert c.get(0).start == 1000 && c.get(0).end == 3500 && c.get(0).text.equals("Hallo\nWelt");

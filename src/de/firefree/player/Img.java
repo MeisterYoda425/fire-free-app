@@ -11,24 +11,27 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Arrays;
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Image loader: memory LRU + disk cache, RGB_565 decode, 3 worker threads. */
+/** Image loader: memory LRU + disk cache, RGB_565 decode, 8 LIFO worker threads. */
 final class Img {
     static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(Trim.cap(Runtime.getRuntime().maxMemory())) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
     // Background priority: decoding must never steal CPU from the UI thread's animations.
-    static final ExecutorService POOL = Executors.newFixedThreadPool(3, r -> new Thread(() -> {
-        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
-        r.run();
-    }));
+    // LIFO queue: the rows the user stopped on (queued last) load first, rows scrolled past are dropped by `wanted`.
+    static final ExecutorService POOL = new java.util.concurrent.ThreadPoolExecutor(8, 8, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingDeque<Runnable>() {
+                @Override public boolean offer(Runnable r) { return offerFirst(r); }
+            }, r -> new Thread(() -> {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                r.run();
+            }));
     static final ExecutorService PREVIEW = Executors.newSingleThreadExecutor(r -> new Thread(r, "ff-preview")); // BlurHash previews never wait behind downloads
     static final Handler MAIN = new Handler(Looper.getMainLooper());
-    static final int MAX_DISK_FILES = 400; // shortcut: count-based trim, enough for a home screen's worth of art
+    static final long MAX_DISK_BYTES = 300L << 20; // LRU by size; every hit touches the file's lastModified
 
     static final int TRIM_EVERY = 50;
     static final java.util.concurrent.atomic.AtomicInteger downloads = new java.util.concurrent.atomic.AtomicInteger();
@@ -115,16 +118,19 @@ final class Img {
         Bitmap hit = MEM.get(url);
         if (hit != null) { v.set(hit, false); return; }
         v.set(null, false);
-        Bitmap blurHit = pic.hash == null ? null : BLURS.get(pic.hash);
+        boolean onDisk = onDisk(v.getContext(), url); // decoded within a few ms: no blur flash first
+        Bitmap blurHit = pic.hash == null || onDisk ? null : BLURS.get(pic.hash);
         if (blurHit != null) v.set(blurHit, false);
-        else if (pic.hash != null) PREVIEW.execute(() -> {
+        else if (pic.hash != null && !onDisk) PREVIEW.execute(() -> {
             Bitmap bl = blur(pic.hash);
             MAIN.post(() -> { if (bl != null && url.equals(v.getTag()) && v.cur == null) v.set(bl, false); });
         });
-        get(v.getContext(), url, b -> {
+        fetch(v.getContext(), url, () -> url.equals(v.getTag()), (b, st) -> {
             if (b != null && url.equals(v.getTag())) v.set(b, v.cur != null);
         });
     }
+
+    static boolean onDisk(Context c, String url) { return new File(new File(c.getCacheDir(), "img"), sha1(url)).exists(); }
 
     /** Like into, but nothing is loaded until reload: the card shows its preview (if decoded before) or a dark tile. */
     static void later(RoundImage v, Jf.Pic pic) {
@@ -142,7 +148,7 @@ final class Img {
         Bitmap hit = MEM.get(url);
         if (hit != null) { v.set(hit, false); return; }
         v.loading = true;
-        if (v.cur == null && v.hash != null) PREVIEW.execute(() -> {
+        if (v.cur == null && v.hash != null && !onDisk(v.getContext(), url)) PREVIEW.execute(() -> {
             Bitmap bl = blur(v.hash);
             MAIN.post(() -> { if (bl != null && url.equals(v.getTag()) && v.cur == null) { v.set(bl, false); v.released = true; } });
         });
@@ -227,16 +233,42 @@ final class Img {
     /** Status: OK, SKIPPED (no longer wanted), MISSING (the server has no such picture), FAILED (network error/timeout/5xx: worth another try). */
     static void fetch(Context c, String url, java.util.function.BooleanSupplier wanted, Result done) {
         Bitmap hit = MEM.get(url);
-        if (hit != null) { done.on(hit, OK); return; }
+        if (hit != null) { done.on(hit, OK); return; } // memory hit: synchronous, no thread hop
         Context app = c.getApplicationContext();
+        boolean first;
+        synchronized (INFLIGHT) { // one download per URL, many callbacks
+            ArrayList<Object[]> l = INFLIGHT.get(url);
+            first = l == null;
+            if (first) INFLIGHT.put(url, l = new ArrayList<>());
+            l.add(new Object[] {wanted, done});
+        }
+        if (!first) return;
         POOL.execute(() -> {
-            if (wanted != null && !wanted.getAsBoolean()) { MAIN.post(() -> done.on(null, SKIPPED)); return; }
+            ArrayList<Object[]> ws;
+            boolean any = false;
+            synchronized (INFLIGHT) {
+                ws = INFLIGHT.get(url);
+                for (Object[] w : ws) if (w[0] == null || ((java.util.function.BooleanSupplier) w[0]).getAsBoolean()) { any = true; break; }
+                if (!any) INFLIGHT.remove(url);
+            }
+            if (!any) { for (Object[] w : ws) { Result r = (Result) w[1]; MAIN.post(() -> r.on(null, SKIPPED)); } return; }
             int[] st = {OK};
-            Bitmap b = load(app, url, st);
-            if (b != null && !hidden) MEM.put(url, b);
-            MAIN.post(() -> done.on(b, b != null ? OK : st[0] == OK ? MISSING : st[0]));
+            Bitmap b = null;
+            try {
+                b = load(app, url, st);
+                if (b != null && !hidden) MEM.put(url, b);
+            } catch (Throwable t) { // incl. OutOfMemoryError: waiters still get an answer, the key is freed (CO-16/17)
+                b = null; st[0] = FAILED;
+            } finally {
+                synchronized (INFLIGHT) { INFLIGHT.remove(url); }
+            }
+            final Bitmap fb = b;
+            for (Object[] w : ws) { Result r = (Result) w[1]; MAIN.post(() -> r.on(fb, fb != null ? OK : st[0] == OK ? MISSING : st[0])); }
         });
     }
+
+    /** url -> waiters {wanted, Result}; a waiter that joins after the worker took the list is never lost (it removes the key under the lock first). */
+    private static final java.util.HashMap<String, ArrayList<Object[]>> INFLIGHT = new java.util.HashMap<>();
 
     static Bitmap load(Context c, String url, int[] status) {
         File dir = new File(c.getCacheDir(), "img");
@@ -245,35 +277,43 @@ final class Img {
         o.inPreferredConfig = url.contains("/Images/Logo") ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565; // logos need alpha
         if (f.exists()) {
             Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
-            if (b != null) return b;
+            if (b != null) { f.setLastModified(System.currentTimeMillis()); return b; } // touched: the trim is LRU, not FIFO
         }
+        File loc = url.contains("/Images/") ? Downloads.imageFor(c, url) : null; // stored with a download: works without a connection
+        if (loc != null) { Bitmap b = BitmapFactory.decodeFile(loc.getPath(), o); if (b != null) return b; }
+        File tmp = null;
         try {
             HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
             con.setConnectTimeout(4000);
             con.setReadTimeout(8000);
+            con.setRequestProperty("Accept", "image/webp,image/jpeg,image/png,*/*"); // Jellyfin answers with the smaller webp
             int code = con.getResponseCode();
-            if (code != 200) { status[0] = code >= 400 && code < 500 && code != 408 && code != 429 ? MISSING : FAILED; return null; }
+            if (code != 200) { try { con.getErrorStream().close(); } catch (Exception ignored) {} status[0] = code >= 400 && code < 500 && code != 408 && code != 429 ? MISSING : FAILED; return null; }
             byte[] data;
             try (InputStream in = con.getInputStream()) { data = Jf.readAll(in); }
             dir.mkdirs();
-            File tmp = new File(f.getPath() + ".tmp" + Thread.currentThread().getId()); // a half-written file must never look like a cached picture
+            tmp = new File(f.getPath() + ".tmp" + Thread.currentThread().getId()); // a half-written file must never look like a cached picture
             try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(data); }
             if (!tmp.renameTo(f)) tmp.delete();
             if (downloads.getAndIncrement() % TRIM_EVERY == 0) trim(dir); // at the first download after the start, then every 50th
             Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, o);
             if (decoded == null) status[0] = MISSING; // not a picture
             return decoded;
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             status[0] = FAILED;
             return null;
+        } finally {
+            if (tmp != null && tmp.exists()) tmp.delete(); // a failed write leaves no half file
         }
     }
+
+    private static final String HEX = "0123456789abcdef";
 
     static String sha1(String s) {
         try {
             StringBuilder b = new StringBuilder();
             for (byte x : java.security.MessageDigest.getInstance("SHA-1").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
-                b.append(String.format("%02x", x));
+                b.append(HEX.charAt((x >> 4) & 15)).append(HEX.charAt(x & 15)); // no String.format: this runs on the UI thread for every card
             return b.toString();
         } catch (Exception e) {
             return Integer.toHexString(s.hashCode()) + "_" + s.length();
@@ -282,8 +322,9 @@ final class Img {
 
     static void trim(File dir) {
         File[] files = dir.listFiles();
-        if (files == null || files.length <= MAX_DISK_FILES) return;
-        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
-        for (int i = 0; i < files.length - MAX_DISK_FILES; i++) files[i].delete();
+        if (files == null) return;
+        long[] len = new long[files.length], used = new long[files.length];
+        for (int i = 0; i < files.length; i++) { len[i] = files[i].length(); used[i] = files[i].lastModified(); }
+        for (int i : ImgLogic.evict(len, used, MAX_DISK_BYTES)) files[i].delete();
     }
 }

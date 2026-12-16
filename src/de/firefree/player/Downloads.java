@@ -16,8 +16,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +37,16 @@ import org.json.JSONObject;
  */
 final class Downloads {
     private Downloads() {}
+
+    /** Plays a downloaded film / episode; the player does not look up a saved position itself, so the known one is passed (with the resume question). */
+    static void playLocal(Context c, Jf jf, DownloadLogic.Entry e) {
+        long t = ProgressQueue.pending(c, jf.user(), e.id);
+        if (t < 0) {
+            t = 0;
+            try { Jf.Item it = e.raw == null ? null : Jf.item(new org.json.JSONObject(e.raw)); if (it != null && !it.isPlayed) t = it.posTicks; } catch (Exception ignored) {}
+        }
+        PlayerActivity.play(c, e.id, Math.max(0, t), true);
+    }
 
     /** pref_dl_quality: Int (1 = Original, 1080, 720 = default). pref_dl_wifi_only: Boolean, default true. Both in the "jf" preferences. */
     static final String PREF_QUALITY = "pref_dl_quality", PREF_WIFI = "pref_dl_wifi_only";
@@ -89,7 +101,7 @@ final class Downloads {
             } catch (Exception ignored) { indexBroken = true; /* unreadable index: start empty, but sweep nothing (that would delete every download) */ }
             ready = true;
         }
-        if (!indexBroken) IO.execute(Downloads::sweep);
+        if (!indexBroken) { IO.execute(Downloads::sweep); backfill(app); SmartDownloads.sync(app, false); }
     }
 
     /** Deletes leftovers: temp files and files of ids that are not in the index (not the .part of a queued item). */
@@ -102,6 +114,10 @@ final class Downloads {
             String n = f.getName();
             if (n.equals("index.json")) continue;
             if (n.endsWith(".tmp")) { f.delete(); continue; }
+            if (DownloadLogic.isExtra(n)) { // pictures and lyrics: kept while an entry still wants them
+                synchronized (LOCK) { if (!allExtras().contains(n)) f.delete(); }
+                continue;
+            }
             if (n.startsWith("cover-")) {
                 String cid = n.substring(6, Math.max(6, n.length() - 4));
                 synchronized (LOCK) { if (!idx.coverUsed(cid, "")) f.delete(); }
@@ -120,6 +136,30 @@ final class Downloads {
         if (!ready) init(ctx);
         File f = DONE.get(itemId);
         return f != null && f.isFile() ? f : null;
+    }
+
+    /** Local copy of a Jellyfin image URL (`img-<id>-<type>`, or the old `cover-<id>.jpg` for a poster), or null. For Img.load. */
+    static File imageFor(Context ctx, String url) {
+        String n = DownloadLogic.imgNameForUrl(url);
+        if (n == null) return null;
+        if (!ready) init(ctx);
+        File f = new File(dir, n);
+        if (f.length() > 0) return f;
+        String[] p = DownloadLogic.imgParts(n);
+        if (p != null && "Primary".equals(p[1])) { f = new File(dir, "cover-" + p[0] + ".jpg"); if (f.length() > 0) return f; }
+        return null;
+    }
+
+    /** Downloaded lyrics JSON (Jellyfin /Audio/{id}/Lyrics answer) / word timing JSON of a track, or null (not stored, or the server had none). */
+    static String lyricsLocal(String id) { return extraText(DownloadLogic.lyrName(id)); }
+
+    static String wordsLocal(String id) { return extraText(DownloadLogic.wrdName(id)); }
+
+    private static String extraText(String name) {
+        if (name == null || !ready) return null;
+        File f = new File(dir, name);
+        if (f.length() == 0) return null;
+        try { return Jf.read(f); } catch (Exception e) { return null; }
     }
 
     /** Subtitle files (SRT) that were downloaded with a video, `<id>.<lang>.srt`; empty if none. Language: subtitleLang(id, file). */
@@ -362,6 +402,34 @@ final class Downloads {
         boolean used;
         synchronized (LOCK) { used = idx.coverUsed(e.coverId, e.id); }
         if (!used && e.coverId != null && DownloadLogic.safeId(e.coverId)) new File(dir, "cover-" + e.coverId + ".jpg").delete();
+        Set<String> keep;
+        synchronized (LOCK) { keep = allExtras(); }
+        for (String n : DownloadLogic.extras(e, artistIds(e))) if (!keep.contains(n)) new File(dir, n).delete(); // pictures/lyrics nobody else needs
+    }
+
+    /** Extra files every entry in the index (done or queued) still wants. Caller holds LOCK. */
+    private static Set<String> allExtras() {
+        Set<String> s = new HashSet<>();
+        for (Entry o : idx.done()) s.addAll(DownloadLogic.extras(o, artistIds(o)));
+        for (Entry o : idx.queued()) s.addAll(DownloadLogic.extras(o, artistIds(o)));
+        return s;
+    }
+
+    /** Artist ids in a track's stored JSON (ArtistItems, AlbumArtists), at most 6. */
+    private static List<String> artistIds(Entry e) {
+        List<String> l = new ArrayList<>();
+        if (!e.isAudio() || e.raw == null) return l;
+        try {
+            JSONObject o = new JSONObject(e.raw);
+            for (String k : new String[] {"ArtistItems", "AlbumArtists"}) {
+                JSONArray a = o.optJSONArray(k);
+                for (int i = 0; a != null && i < a.length() && l.size() < 6; i++) {
+                    String id = a.optJSONObject(i) == null ? null : a.optJSONObject(i).optString("Id", null);
+                    if (DownloadLogic.safeId(id) && !l.contains(id)) l.add(id);
+                }
+            }
+        } catch (Exception ignored) {}
+        return l;
     }
 
     // ------------------------------------------------------------------ index file
@@ -423,29 +491,51 @@ final class Downloads {
     private static void kick() { DownloadService.start(app); }
 
     /** Called by DownloadService: starts the worker thread if it is not running (and resumes a persisted queue after a process death). */
-    static void runEngine(Context ctx) {
+    static boolean runEngine(Context ctx) {
         if (!ready) init(ctx);
         synchronized (LOCK) {
-            if (engine != null || idx.next() == null) return;
+            if (engine != null) return true;
+            if (idx.next() == null || System.currentTimeMillis() - deniedAt < 5 * 60_000L) return false; // empty, or the server refused the login a moment ago
             engine = new Thread(Downloads::loop, "ff-dl");
             engine.setDaemon(true);
             engine.start();
+            return true;
         }
     }
 
+    /** True while a worker runs or something waits: the service must stay (a late "stop" of an old worker must not end a new one). */
+    static boolean active() {
+        synchronized (LOCK) { return ready && (engine != null || idx.next() != null) && System.currentTimeMillis() - deniedAt >= 5 * 60_000L; }
+    }
+
+    private static volatile long deniedAt;
+    private static android.os.PowerManager.WakeLock wl;
+    private static android.net.wifi.WifiManager.WifiLock fl;
+
+    /** CPU and Wi-Fi locks only while bytes can flow: waiting for Wi-Fi for hours must not keep the phone awake. */
+    private static synchronized void lock(boolean on) {
+        try {
+            if (on) {
+                android.os.PowerManager pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                if (wl == null && pm != null) { wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ff-download"); wl.setReferenceCounted(false); }
+                if (wl != null && !wl.isHeld()) wl.acquire(6 * 3600_000L);
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) app.getSystemService(Context.WIFI_SERVICE);
+                if (fl == null && wm != null) { fl = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ff-download"); fl.setReferenceCounted(false); }
+                if (fl != null && !fl.isHeld()) fl.acquire();
+            } else {
+                if (wl != null && wl.isHeld()) wl.release();
+                if (fl != null && fl.isHeld()) fl.release();
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static final class Fatal extends IOException { Fatal(String m) { super(m); } }
+    private static final class Denied extends IOException { Denied() { super("HTTP 401/403"); } }
     private static final class Gone extends IOException { Gone() { super("cancelled"); } }
     private static final class Http extends IOException { final int code; Http(int c) { super("HTTP " + c); code = c; } }
 
     private static void loop() {
-        android.os.PowerManager.WakeLock wl = null;
-        android.net.wifi.WifiManager.WifiLock fl = null;
-        try {
-            android.os.PowerManager pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
-            if (pm != null) { wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ff-download"); wl.setReferenceCounted(false); wl.acquire(6 * 3600_000L); }
-            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) app.getSystemService(Context.WIFI_SERVICE);
-            if (wm != null) { fl = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ff-download"); fl.setReferenceCounted(false); fl.acquire(); }
-        } catch (Exception ignored) {}
+        lock(true);
         Jf jf = new Jf(app);
         try {
             while (true) {
@@ -463,10 +553,16 @@ final class Downloads {
                 } catch (Gone g) {
                     if (e.file != null) new File(dir, DownloadLogic.partName(e.file)).delete();
                     wipe(e, true);
+                } catch (Denied d) { // login refused (token expired): keep the queue, say so once, try again later
+                    deniedAt = System.currentTimeMillis();
+                    toast("Downloads pausiert: bitte neu anmelden");
+                    cur = null;
+                    break;
                 } catch (Throwable t) {
                     synchronized (LOCK) { idx.remove(e.id); save(); }
                     if (e.file != null) new File(dir, DownloadLogic.partName(e.file)).delete();
                     wipe(e, true);
+                    try { SmartDownloads.markFailed(app, e.id); } catch (Exception ignored) {}
                     toast("Download fehlgeschlagen: " + (e.title == null ? "" : e.title) + (t instanceof Fatal ? " (" + t.getMessage() + ")" : ""));
                 }
                 cur = null;
@@ -476,8 +572,7 @@ final class Downloads {
             synchronized (LOCK) { if (engine == Thread.currentThread()) engine = null; }
             cur = null;
             waiting = null;
-            try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception ignored) {}
-            try { if (fl != null && fl.isHeld()) fl.release(); } catch (Exception ignored) {}
+            lock(false);
             DownloadService.stop(app);
             fire();
         }
@@ -503,11 +598,13 @@ final class Downloads {
     private static void waitForNetwork(Entry e) throws Gone {
         while (!allowed()) {
             check(e);
+            lock(false);
             waiting = connected() ? "Warte auf WLAN" : "Warte auf Verbindung";
             notifyProgress(e, true);
             fire();
-            try { Thread.sleep(3000); } catch (InterruptedException ie) { throw new Gone(); }
+            try { Thread.sleep(5000); } catch (InterruptedException ie) { throw new Gone(); }
         }
+        lock(true);
         waiting = null;
     }
 
@@ -521,10 +618,11 @@ final class Downloads {
                 if (info[0] == null) info[0] = info(jf, e);
                 transfer(jf, e, info[0]);
                 return;
-            } catch (Gone | Fatal g) {
+            } catch (Gone | Fatal | Denied g) {
                 throw g;
             } catch (Http h) {
-                if (h.code >= 400 && h.code < 500 && h.code != 408 && h.code != 429) throw new Fatal(h.getMessage());
+                if (h.code == 401 || h.code == 403) throw new Denied();
+                if (h.code >= 300 && h.code < 500 && h.code != 408 && h.code != 429) throw new Fatal(h.getMessage()); // 3xx: redirects are off (token), so it can never work
                 if (++errors >= 12) throw new Fatal(h.getMessage());
             } catch (IOException io) {
                 if (allowed() && ++errors >= 12) throw new Fatal("Netzwerkfehler");
@@ -628,6 +726,7 @@ final class Downloads {
                     throw io;
                 }
                 if (total > 0 && part.length() != total) throw new IOException("short");
+                if (total <= 0 && !original && e.runMs > 0 && playLengthMs(part) < e.runMs * 95 / 100) throw new IOException("short"); // transcode cut off by the server: not done
             }
             if (part.length() == 0) throw new IOException("empty");
         } finally {
@@ -638,6 +737,7 @@ final class Downloads {
         if (!part.renameTo(fin)) throw new Fatal("Datei konnte nicht abgelegt werden");
         if (!audio) fetchSubtitles(jf, e, info, msid);
         fetchCover(jf, e);
+        fetchExtras(jf, e);
         synchronized (LOCK) {
             if (e.cancelled || idx.get(e.id) != e) { fin.delete(); throw new Gone(); }
             e.done = true;
@@ -646,6 +746,17 @@ final class Downloads {
             DONE.put(e.id, fin);
             save();
         }
+    }
+
+    /** Length of a video file in ms; Long.MAX_VALUE when it cannot be read (then it is not judged). */
+    private static long playLengthMs(File f) {
+        android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+        try {
+            r.setDataSource(f.getAbsolutePath());
+            String d = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            long ms = d == null ? 0 : Long.parseLong(d);
+            return ms <= 0 ? Long.MAX_VALUE : ms; // fragmented mp4 may report 0: unknown, not short
+        } catch (Exception ex) { return Long.MAX_VALUE; } finally { try { r.release(); } catch (Exception ignored) {} }
     }
 
     private static long subtitleBytes(String id) {
@@ -710,6 +821,103 @@ final class Downloads {
                 c.disconnect();
             }
         } catch (Exception ignored) { /* no cover offline: the list shows an empty tile */ }
+    }
+
+    // ------------------------------------------------------------------ extras: pictures, lyrics, word timing
+
+    private static final java.util.concurrent.atomic.AtomicBoolean FILLING = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Fetches what a finished download lacks (images, lyrics, word timing) in the background: at the start and when the downloads page opens. */
+    static void backfill(Context ctx) {
+        if (!ready) init(ctx);
+        if (!FILLING.compareAndSet(false, true)) return;
+        Thread t = new Thread(() -> {
+            try {
+                Jf jf = new Jf(app);
+                if (!jf.connected()) return;
+                for (Entry e : done(app)) {
+                    if (!allowed()) return;
+                    for (String n : DownloadLogic.missing(DownloadLogic.extras(e, artistIds(e)), haveExtras())) {
+                        synchronized (LOCK) { if (idx.get(e.id) != e) break; } // removed meanwhile
+                        if (!allowed() || !fetchExtra(jf, n)) return; // false = network trouble: try again next time
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally { FILLING.set(false); }
+        }, "ff-dl-fill");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static Set<String> haveExtras() {
+        Set<String> s = new HashSet<>();
+        String[] fs = dir.list();
+        if (fs != null) for (String n : fs) if (DownloadLogic.isExtra(n)) s.add(n);
+        return s;
+    }
+
+    /** After a download: everything missing for this entry (a failure only costs that extra; the backfill retries). */
+    private static void fetchExtras(Jf jf, Entry e) {
+        try {
+            for (String n : DownloadLogic.missing(DownloadLogic.extras(e, artistIds(e)), haveExtras())) if (!fetchExtra(jf, n)) return;
+        } catch (Exception ignored) {}
+    }
+
+    /** One extra file. True = done or the server has none (a zero-byte file remembers that); false = network trouble. */
+    private static boolean fetchExtra(Jf jf, String name) {
+        File f = new File(dir, name);
+        try {
+            String[] p = DownloadLogic.imgParts(name);
+            if (p != null) {
+                String size = "Backdrop".equals(p[1]) ? "maxWidth=1280&quality=80" : "maxHeight=480&quality=85";
+                HttpURLConnection c = open(jf, "/Items/" + p[0] + "/Images/" + p[1] + "?" + size, 0);
+                try {
+                    int code = c.getResponseCode();
+                    if (code == 200) {
+                        File tmp = new File(dir, name + ".tmp");
+                        long total = 0;
+                        try (InputStream in = c.getInputStream(); FileOutputStream o = new FileOutputStream(tmp)) {
+                            byte[] buf = new byte[16 * 1024];
+                            int n;
+                            while ((n = in.read(buf)) > 0 && total < 3_000_000) { o.write(buf, 0, n); total += n; }
+                        }
+                        if (total == 0 || total >= 3_000_000 || !tmp.renameTo(f)) { tmp.delete(); mark(f); }
+                        return true;
+                    }
+                    if (code >= 400 && code < 500 && code != 408 && code != 429) { mark(f); return true; }
+                    return false;
+                } finally { c.disconnect(); }
+            }
+            String id = name.substring(4, name.length() - 5);
+            if (name.startsWith("lyr-")) {
+                try { Jf.write(f, jf.http("GET", "/Audio/" + id + "/Lyrics", null, 15000)); return true; }
+                catch (Exception ex) { if (String.valueOf(ex.getMessage()).startsWith("HTTP 404")) { mark(f); return true; } return false; }
+            }
+            // word timing: only for a song that has lyrics (a zero-byte lyrics file = none); the status server answers without a token
+            File lyr = new File(dir, DownloadLogic.lyrName(id));
+            if (!lyr.exists()) return true;
+            String url = wordsStatusUrl(jf);
+            if (lyr.length() == 0 || url == null) { mark(f); return true; }
+            try {
+                String j = Lyrics.fetchWords(url, id);
+                if (j == null) mark(f); else Jf.write(f, j);
+                return true;
+            } catch (java.io.IOException io) { return false; }
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static void mark(File f) { try { f.createNewFile(); } catch (IOException ignored) {} }
+
+    /** Same address the now-playing page uses for /words/<id>: the setting, else the server host on port 8095. */
+    private static String wordsStatusUrl(Jf jf) {
+        String s = jf.prefs.getString("statusUrl", "");
+        if (!s.isEmpty()) return s;
+        try {
+            java.net.URI u = new java.net.URI(Jf.base);
+            return u.getHost() == null ? null : "http://" + u.getHost() + ":8095/status.json";
+        } catch (Exception e) { return null; }
     }
 
     /** Hands the notification the current numbers (at most once a second unless forced). */

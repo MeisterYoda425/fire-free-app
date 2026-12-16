@@ -89,6 +89,7 @@ final class Dpad {
             }
             r.last = i;
             int k = rows.indexOf(r) + (dir == UP ? -1 : 1);
+            while (k >= 0 && k < rows.size() && rows.get(k).foc.isEmpty()) k += dir == UP ? -1 : 1; // rows still loading are skipped (TV-8)
             if (k < 0 || k >= rows.size()) return false;
             R t = rows.get(k);
             focusAt(t, Math.min(t.last, t.foc.size() - 1), true);
@@ -96,6 +97,7 @@ final class Dpad {
         }
 
         void focusAt(R r, int idx, boolean vertical) {
+            if (r.foc.isEmpty()) return;
             idx = Math.max(0, Math.min(idx, r.foc.size() - 1));
             r.foc.get(idx).requestFocus();
             r.last = idx;
@@ -214,6 +216,7 @@ final class Dpad {
 
         /** Focuses item `i` (builds its row first) and scrolls it into view. */
         void focusIndex(int i) {
+            if (count == 0) return;
             i = Math.max(0, Math.min(i, count - 1));
             int r = i / per;
             bind(r);

@@ -36,8 +36,8 @@ final class PhoneTrackMenu {
      */
     static void show(PhoneActivity a, AudioPlayer.Track t, boolean trackRows, Runnable beforeNav, Consumer<PhoneSheet> extra) {
         AudioPlayer ap = AudioPlayer.get(a, a.jf);
-        PhoneSheet s = PhoneSheet.of(a).header(t.it, t.title, t.artist.isEmpty() ? t.album : t.artist);
-        if (trackRows) {
+        PhoneSheet s = PhoneSheet.of(a).header(t.isExternal() ? null : t.it, t.title, t.artist.isEmpty() ? t.album : t.artist);
+        if (trackRows && !t.isExternal()) { // radio / podcast: fake id, no album, artist, favourite, playlist or download
             s.row(PhoneNowIcon.NEXT_UP, "Als Nächstes abspielen", null, () -> {
                 if (ap.hasTrack()) ap.playNext(t); else single(ap, t);
                 say(a, "Wird als Nächstes gespielt");
@@ -111,11 +111,16 @@ final class PhoneTrackMenu {
     static void pickPlaylist(PhoneActivity a, java.util.List<String> ids) {
         IO.execute(() -> {
             java.util.List<org.json.JSONObject> pl;
-            try { pl = new MusicApi(a.jf).playlists(300); } catch (Exception e) { a.runOnUiThread(() -> say(a, "Keine Verbindung zum Server.")); return; }
+            MusicApi mapi = new MusicApi(a.jf);
+            String cached = mapi.dc().get(mapi.key("m", "m_lists")); // the Musik tab's list: no request per tap
+            pl = cached == null ? new ArrayList<>() : MusicApi.parse(cached);
+            java.util.Collections.sort(pl, (x, y) -> Long.compare(PhoneMusic.recency(a.jf, y), PhoneMusic.recency(a.jf, x))); // recently used first
+            if (pl.isEmpty()) try { pl = mapi.playlists(300); } catch (Exception e) { a.runOnUiThread(() -> say(a, "Keine Verbindung zum Server.")); return; }
+            final java.util.List<org.json.JSONObject> list = pl;
             a.runOnUiThread(() -> {
                 PhoneSheet s = PhoneSheet.of(a);
                 s.row(PhoneNowIcon.PLUS, "Neue Playlist", null, () -> newPlaylist(a, ids));
-                for (org.json.JSONObject o : pl) {
+                for (org.json.JSONObject o : list) {
                     final String id = o.optString("Id"), name = o.optString("Name");
                     int n = o.optInt("ChildCount");
                     s.row(PhoneNowIcon.QUEUE, name, n + " Titel", () -> IO.execute(() -> {
@@ -143,17 +148,21 @@ final class PhoneTrackMenu {
         android.widget.FrameLayout box = new android.widget.FrameLayout(a);
         box.setPadding(pad, Ui.dp(8), pad, 0);
         box.addView(in);
-        new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Neue Playlist").setView(box)
                 .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Erstellen", (d, w) -> {
-                    String name = in.getText().toString().trim();
-                    if (name.isEmpty()) return;
-                    IO.execute(() -> {
-                        try { new MusicApi(a.jf).createPlaylist(name, ids); a.runOnUiThread(() -> { say(a, "Playlist \u201e" + name + "\u201c erstellt"); if (done != null) done.run(); }); }
-                        catch (Exception e) { a.runOnUiThread(() -> say(a, "Erstellen hat nicht geklappt.")); }
-                    });
-                }).show();
+                .setPositiveButton("Erstellen", null).create(); // listener set after show(): an empty name keeps the dialog open
+        dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dlg.show();
+        dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = in.getText().toString().trim();
+            if (name.isEmpty()) { in.setError("Bitte einen Namen eingeben"); in.requestFocus(); return; }
+            dlg.dismiss();
+            IO.execute(() -> {
+                try { MusicApi mapi = new MusicApi(a.jf); mapi.createPlaylist(name, ids); mapi.dc().remove(mapi.key("m", "m_lists")); a.runOnUiThread(() -> { say(a, "Playlist \u201e" + name + "\u201c erstellt"); if (done != null) done.run(); }); }
+                catch (Exception e) { a.runOnUiThread(() -> say(a, "Erstellen hat nicht geklappt.")); }
+            });
+        });
         in.requestFocus();
     }
 }

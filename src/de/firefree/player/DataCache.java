@@ -112,7 +112,8 @@ final class DataCache {
     /** Was it stored (or confirmed unchanged) at most maxAgeMs ago? */
     synchronized boolean fresh(String key, long maxAgeMs) {
         Entry e = idx.get(name(key));
-        return e != null && clock.getAsLong() - e.written <= maxAgeMs;
+        long age = e == null ? -1 : clock.getAsLong() - e.written;
+        return e != null && age >= 0 && age <= maxAgeMs; // a clock set backwards makes it stale, not fresh
     }
 
     /** Stores an answer; true when it differs from what was stored (an identical answer only renews the time). */

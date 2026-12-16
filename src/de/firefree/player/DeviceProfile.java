@@ -48,6 +48,15 @@ final class DeviceProfile {
         {"ts,mpegts", "h264,hevc,mpeg2video", "aac,mp3,ac3,eac3"},
     };
 
+    // ExoPlayer decodes through MediaCodec itself: VP9 in mp4 and AV1 work, MKV keeps its Dolby / FLAC audio. Audio per container is cut by what the device can take.
+    private static final String EXO_AUDIO = "aac,mp3,ac3,eac3,opus,vorbis,flac,truehd,dts";
+    private static final String[][] EXO_CONTAINERS = {
+        {"mp4,m4v,mov", "h264,hevc,vp9,av1,mpeg4", EXO_AUDIO},
+        {"mkv", "h264,hevc,vp9,vp8,av1,mpeg2video,mpeg4", EXO_AUDIO},
+        {"webm", "vp9,vp8,av1", "opus,vorbis"},
+        {"ts,mpegts", "h264,hevc,mpeg2video", "aac,mp3,ac3,eac3"},
+    };
+
     /** Jellyfin codec name for a MediaCodec mime type, null if we do not care. */
     static String codecName(String mime) {
         switch (mime.toLowerCase(java.util.Locale.ROOT)) {
@@ -144,17 +153,26 @@ final class DeviceProfile {
         return s;
     }
 
-    /** DeviceProfile JSON for a PlaybackInfo request; maxBitrate in bit/s. */
-    static String build(Caps c, long maxBitrate) {
-        Set<String> vid = directVideo(c);
+    /** MediaPlayer profile (old path, downloaded files stay on it). */
+    static String build(Caps c, long maxBitrate) { return build(c, maxBitrate, false); }
+
+    /**
+     * DeviceProfile JSON for a PlaybackInfo request; maxBitrate in bit/s. exo = the ExoPlayer profile: every container, AV1 and VP9 in
+     * mp4, no weakMkv cut. AC3 / EAC3 count on the Fire TV (decoder or passthrough, proven) and wherever a decoder is listed; DTS / TrueHD only
+     * when the device lists a decoder, else the server converts the audio (video stays a copy).
+     */
+    static String build(Caps c, long maxBitrate, boolean exo) {
+        Set<String> vid = new LinkedHashSet<>();
+        if (exo) for (Video v : c.video) vid.add(v.codec); else vid = directVideo(c);
         Set<String> aud = new LinkedHashSet<>(c.audio);
         aud.add("aac"); aud.add("mp3"); // every Android device decodes these, even if the list did not say so
+        if (exo) { aud.add("opus"); aud.add("vorbis"); aud.add("flac"); if (amazon()) { aud.add("ac3"); aud.add("eac3"); } }
         int ch = Math.max(2, Math.min(8, c.maxChannels));
         StringBuilder b = new StringBuilder("{\"Name\":\"Fire Free Player\",\"MaxStreamingBitrate\":" + maxBitrate
                 + ",\"MaxStaticBitrate\":" + maxBitrate + ",\"MusicStreamingTranscodingBitrate\":192000,\"DirectPlayProfiles\":[");
         boolean first = true;
-        for (String[] row : CONTAINERS) {
-            List<String> v = keep(row[1], vid), a = keep(c.weakMkv && row[0].equals("mkv") ? "aac,mp3,opus,vorbis" : row[2], aud);
+        for (String[] row : exo ? EXO_CONTAINERS : CONTAINERS) {
+            List<String> v = keep(row[1], vid), a = keep(c.weakMkv && !exo && row[0].equals("mkv") ? "aac,mp3,opus,vorbis" : row[2], aud);
             if (v.isEmpty() || a.isEmpty()) continue;
             b.append(first ? "" : ",").append("{\"Container\":").append(q(row[0])).append(",\"Type\":\"Video\",\"VideoCodec\":")
                     .append(q(String.join(",", v))).append(",\"AudioCodec\":").append(q(String.join(",", a))).append("}");
@@ -166,7 +184,7 @@ final class DeviceProfile {
         List<String> ta = new ArrayList<>();
         ta.add("aac");
         for (String x : new String[] {"ac3", "eac3", "mp3"}) if (aud.contains(x)) ta.add(x); // aud always has mp3
-        b.append("],\"TranscodingProfiles\":[{\"Container\":\"ts\",\"Type\":\"Video\",\"AudioCodec\":").append(q(String.join(",", ta))).append(",\"VideoCodec\":\"h264\","
+        b.append("],\"TranscodingProfiles\":[{\"Container\":\"ts\",\"Type\":\"Video\",\"AudioCodec\":").append(q(String.join(",", ta))).append(",\"VideoCodec\":").append(q(vid.contains("hevc") ? "h264,hevc" : "h264")).append(","
                 + "\"Context\":\"Streaming\",\"Protocol\":\"hls\",\"MaxAudioChannels\":").append(q(String.valueOf(Math.min(6, ch))))
                 .append(",\"MinSegments\":\"1\",\"BreakOnNonKeyFrames\":true}],\"ContainerProfiles\":[],\"CodecProfiles\":[");
         first = true;
@@ -239,14 +257,28 @@ final class DeviceProfile {
         assert j.contains("\"Property\":\"AudioChannels\",\"Value\":\"6\"");
         assert j.contains("\"Format\":\"pgssub\",\"Method\":\"Encode\"") && j.contains("\"Format\":\"pgs\",\"Method\":\"Encode\"");
         assert j.contains("\"Format\":\"srt\",\"Method\":\"External\"");
-        assert j.contains("\"AudioCodec\":\"aac,ac3,eac3,mp3\",\"VideoCodec\":\"h264\"") : "device codecs are copied into the HLS stream";
+        assert j.contains("\"AudioCodec\":\"aac,ac3,eac3,mp3\",\"VideoCodec\":\"h264,hevc\"") : "device codecs (also HEVC video) are copied into the HLS stream";
         assert j.contains("\"Codec\":\"vp9\",\"Conditions\":[{\"Condition\":\"LessThanEqual\",\"Property\":\"Width\",\"Value\":\"4096\",\"IsRequired\":false},"
                 + "{\"Condition\":\"LessThanEqual\",\"Property\":\"Height\",\"Value\":\"2176\",\"IsRequired\":false},{\"Condition\":\"LessThanEqual\",\"Property\":\"VideoBitDepth\"") : "8-bit-only VP9 decoder";
         assert j.contains("\"Property\":\"VideoRangeType\"") && !j.contains("|DOVI|");
-        assert j.contains("\"Protocol\":\"hls\"") && j.contains("\"VideoCodec\":\"h264\",\"Context\"");
+        assert j.contains("\"Protocol\":\"hls\"") && j.contains("\"VideoCodec\":\"h264,hevc\",\"Context\"");
         // a device without any of the known decoders still gets a valid (empty-container) profile
         String empty = build(new Caps(), 1_000_000L);
         assert empty.contains("\"DirectPlayProfiles\":[]") && empty.contains("\"AudioCodec\":\"aac,mp3\",\"VideoCodec\"");
+
+        // ExoPlayer profile: MKV keeps the Dolby audio even where weakMkv would cut it, AV1 and VP9 in mp4 play, DTS only with a decoder
+        c.weakMkv = true;
+        String je = build(c, 80_000_000L, true);
+        assert je.contains("\"Container\":\"mkv\",\"Type\":\"Video\",\"VideoCodec\":\"h264,hevc,vp9,av1\",\"AudioCodec\":\"aac,mp3,ac3,eac3,opus,vorbis,flac,dts\"") : "exo mkv: full audio list, weakMkv ignored";
+        assert je.contains("\"Container\":\"mp4,m4v,mov\",\"Type\":\"Video\",\"VideoCodec\":\"h264,hevc,vp9,av1\"") : "exo mp4: VP9 and AV1";
+        assert je.contains("\"Container\":\"webm\",\"Type\":\"Video\",\"VideoCodec\":\"vp9,av1\",\"AudioCodec\":\"opus,vorbis\"");
+        assert !je.contains("truehd") : "no decoder listed: the server converts TrueHD";
+        assert je.contains("\"Codec\":\"av1\",\"Conditions\":[") && je.contains("\"Protocol\":\"hls\"");
+        assert build(c, 80_000_000L).equals(build(c, 80_000_000L, false)) && !build(c, 80_000_000L).contains("av1") : "the MediaPlayer profile is unchanged";
+        Caps nd = new Caps(); // no Dolby decoder reported (phone, not Fire TV): the server converts AC3, the file still direct-plays with aac / flac
+        nd.video.add(new Video("hevc", 4096, 2304, 0x10000, 0x1 | 0x2));
+        String jn = build(nd, 1_000_000L, true);
+        assert !jn.contains("ac3") && jn.contains("\"Container\":\"mkv\",\"Type\":\"Video\",\"VideoCodec\":\"hevc\",\"AudioCodec\":\"aac,mp3,opus,vorbis,flac\"");
         System.out.println("DeviceProfile OK");
     }
 }

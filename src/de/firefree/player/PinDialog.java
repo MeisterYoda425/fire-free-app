@@ -17,6 +17,13 @@ import java.util.function.Function;
 
 /** TV panel that asks for a 4-digit PIN (child mode). `check` gets the digits and returns an error text (shown, field cleared), or null = accepted: the panel closes, then done gets the digits. */
 final class PinDialog {
+    /** LEFT/RIGHT in an overlay: true = swallow it (a button, or the text edge of the field) so the focus cannot leave the overlay. */
+    static boolean sideKey(int k, List<View> foc, View cur) {
+        if (foc.isEmpty() || cur != foc.get(0) || !(cur instanceof EditText)) return true;
+        EditText t = (EditText) cur;
+        return k == KeyEvent.KEYCODE_DPAD_LEFT ? t.getSelectionStart() <= 0 : t.getSelectionEnd() >= t.length();
+    }
+
     private PinDialog() {}
 
     static void ask(Activity act, Nav nav, String title, String sub, Function<String, String> check, java.util.function.Consumer<String> done) {
@@ -31,7 +38,7 @@ final class PinDialog {
                     }
                     return true;
                 }
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return foc.size() > 0 && act.getCurrentFocus() != foc.get(0);
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return PinDialog.sideKey(k, foc, act.getCurrentFocus());
                 return false;
             }
             @Override View first() { return foc.isEmpty() ? null : foc.get(0); }

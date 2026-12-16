@@ -55,6 +55,8 @@ final class DetailView extends Screen implements Zoner.Host {
     private final TextView title, epTitle, meta, tagline, desc;
     private final LinearLayout badges, btns;
     private final View errorText;
+    private final TextView retry, btnHint; // retry button of the error state; name of the focused icon button
+    private final Zoner.Zone retryZone = new Zoner.Zone("retry");
 
     private Jf.Item item;
     private JSONObject raw;
@@ -164,11 +166,27 @@ final class DetailView extends Screen implements Zoner.Host {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
         bp.topMargin = Ui.dp(Dim.U18);
         htxt.addView(btns, bp);
+        btnHint = Ui.text(a, "", Dim.T_CAPTION, Ui.META, Ui.MEDIUM);
+        btnHint.setMinHeight(Ui.dp(Dim.U20));
+        LinearLayout.LayoutParams bhp = new LinearLayout.LayoutParams(-2, -2);
+        bhp.topMargin = Ui.dp(Dim.U6);
+        htxt.addView(btnHint, bhp);
 
         errorText = Ui.text(a, "Konnte nicht geladen werden.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
         errorText.setVisibility(GONE);
         LayoutParams ep = new LayoutParams(-2, -2, Gravity.CENTER);
         hero.addView(errorText, ep);
+        retry = Ui.text(a, "Erneut versuchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(Ui.dp(Dim.U28), 0, Ui.dp(Dim.U28), 0);
+        retry.setBackground(Glass.pill(Dim.CTA));
+        Focus.make(retry, Dim.CTA / 2f);
+        Press.click(retry, Focus.SCALE, .94f, () -> { errorText.setVisibility(GONE); retry.setVisibility(GONE); load(); });
+        retry.setVisibility(GONE);
+        retryZone.v.add(retry);
+        LayoutParams rtp = new LayoutParams(-2, Ui.dp(Dim.CTA), Gravity.CENTER);
+        rtp.topMargin = Ui.dp(Dim.U84);
+        hero.addView(retry, rtp);
 
         View tail = new View(a);
         page.content.addView(tail, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.U200)));
@@ -181,7 +199,7 @@ final class DetailView extends Screen implements Zoner.Host {
             @Override public void back() { nav.back(); }
         });
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
-        headerZone.v.addAll(header.focusables);
+        header.bind(headerZone.v);
 
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> { header.setScrollY(y); windowSoon(); });
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> windowSoon());
@@ -197,7 +215,7 @@ final class DetailView extends Screen implements Zoner.Host {
                 Jf.Item it = Jf.item(o);
                 ui.post(() -> built(it, o));
             } catch (Exception e) {
-                ui.post(() -> { if (!destroyed) errorText.setVisibility(VISIBLE); });
+                ui.post(() -> { if (!destroyed) { errorText.setVisibility(VISIBLE); retry.setVisibility(VISIBLE); if (!navigated) retry.requestFocus(); } });
             }
         });
     }
@@ -386,6 +404,16 @@ final class DetailView extends Screen implements Zoner.Host {
         return v;
     }
 
+    /** Icon-only button: its name shows under the buttons while it has the focus (and is its accessibility label). */
+    private void labelOnFocus(View v, String text) {
+        v.setContentDescription(text);
+        final View.OnFocusChangeListener old = v.getOnFocusChangeListener();
+        v.setOnFocusChangeListener((x, f) -> {
+            if (old != null) old.onFocusChange(x, f);
+            if (f && Focus.kb) btnHint.setText(text); else if (!f && text.contentEquals(btnHint.getText())) btnHint.setText("");
+        });
+    }
+
     private void buildButtons(Jf.Item it, boolean series, boolean episode) {
         LinearLayout pl = new LinearLayout(act);
         pl.setOrientation(LinearLayout.HORIZONTAL);
@@ -411,12 +439,15 @@ final class DetailView extends Screen implements Zoner.Host {
         heroZone.v.add(play);
         if (episode) {
             restart = round(IconView.RESET);
+            labelOnFocus(restart, "Von vorn");
             Press.click(restart, Focus.SCALE, .94f, () -> ThemeMusic.watch(act, it.id, 0));
             heroZone.v.add(restart);
         }
         heart = round(IconView.HEART);
         heartIcon = (IconView) heart;
+        labelOnFocus(heart, "Favorit");
         check = round(IconView.CHECK);
+        labelOnFocus(check, "Gesehen");
         checkIcon = (IconView) check;
         paintFlag(heartIcon, it.isFav);
         paintFlag(checkIcon, it.isPlayed);
@@ -427,7 +458,7 @@ final class DetailView extends Screen implements Zoner.Host {
         // "Später ansehen": the Jellyfin like flag of the title (of the series on an episode page); plus -> check when set
         final String laterId = Browse.laterId(it);
         laterIcon = round(IconView.PLUS);
-        laterIcon.setContentDescription("Später ansehen");
+        labelOnFocus(laterIcon, "Später ansehen");
         paintLater();
         Press.click(laterIcon, Focus.SCALE, .94f, () -> {
             boolean want = !later;
@@ -438,7 +469,7 @@ final class DetailView extends Screen implements Zoner.Host {
         heroZone.v.add(laterIcon);
         if (series) { // a random episode (the player goes on in order from there)
             IconView rnd = round(IconView.SHUFFLE);
-            rnd.setContentDescription("Zufällige Folge");
+            labelOnFocus(rnd, "Zufällige Folge");
             Press.click(rnd, Focus.SCALE, .94f, this::playRandomEpisode);
             heroZone.v.add(rnd);
         }
@@ -528,6 +559,7 @@ final class DetailView extends Screen implements Zoner.Host {
                     paintFlag(checkIcon, item.isPlayed);
                     if ("Series".equals(item.type)) {
                         if (nx != null) { nextEp = nx; playText.setText(nx.episodeLabel(" ") + (nx.posTicks > 0 ? " fortsetzen" : " abspielen")); }
+                        if (season >= 0 && season < seasons.size()) loadEpisodes(item.id, seasons.get(season).id, null); // watched marks and resume bars of the list
                     } else {
                         playText.setText(item.posTicks > 0 ? "Fortsetzen" : "Abspielen");
                         if (item.isEpisode()) {
@@ -608,12 +640,18 @@ final class DetailView extends Screen implements Zoner.Host {
         }
     }
 
+    private static JSONObject bonusObj(JSONArray arr, String id) {
+        for (int i = 0; arr != null && i < arr.length(); i++) { JSONObject o = arr.optJSONObject(i); if (o != null && id.equals(o.optString("Id"))) return o; }
+        return null;
+    }
+
     private void showBonus(List<Jf.Item> list, JSONArray arr) {
         if (destroyed || list.isEmpty()) return;
         // the first local trailer is also what "···" plays
-        for (int i = 0; i < list.size() && trailerId == null; i++) if ("Trailer".equals(arr.optJSONObject(i).optString("Type")) || "Trailer".equals(arr.optJSONObject(i).optString("ExtraType"))) trailerId = list.get(i).id;
+        for (int i = 0; i < list.size() && trailerId == null; i++) { JSONObject bo = bonusObj(arr, list.get(i).id); if (bo != null && ("Trailer".equals(bo.optString("Type")) || "Trailer".equals(bo.optString("ExtraType")))) trailerId = list.get(i).id; } // by id: the rating filter can shorten `list` (TV-31)
         if (trailerId != null && dots == null) {
             dots = round(IconView.DOTS);
+            labelOnFocus(dots, "Trailer und mehr");
             Press.click(dots, Focus.SCALE, .94f, () -> {
                 List<Overlays.Row> rows = new ArrayList<>();
                 rows.add(new Overlays.Row("Trailer", null, () -> ThemeMusic.watch(act, trailerId, 0)));
@@ -626,7 +664,7 @@ final class DetailView extends Screen implements Zoner.Host {
         Zoner.Zone z = zone(sec, r);
         for (int i = 0; i < list.size(); i++) {
             Jf.Item it = list.get(i);
-            JSONObject o = arr.optJSONObject(i);
+            JSONObject o = bonusObj(arr, it.id);
             long min = Math.max(1, it.runTicks / 600_000_000L);
             String label = extraLabel(o == null ? null : o.optString("ExtraType", "Trailer".equals(o.optString("Type")) ? "Trailer" : null));
             Cards.C c = Cards.landscape(act, it, Jf.still(it, Dim.WIDE_W * 2), Dim.WIDE_W, Dim.WIDE_H, it.name, label + " · " + min + " Min.", Ui.dp(Dim.GAP));
@@ -801,7 +839,7 @@ final class DetailView extends Screen implements Zoner.Host {
         if (fsk != null) c3.add(new String[] {"Altersfreigabe", fsk});
         JSONArray st = o.optJSONArray("Studios");
         List<String> studios = new ArrayList<>();
-        for (int i = 0; st != null && i < st.length() && i < 3; i++) studios.add(st.optJSONObject(i).optString("Name"));
+        for (int i = 0; st != null && i < st.length() && i < 3; i++) { JSONObject so = st.optJSONObject(i); if (so != null) studios.add(so.optString("Name")); }
         if (!studios.isEmpty()) c3.add(new String[] {"Studio", join(studios)});
         if (c1.isEmpty() && c2.isEmpty() && c3.isEmpty()) return;
 
@@ -1032,6 +1070,8 @@ final class DetailView extends Screen implements Zoner.Host {
             seasonAllPlayed = all;
             seasonAll.setText(all ? "Alle als ungesehen markieren" : "Alle als gesehen markieren");
         }
+        View cf = act.getCurrentFocus();
+        final int fi = epRows.indexOf(cf); // focused episode row: refocus the same index after the rebuild (TV-30)
         for (View v : epRows) { epZone.v.remove(v); }
         for (View v : epRows) pics.remove(v.getTag());
         epRows.clear();
@@ -1060,6 +1100,7 @@ final class DetailView extends Screen implements Zoner.Host {
             epZone.v.add(row);
             epRows.add(row);
         }
+        if (fi >= 0 && !epRows.isEmpty()) { View t = epRows.get(Math.min(fi, epRows.size() - 1)); t.requestFocus(); epZone.last = epRows.indexOf(t); }
         windowSoon();
     }
 
@@ -1129,7 +1170,9 @@ final class DetailView extends Screen implements Zoner.Host {
         row.setFocusable(true);
         row.setClickable(true);
         row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? ring(running) : running ? Ui.box(Ui.CARD, Dim.R_CARD, 0, 0) : null));
-        Press.click(row, 1f, .98f, () -> nav.openDetail(e.id));
+        // OK plays (like the phone); long press opens the episode page
+        Press.click(row, 1f, .98f, () -> ThemeMusic.watch(act, e.id, e.posTicks));
+        row.setOnLongClickListener(v -> { ItemMenu.show(act, nav, jf, e, () -> { if (!destroyed) refresh(); }); return true; });
         return row;
     }
 
@@ -1177,6 +1220,13 @@ final class DetailView extends Screen implements Zoner.Host {
 
     @Override void rememberFocus() { savedFocus = act.getCurrentFocus(); }
 
+    /** MENU on a focused episode row: the same menu as long press. */
+    @Override boolean menuOnFocus() {
+        View f = act.getCurrentFocus();
+        if (f == null || !epRows.contains(f)) return false;
+        return f.performLongClick();
+    }
+
     @Override void restoreFocus() {
         if (savedFocus != null && savedFocus.isAttachedToWindow() && savedFocus.getVisibility() == VISIBLE) savedFocus.requestFocus();
         else zoner.focusFirst(1);
@@ -1187,13 +1237,14 @@ final class DetailView extends Screen implements Zoner.Host {
         List<Zoner.Zone> out = new ArrayList<>();
         out.add(headerZone);
         if (loaded) out.add(heroZone);
+        else if (retry.getVisibility() == VISIBLE) out.add(retryZone);
         out.addAll(content);
         return out;
     }
 
     @Override
     public void reveal(Zoner.Zone z, int idx, boolean vertical) {
-        if (z == headerZone || z == heroZone) { header.setHidden(false); if (vertical) page.glideTo(0); return; }
+        if (z == headerZone || z == heroZone || z == retryZone) { header.setHidden(false); if (vertical) page.glideTo(0); return; }
         header.setHidden(true);
         View v = z.v.get(idx);
         Object[] t = (Object[]) z.tag;

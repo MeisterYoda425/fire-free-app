@@ -49,7 +49,7 @@ final class PhoneSheet {
     private Jf.Item coverItem;
     private String title, subtitle;
     private java.util.function.Supplier<String> live;
-    private Overlay overlay;
+    private Ov overlay;
 
     private PhoneSheet(PhoneActivity a) { this.a = a; }
 
@@ -72,30 +72,28 @@ final class PhoneSheet {
         return r;
     }
 
-    void close() { if (overlay != null) a.closeOverlay(); }
+    void close() { if (overlay != null) overlay.dismiss(); }
 
     void show() {
-        Overlay o = new Overlay(a) {
-            @Override boolean handleKey(KeyEvent e) { return false; }
-            @Override View first() { return null; }
-        };
+        Ov o = new Ov(a);
         overlay = o;
         o.setBackgroundColor(P.SCRIM);
         o.setAlpha(0f);
         o.setClickable(true);
-        o.setOnClickListener(v -> a.closeOverlay());
+        o.setOnClickListener(v -> o.dismiss());
 
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setClickable(true);
         panel.setBackground(Glass.sheet(P.R_SHEET));
+        o.panel = panel;
 
         View handle = new View(a);
         handle.setBackground(Ui.box(0x33FFFFFF, 2, 0, 0));
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(4));
-        hl.gravity = Gravity.CENTER_HORIZONTAL;
-        hl.topMargin = Ui.dp(10);
-        panel.addView(handle, hl);
+        FrameLayout grip = new FrameLayout(a); // taller touch area around the handle
+        grip.addView(handle, new FrameLayout.LayoutParams(Ui.dp(36), Ui.dp(4), Gravity.CENTER));
+        panel.addView(grip, new LinearLayout.LayoutParams(-1, Ui.dp(24)));
+        grip.setOnTouchListener(o.drag());
 
         if (title != null) {
             LinearLayout head = new LinearLayout(a);
@@ -118,6 +116,7 @@ final class PhoneSheet {
             if (coverItem != null) xl.leftMargin = Ui.dp(14);
             head.addView(tx, xl);
             panel.addView(head, new LinearLayout.LayoutParams(-1, -2));
+            head.setOnTouchListener(o.drag());
             if (live != null) {
                 final Runnable[] tick = new Runnable[1];
                 tick[0] = () -> {
@@ -156,6 +155,47 @@ final class PhoneSheet {
             o.animate().alpha(1f).setDuration(180).start();
             panel.animate().translationY(0).setDuration(240).setInterpolator(new DecelerateInterpolator(1.6f)).start();
         });
+    }
+
+    /** The sheet's overlay: dismiss() slides it out before it is removed (tap outside, Back, drag down on handle/header). */
+    static final class Ov extends Overlay {
+        LinearLayout panel;
+        private boolean closing;
+        private final PhoneActivity act;
+        Ov(PhoneActivity a) { super(a); act = a; }
+        @Override boolean handleKey(KeyEvent e) { return false; }
+        @Override View first() { return null; }
+
+        void dismiss() {
+            if (closing || panel == null) return;
+            closing = true;
+            animate().alpha(0f).setDuration(160).start();
+            panel.animate().translationY(panel.getHeight()).setDuration(180).setInterpolator(new android.view.animation.AccelerateInterpolator(1.4f))
+                    .withEndAction(() -> { if (act.overlay() == this) act.closeOverlay(); }).start();
+        }
+
+        View.OnTouchListener drag() {
+            return new View.OnTouchListener() {
+                float y0;
+                @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                    if (closing || panel == null) return true;
+                    switch (e.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN: y0 = e.getRawY(); break;
+                        case android.view.MotionEvent.ACTION_MOVE:
+                            panel.setTranslationY(Math.max(0, e.getRawY() - y0));
+                            setAlpha(1f - Math.min(1f, panel.getTranslationY() / Math.max(1, panel.getHeight())) * .6f);
+                            break;
+                        case android.view.MotionEvent.ACTION_UP:
+                        case android.view.MotionEvent.ACTION_CANCEL:
+                            if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP && panel.getTranslationY() > Ui.dp(70)) dismiss();
+                            else { panel.animate().translationY(0).setDuration(160).start(); animate().alpha(1f).setDuration(160).start(); }
+                            break;
+                        default: break;
+                    }
+                    return true;
+                }
+            };
+        }
     }
 
     private View line(R r) {

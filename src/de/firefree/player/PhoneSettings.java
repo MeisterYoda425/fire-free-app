@@ -78,8 +78,11 @@ final class PhoneSettings extends Screen {
 
     static final String[] QUALITY_NAMES = {"Automatisch", "Original", "1080p", "720p", "480p"};
     static final int[] QUALITY_VALUES = {0, 1, 1080, 720, 480};
-    static final String[] CELL_NAMES = {"Unbegrenzt", "20 Mbit/s", "10 Mbit/s", "5 Mbit/s", "3 Mbit/s", "1,5 Mbit/s"};
-    static final int[] CELL_VALUES = {0, 20_000_000, 10_000_000, 5_000_000, 3_000_000, 1_500_000};
+    static final String[] CELL_NAMES = {"Unbegrenzt", "20 Mbit/s", "10 Mbit/s", "8 Mbit/s", "5 Mbit/s", "3 Mbit/s", "1,5 Mbit/s"};
+    static final int[] CELL_VALUES = {0, 20_000_000, 10_000_000, 8_000_000, 5_000_000, 3_000_000, 1_500_000};
+    /** Fresh installs cap metered networks at 8 Mbit/s; a stored choice (also "Unbegrenzt" = 0) always wins. */
+    static final int CELL_DEFAULT = 8_000_000;
+    static int cellMax(Jf jf) { return jf.prefs.contains(CELL_MAX) ? jf.prefs.getInt(CELL_MAX, 0) : CELL_DEFAULT; }
     static final String[] SUBS_NAMES = {"Nur erzwungene", "Immer", "Aus"};
 
     final PhoneActivity a;
@@ -164,6 +167,8 @@ final class PhoneSettings extends Screen {
         divider(mus);
         rgV = row(mus, "Gleiche Lautstärke", () -> pickInt("Gleiche Lautstärke", RG_NAMES, RG_VALUES, AudioPlayer.RG, 2));
         divider(mus);
+        row(mus, "Wecker", () -> PhoneAlarm.open(a, AudioPlayer.get(a, jf)));
+        divider(mus);
         switchRow(mus, "Smart Shuffle", "Zufall ohne denselben Künstler zweimal hintereinander", AudioPlayer.SMART_SHUFFLE, true);
         divider(mus);
         switchRow(mus, "Danach ähnliche Titel", "Nach der Warteschlange läuft ein passender Mix weiter", AUTOMIX, true);
@@ -189,6 +194,9 @@ final class PhoneSettings extends Screen {
 
         LinearLayout net = card(label("Mobile Daten"));
         cellV = row(net, "Maximale Bitrate im Mobilfunk", this::pickCell);
+        TextView cellNote = Ui.text(act, "Gilt bei Qualität „Automatisch“.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        cellNote.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
+        net.addView(cellNote, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- spoilers
         LinearLayout sp = card(label("Spoilerschutz"));
@@ -386,7 +394,7 @@ final class PhoneSettings extends Screen {
     private void paint() {
         int q = jf.prefs.getInt(QUALITY, 0);
         qualityV.setText(q == 0 ? QUALITY_NAMES[0] : q == 1 ? QUALITY_NAMES[1] : q + "p");
-        int cell = jf.prefs.getInt(CELL_MAX, 0);
+        int cell = cellMax(jf);
         cellV.setText(CELL_NAMES[0]);
         for (int i = 0; i < CELL_VALUES.length; i++) if (CELL_VALUES[i] == cell) cellV.setText(CELL_NAMES[i]);
         ratingV.setText(RatingFilter.name(jf.prefs.getInt(RatingFilter.PREF, RatingFilter.ALL)));
@@ -441,7 +449,7 @@ final class PhoneSettings extends Screen {
     }
 
     private void pickCell() {
-        int cur = jf.prefs.getInt(CELL_MAX, 0);
+        int cur = cellMax(jf);
         List<Overlays.Row> rows = new ArrayList<>();
         for (int i = 0; i < CELL_NAMES.length; i++) {
             final int v = CELL_VALUES[i];
@@ -461,10 +469,15 @@ final class PhoneSettings extends Screen {
     }
 
     /** Language list from the server cultures, shown with German names; fetched off the UI thread. */
+    private boolean langBusy;
     private void pickLang(String key, String title) {
+        if (langBusy) return; // the list comes from the server: a second tap would open two sheets
+        langBusy = true;
+        PhoneTrackMenu.say(a, "Lädt …");
         io.execute(() -> {
             List<String[]> list = loadCultures(jf);
             ui.post(() -> {
+                langBusy = false;
                 if (destroyed) return;
                 String cur = jf.prefs.getString(key, "");
                 List<Overlays.Row> rows = new ArrayList<>();
@@ -479,6 +492,7 @@ final class PhoneSettings extends Screen {
         synchronized (PhoneSettings.class) {
             if (cultures != null) return cultures;
             List<String[]> out = new ArrayList<>();
+            boolean fromServer = false;
             try {
                 JSONArray arr = new JSONArray(jf.http("GET", "/Localization/Cultures", null));
                 Set<String> seen = new HashSet<>();
@@ -491,6 +505,7 @@ final class PhoneSettings extends Screen {
                     if (name == null || name.isEmpty() || name.equalsIgnoreCase(two)) name = o.optString("DisplayName", three);
                     out.add(new String[] {three, name});
                 }
+                fromServer = !out.isEmpty();
             } catch (Exception ignored) {}
             if (out.isEmpty()) { // server did not answer: the common ones
                 String[] c = {"deu", "eng", "fra", "spa", "ita", "jpn", "kor", "zho", "rus", "tur", "pol", "nld", "por"};
@@ -498,7 +513,7 @@ final class PhoneSettings extends Screen {
             }
             final Collator col = Collator.getInstance(Locale.GERMAN);
             Collections.sort(out, (x, y) -> col.compare(x[1], y[1]));
-            cultures = out;
+            if (fromServer) cultures = out; // the fallback list is not kept: the next try asks the server again (PH-43)
             return out;
         }
     }

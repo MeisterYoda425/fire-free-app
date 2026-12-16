@@ -15,7 +15,7 @@ import java.util.List;
  * buttons on the right. A black shade under it fades in once the page is scrolled.
  */
 final class Header extends FrameLayout {
-    static final String[] TABS = {"Startseite", "Filme", "Serien", "Musik"};
+    static final String[] TABS = {"Start", "Filme", "Serien", "Musik", "Bibliothek"};
 
     interface Cb {
         void tab(int i); void search(); void avatar(); void back();
@@ -28,6 +28,7 @@ final class Header extends FrameLayout {
     private final List<TextView> tabs = new ArrayList<>();
     private final View brand;
     private int active;
+    private int pendingWas = -1; // tab that was active before a focus-driven change that has not landed yet
     private boolean scrolled;
     private final Cb cb;
     private final View pillBg;
@@ -89,11 +90,13 @@ final class Header extends FrameLayout {
             t.setClickable(true);
             t.setOnFocusChangeListener((v, f) -> {
                 h.removeCallbacksAndMessages(null);
+                if (!f && pendingWas >= 0) { setActive(pendingWas); pendingWas = -1; } // focus left before the page followed: the pill goes back
                 if (f && Focus.kb && idx != Header.this.active) {
-                    // the page follows the focus after a short pause (quick passes load nothing)
+                    // the page follows the focus once it rests ~350 ms (passing through loads nothing)
                     final int was = Header.this.active;
+                    pendingWas = was;
                     setActive(idx); // the pill moves at once; it used to wait for the 120 ms pause plus the page build
-                    h.postDelayed(() -> { if (v.isFocused() && !cb.tabFocus(idx)) setActive(was); }, 120);
+                    h.postDelayed(() -> { pendingWas = -1; if (v.isFocused() && !cb.tabFocus(idx)) setActive(was); }, 350);
                 }
                 paint();
             });
@@ -110,6 +113,28 @@ final class Header extends FrameLayout {
         right.setGravity(Gravity.CENTER_VERTICAL);
         right.setClipChildren(false);
         bar.addView(right, new LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        np = new LinearLayout(a); // "now playing": cover + equalizer bars, OK opens the player (MENU does too)
+        np.setOrientation(LinearLayout.HORIZONTAL);
+        np.setGravity(Gravity.CENTER);
+        np.setBackground(Glass.pill(Dim.CTRL));
+        np.setContentDescription("Läuft gerade");
+        np.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
+        npCover = new android.widget.ImageView(a);
+        npCover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        npCover.setBackground(Ui.oval(0x26FFFFFF, 0, 0));
+        npCover.setClipToOutline(true);
+        npCover.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        np.addView(npCover, new LinearLayout.LayoutParams(Ui.dp(Dim.U26), Ui.dp(Dim.U26)));
+        eq = new Eq(a);
+        LinearLayout.LayoutParams eqp = new LinearLayout.LayoutParams(Ui.dp(Dim.S2), Ui.dp(Dim.S2));
+        eqp.leftMargin = Ui.dp(Dim.U10);
+        np.addView(eq, eqp);
+        Focus.make(np, Dim.CTRL / 2f);
+        Press.click(np, Focus.SCALE, .94f, () -> { if (a instanceof MainActivity) ((MainActivity) a).openNowPlaying(); });
+        np.setVisibility(GONE);
+        LinearLayout.LayoutParams npp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL));
+        npp.rightMargin = Ui.dp(Dim.S1);
+        right.addView(np, npp);
         {
             IconView b = new IconView(a, IconView.SEARCH, Dim.ICON);
             b.setBackground(Glass.circle());
@@ -117,6 +142,7 @@ final class Header extends FrameLayout {
             Press.click(b, Focus.SCALE, .94f, cb::search);
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
             right.addView(b, rp);
+            searchView = b;
             focusables.add(b);
         }
         avatar = PhoneSettings.avatar(a, new Jf(a), Dim.CTRL); // user picture from Jellyfin, else the initial, on glass
@@ -129,6 +155,56 @@ final class Header extends FrameLayout {
         focusables.add(avatar);
         paint();
     }
+
+    private final LinearLayout np;
+    private final android.widget.ImageView npCover;
+    private final Eq eq;
+    private View searchView;
+    private boolean npShown;
+    private android.graphics.Bitmap npBm;
+    private final List<List<View>> mirrors = new ArrayList<>();
+
+    /** Equalizer bars (three, bouncing while music plays, low and still while paused). */
+    private static final class Eq extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        boolean on;
+        Eq(android.content.Context c) { super(c); p.setColor(0xFFFFFFFF); }
+        void set(boolean playing) { if (playing == on) return; on = playing; invalidate(); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth() / 5f, h = getHeight(), t = android.os.SystemClock.uptimeMillis();
+            for (int i = 0; i < 3; i++) {
+                float f = on ? .3f + .7f * Math.abs((float) Math.sin(t / (260.0 + i * 110))) : .3f;
+                c.drawRoundRect(i * 2 * w, h * (1 - f), i * 2 * w + w, h, w / 2, w / 2, p);
+            }
+            if (on) postInvalidateOnAnimation();
+        }
+    }
+
+    /** Lists that mirror `focusables` (a screen's header zone): refilled whenever the now-playing button appears or goes. */
+    void bind(List<View> zone) { mirrors.add(zone); zone.clear(); zone.addAll(focusables); }
+
+    private final Runnable npPoll = new Runnable() {
+        @Override public void run() { syncNp(); postDelayed(this, 1000); } // the View's own queue: h is cleared on every tab focus
+    };
+
+    private void syncNp() {
+        AudioPlayer ap = AudioPlayer.peek();
+        boolean has = ap != null && ap.hasTrack();
+        if (has != npShown) {
+            npShown = has;
+            if (!has && np.hasFocus() && searchView != null) searchView.requestFocus();
+            np.setVisibility(has ? VISIBLE : GONE);
+            if (has) focusables.add(focusables.indexOf(searchView), np); else focusables.remove(np);
+            for (List<View> m : mirrors) { m.clear(); m.addAll(focusables); }
+        }
+        if (!has) return;
+        android.graphics.Bitmap b = ap.cover();
+        if (b != npBm) { npBm = b; npCover.setImageBitmap(b); }
+        eq.set(ap.playing());
+    }
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); npPoll.run(); }
+    @Override protected void onDetachedFromWindow() { removeCallbacks(npPoll); super.onDetachedFromWindow(); }
 
     /** Index in `focusables` of the tab `i`. */
     int tabView(int i) { return i < 0 || i >= tabs.size() ? focusables.indexOf(tabs.get(0)) : focusables.indexOf(tabs.get(i)); }

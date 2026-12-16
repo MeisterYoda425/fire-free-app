@@ -98,7 +98,7 @@ final class PhoneGrid extends Screen {
 
         // genre and sort: pills that open bottom sheets (a fixed list cannot be queried again: none); at the right: view switch + random play
         genrePill = pill("Genres");
-        sortPill = pill("⇅ " + LibraryView.sortName(spec.sortBy));
+        sortPill = pill("⇅ " + LibraryView.sortName(spec.sortBy, spec.ascending));
         boolean fixed = spec.staticJson != null;
         LinearLayout pr = new LinearLayout(a);
         pr.setOrientation(LinearLayout.HORIZONTAL);
@@ -184,12 +184,7 @@ final class PhoneGrid extends Screen {
     private void sortSheet() {
         List<Overlays.Row> rows = new ArrayList<>();
         rows.add(Overlays.Row.head("Sortieren"));
-        for (String[] s : LibraryView.SORTS) {
-            rows.add(new Overlays.Row(s[0], null, () -> { spec.sortBy = s[1]; sortPill.setText("⇅ " + s[0]); reload(); }).checked(s[1].equals(spec.sortBy)));
-        }
-        rows.add(Overlays.Row.head("Reihenfolge"));
-        rows.add(new Overlays.Row("Aufsteigend", null, () -> { spec.ascending = true; reload(); }).checked(spec.ascending));
-        rows.add(new Overlays.Row("Abwärts", null, () -> { spec.ascending = false; reload(); }).checked(!spec.ascending));
+        rows.addAll(LibraryView.sortRows(spec, l -> { sortPill.setText("⇅ " + l); reload(); }));
         a.showOverlay(PhoneRows.sheet(a, null, rows));
     }
 
@@ -249,26 +244,53 @@ final class PhoneGrid extends Screen {
                 // stored page first (instant), the server in the background; a differing first page replaces the grid in place
                 final boolean[] gotCache = {false};
                 final int[] cachedCount = {0};
+                final java.util.concurrent.atomic.AtomicBoolean freshSeen = new java.util.concurrent.atomic.AtomicBoolean();
                 DataCache.of(jf.ctx.getFilesDir()).swr(key0, "grid", start == 0 ? 60_000 : 5 * 60_000, () -> jf.library(spec, filter, start, limit), new DataCache.Sink() {
                     @Override public void data(String json, boolean cached) {
                         try {
                             Object[] r = parsePage(json);
                             List<Jf.Item> items = (List<Jf.Item>) r[0];
                             int tot = (Integer) r[1];
-                            if (cached) { gotCache[0] = true; cachedCount[0] = items.size(); ui.post(() -> { if (g == run && !destroyed) add(items, tot); }); }
-                            else if (!gotCache[0]) ui.post(() -> { if (g == run && !destroyed) add(items, tot); });
-                            else if (start == 0) ui.post(() -> { if (g == run && !destroyed && shown <= cachedCount[0] && !loading) swap(items, tot); }); // nothing appended meanwhile
+                            // a cached answer that arrives after the fresh one must never overwrite it
+                            if (cached) { gotCache[0] = true; cachedCount[0] = items.size(); ui.post(() -> { if (g == run && !destroyed && !freshSeen.get()) add(items, tot); }); }
+                            else if (!gotCache[0]) { freshSeen.set(true); ui.post(() -> { if (g == run && !destroyed) add(items, tot); }); }
+                            else if (start == 0) { freshSeen.set(true); ui.post(() -> { if (g == run && !destroyed && shown <= cachedCount[0] && !loading) swap(items, tot); }); } // nothing appended meanwhile
                         } catch (Exception ignored) {}
                     }
 
                     @Override public void fail(boolean hadCache) {
-                        if (!hadCache) ui.post(() -> { if (g == run && !destroyed) { loading = false; count.setText("Konnte nicht geladen werden."); } });
+                        if (!hadCache) ui.post(() -> { if (g == run && !destroyed) failed(); });
                     }
                 });
             } catch (Exception e) {
-                ui.post(() -> { if (g == run && !destroyed) { loading = false; count.setText("Konnte nicht geladen werden."); } });
+                ui.post(() -> { if (g == run && !destroyed) failed(); });
             }
         });
+    }
+
+    /** Load error: a centred message with "Erneut versuchen" (first page: starts over, later page: asks for it again). */
+    private View errBox;
+
+    private void failed() {
+        loading = false;
+        count.setText("");
+        if (errBox != null) gridBox.removeView(errBox); // one error box, however often the scroll asks again (PH-39)
+        LinearLayout box = new LinearLayout(a);
+        errBox = box;
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.addView(Ui.text(a, "Konnte nicht geladen werden.", P.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        TextView retry = Ui.text(a, "Erneut versuchen", P.T_BODY, Ui.TEXT, Ui.BOLD);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(Ui.dp(20), 0, Ui.dp(20), 0);
+        retry.setBackground(Glass.panel(P.CTA / 2f));
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, Ui.dp(P.CTA));
+        rl.topMargin = Ui.dp(P.S2);
+        box.addView(retry, rl);
+        PhoneRows.tap(retry, () -> { gridBox.removeView(box); if (shown == 0) reload(); else fetch(); }, null);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+        bl.topMargin = Ui.dp(shown == 0 ? 80 : P.S2);
+        gridBox.addView(box, bl);
     }
 
     /** The first page changed on the server: rebuild the grid from it, the scroll position stays. */
@@ -349,7 +371,7 @@ final class PhoneGrid extends Screen {
         FrameLayout pf = new FrameLayout(a);
         RoundImage img = new RoundImage(a, Ui.dp(8));
         pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
-        Img.later(img, Jf.poster(it, 240));
+        Img.later(img, Jf.poster(it, Math.min(1080, Ui.dp(96)))); // real height in px, not a fixed guess
         pics.add(img);
         if (it.isPlayed) pf.addView(Cards.seen(a));
         row.addView(pf, new LinearLayout.LayoutParams(Ui.dp(64), Ui.dp(96)));
@@ -399,7 +421,11 @@ final class PhoneGrid extends Screen {
     }
 
     /** "Zufällig abspielen": one random title of what is listed now (same filter, genre, search ...); a series plays its next episode. */
+    private boolean picking; // a second tap while the pick loads is ignored
     private void playRandom() {
+        if (picking) return;
+        picking = true;
+        PhoneTrackMenu.say(a, "Lädt …");
         final int seg = segment;
         io.execute(() -> {
             Jf.Item pick = null;
@@ -419,8 +445,9 @@ final class PhoneGrid extends Screen {
             } catch (Exception ignored) {}
             final Jf.Item it = pick;
             ui.post(() -> {
+                picking = false;
                 if (destroyed) return;
-                if (it == null || "BoxSet".equals(it.type)) { count.setText("Nichts zum Abspielen gefunden."); return; }
+                if (it == null || "BoxSet".equals(it.type)) { PhoneTrackMenu.say(a, "Nichts zum Abspielen gefunden."); return; }
                 if ("Series".equals(it.type)) Play.next(a, jf, a, it.id);
                 else PlayerActivity.play(a, it.id, spec.video ? 0 : it.posTicks); // continues at the saved position (the "Fortsetzen / Von vorn" question annoyed)
             });
@@ -463,7 +490,7 @@ final class PhoneGrid extends Screen {
         String ar = it.artist == null ? "" : it.artist;
         String name = ar.isEmpty() || it.name.contains(" - ") ? it.name : ar + " - " + it.name;
         String sub = ar + (it.year > 0 ? (ar.isEmpty() ? "" : " · ") + it.year : "");
-        Cards.C c = Cards.landscape(a, it, Jf.landscape(it, Math.round(wDp * 2)), wDp, wDp * 9f / 16f, name, sub, gapX);
+        Cards.C c = Cards.landscape(a, it, Jf.landscape(it, Math.min(1080, Ui.dp(wDp))), wDp, wDp * 9f / 16f, name, sub, gapX);
         c.pic.cutBars(); // many video stills are 4:3 with black bars baked in
         return c;
     }
@@ -473,6 +500,7 @@ final class PhoneGrid extends Screen {
     }
 
     private void open(Jf.Item it) {
+        if ("Book".equals(it.type)) { BookReader.open(a, it.id); return; } // ebooks open in the reader, not a detail page
         if (spec.video) { PlayerActivity.play(a, it.id, 0); return; }
         if ("BoxSet".equals(it.type)) {
             Grid g = new Grid();

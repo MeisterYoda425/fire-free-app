@@ -22,8 +22,10 @@ import org.json.JSONObject;
 final class LibraryView extends Screen implements Zoner.Host {
     static final int MARGIN = Dim.EDGE, PAGE = 80;
     static final String[] SEG = {"Alle", "Ungesehen", "Gesehen", "Favoriten"}, SEG_FILTER = {"", "IsUnplayed", "IsPlayed", "IsFavorite"};
-    static final String[][] SORTS = {{"Titel", "SortName"}, {"Datum der Hinzufügung", "DateCreated"}, {"Veröffentlichungsdatum", "PremiereDate"},
-            {"Bewertung", "CommunityRating"}, {"Laufzeit", "Runtime"}, {"Zufällig", "Random"}};
+    /** One row per sort + direction: {label, Jellyfin SortBy, ascending}. */
+    static final Object[][] SORTS = {{"Titel A–Z", "SortName", true}, {"Titel Z–A", "SortName", false}, {"Zuletzt hinzugefügt", "DateCreated", false},
+            {"Zuerst hinzugefügt", "DateCreated", true}, {"Neueste zuerst", "PremiereDate", false}, {"Älteste zuerst", "PremiereDate", true},
+            {"Beste Bewertung", "CommunityRating", false}, {"Längste zuerst", "Runtime", false}, {"Kürzeste zuerst", "Runtime", true}, {"Zufällig", "Random", false}};
 
     private final Activity act;
     private final Jf jf;
@@ -39,7 +41,8 @@ final class LibraryView extends Screen implements Zoner.Host {
     private final List<TextView> seg = new ArrayList<>();
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), ctlZone = new Zoner.Zone("ctl"), gridZone;
     private final int cols;
-    private final Zoner.Zone shuffleZone = new Zoner.Zone("shuffle");
+    private final Zoner.Zone shuffleZone = new Zoner.Zone("shuffle"), retryZone = new Zoner.Zone("retry");
+    private TextView retry; // shown when the first page could not be loaded
     private final LinearLayout gridBox;
     private final List<RoundImage> pics = new ArrayList<>();
     private final List<Jf.Item> shown = new ArrayList<>();
@@ -127,7 +130,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         }
         ctl.addView(sg, new LinearLayout.LayoutParams(-2, -2));
         genrePill = pill("Genres");
-        sortPill = pill("\u21C5 " + sortName(spec.sortBy));
+        sortPill = pill("\u21C5 " + sortName(spec.sortBy, spec.ascending));
         boolean fixed = spec.staticJson != null; // a fixed list cannot be re-queried: no genre / sort menus
         if (!fixed && spec.genre == null) {
             ctl.addView(genrePill, pillLp());
@@ -140,6 +143,12 @@ final class LibraryView extends Screen implements Zoner.Host {
             Press.click(sortPill, Focus.SCALE, .94f, this::sortMenu);
         }
         paintSeg();
+        ctlZone.skipDown(); // header DOWN lands on the first poster; the filters are one UP from the grid
+        retry = pill("Erneut versuchen");
+        retry.setVisibility(GONE);
+        addView(retry, new LayoutParams(-2, Ui.dp(Dim.U36), Gravity.CENTER));
+        retryZone.v.add(retry);
+        Press.click(retry, Focus.SCALE, .94f, () -> { retry.setVisibility(GONE); if (shown.isEmpty()) reload(); else fetch(); });
         if (spec.video) { // round white shuffle button, bottom right: plays a random music video
             IconView sh = new IconView(a, IconView.SHUFFLE, 22);
             sh.setColor(0xFF000000);
@@ -161,12 +170,15 @@ final class LibraryView extends Screen implements Zoner.Host {
             @Override public void back() { nav.back(); }
         });
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
-        headerZone.v.addAll(header.focusables);
+        header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> { windowSoon(); maybeMore(); });
         page.addOnLayoutChangeListener((v, l, tt, r, b, ol, ot, or, ob) -> windowSoon());
         reload();
         if (spec.staticJson == null) io.execute(() -> { if (spec.video) jf.musicVideoGenres(true); else jf.genres(true); });
     }
+
+    /** Inside another page (MusicView "Musikvideos"): that page's header is the one shown, ours would peek through below it. */
+    void hideHeader() { header.setVisibility(INVISIBLE); }
 
     private TextView pill(String text) {
         TextView p = Ui.text(act, text, Dim.T_CAPTION, Ui.TEXT, Ui.MEDIUM);
@@ -192,9 +204,21 @@ final class LibraryView extends Screen implements Zoner.Host {
         }
     }
 
-    static String sortName(String key) {
-        for (String[] s : SORTS) if (s[1].equals(key)) return s[0];
-        return SORTS[1][0];
+    static String sortName(String key, boolean asc) {
+        String any = null;
+        for (Object[] s : SORTS) if (s[1].equals(key)) { if ((Boolean) s[2] == asc) return (String) s[0]; if (any == null) any = (String) s[0]; }
+        return any != null ? any : (String) SORTS[2][0];
+    }
+
+    /** The sort rows (single choice over sort + direction) shared by TV and phone; `done` runs after the choice was stored in spec. */
+    static List<Overlays.Row> sortRows(Grid spec, java.util.function.Consumer<String> done) {
+        List<Overlays.Row> rows = new ArrayList<>();
+        for (Object[] s : SORTS) {
+            final String label = (String) s[0];
+            rows.add(new Overlays.Row(label, null, () -> { spec.sortBy = (String) s[1]; spec.ascending = (Boolean) s[2]; done.accept(label); })
+                    .checked(label.equals(sortName(spec.sortBy, spec.ascending))));
+        }
+        return rows;
     }
 
     private void genreMenu() {
@@ -209,10 +233,7 @@ final class LibraryView extends Screen implements Zoner.Host {
     private void sortMenu() {
         List<Overlays.Row> rows = new ArrayList<>();
         rows.add(Overlays.Row.head("Sortieren"));
-        for (String[] s : SORTS) rows.add(new Overlays.Row(s[0], null, () -> { spec.sortBy = s[1]; sortPill.setText("\u21C5 " + s[0]); reload(); }).checked(s[1].equals(spec.sortBy)));
-        rows.add(Overlays.Row.head("Reihenfolge"));
-        rows.add(new Overlays.Row("Aufsteigend", null, () -> { spec.ascending = true; reload(); }).checked(spec.ascending));
-        rows.add(new Overlays.Row("Abwärts", null, () -> { spec.ascending = false; reload(); }).checked(!spec.ascending));
+        rows.addAll(sortRows(spec, l -> { sortPill.setText("\u21C5 " + l); reload(); }));
         nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, MARGIN, 148, 340));
     }
 
@@ -229,6 +250,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         total = 0;
         more = false;
         loading = false;
+        retry.setVisibility(GONE);
         count.setText("");
         page.scrollTo(0, 0);
         fetch();
@@ -253,7 +275,19 @@ final class LibraryView extends Screen implements Zoner.Host {
                 final int ft = tot;
                 ui.post(() -> { if (g == run && !destroyed) add(fi, ft); });
             } catch (Exception e) {
-                ui.post(() -> { if (g == run && !destroyed) { loading = false; count.setText("Konnte nicht geladen werden."); } });
+                ui.post(() -> {
+                    if (g != run || destroyed) return;
+                    loading = false;
+                    boolean first = shown.isEmpty();
+                    if (first) count.setText("Konnte nicht geladen werden.");
+                    // later page: the same pill sits at the bottom, one DOWN from the last poster
+                    LayoutParams rp = (LayoutParams) retry.getLayoutParams();
+                    rp.gravity = first ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                    rp.bottomMargin = first ? 0 : Ui.dp(Dim.U22);
+                    retry.setLayoutParams(rp);
+                    retry.setVisibility(VISIBLE);
+                    if (first && !navigated) retry.requestFocus();
+                });
             }
         });
     }
@@ -261,7 +295,8 @@ final class LibraryView extends Screen implements Zoner.Host {
     private void add(List<Jf.Item> items, int tot) {
         loading = false;
         total = tot;
-        count.setText(String.format(java.util.Locale.GERMANY, "%,d", tot) + " Titel");
+        retry.setVisibility(GONE);
+        count.setText(tot == 0 && shown.isEmpty() ? "Keine Titel." : String.format(java.util.Locale.GERMANY, "%,d", tot) + " Titel");
         int gap = Ui.dp(Dim.GAP);
         for (Jf.Item it : items) {
             if (shown.size() % cols == 0 || line == null) {
@@ -275,6 +310,7 @@ final class LibraryView extends Screen implements Zoner.Host {
             int gapX = shown.size() % cols == cols - 1 ? 0 : gap;
             Cards.C c = spec.video ? videoCard(it, gapX) : Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 2, true, gapX);
             Press.click(c.focus, Focus.SCALE, .94f, () -> open(it));
+            if (!spec.video) c.focus.setOnLongClickListener(v -> { menu(it); return true; });
             line.addView(c.wrap);
             shown.add(it);
             gridZone.v.add(c.focus);
@@ -295,7 +331,21 @@ final class LibraryView extends Screen implements Zoner.Host {
         return c;
     }
 
+    private void menu(Jf.Item it) { ItemMenu.show(act, nav, jf, it, null); }
+
+    /** MENU on a focused poster: its item menu. */
+    @Override boolean menuOnFocus() {
+        int i = gridZone.v.indexOf(act.getCurrentFocus());
+        if (spec.video || i < 0 || i >= shown.size()) return false;
+        menu(shown.get(i));
+        return true;
+    }
+
+    private boolean shuffling;
     private void shuffle() {
+        if (shuffling) return; // a second OK while the first pick loads would start two players
+        shuffling = true;
+        android.widget.Toast.makeText(act, "Lädt …", android.widget.Toast.LENGTH_SHORT).show();
         io.execute(() -> {
             try {
                 Grid g = new Grid();
@@ -303,6 +353,7 @@ final class LibraryView extends Screen implements Zoner.Host {
                 List<Jf.Item> l = Jf.parse(jf.library(g, "", 0, 1));
                 if (!l.isEmpty()) ui.post(() -> PlayerActivity.play(act, l.get(0).id, 0));
             } catch (Exception ignored) {}
+            ui.postDelayed(() -> shuffling = false, 1500);
         });
     }
 
@@ -311,6 +362,7 @@ final class LibraryView extends Screen implements Zoner.Host {
     }
 
     private void open(Jf.Item it) {
+        if ("Book".equals(it.type)) { BookReader.open(act, it.id); return; }
         if (spec.video) { PlayerActivity.play(act, it.id, 0); return; }
         if ("BoxSet".equals(it.type)) {
             Grid g = new Grid();
@@ -345,6 +397,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         out.add(headerZone);
         out.add(ctlZone);
         out.add(gridZone);
+        if (retry.getVisibility() == VISIBLE) out.add(retryZone);
         if (spec.video) out.add(shuffleZone);
         return out;
     }
