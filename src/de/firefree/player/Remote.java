@@ -174,7 +174,7 @@ final class Remote {
         String host = u.getHost();
         int port = u.getPort() > 0 ? u.getPort() : tls ? 443 : 80;
         String prefix = u.getPath() == null ? "" : u.getPath().replaceAll("/+$", "");
-        String path = prefix + "/socket?api_key=" + enc(token) + "&deviceId=" + enc(j.deviceId); // the only place the token goes into a URL
+        String path = prefix + "/socket?deviceId=" + enc(j.deviceId); // the token goes as Authorization header, never into the URL
 
         Socket s = new Socket();
         s.connect(new InetSocketAddress(host.startsWith("[") ? host.substring(1, host.length() - 1) : host, port), 6000);
@@ -202,7 +202,8 @@ final class Remote {
         final OutputStream out = fs.getOutputStream();
         final SecureRandom rnd = new SecureRandom();
         String key = RemoteWs.newKey(rnd);
-        out.write(RemoteWs.request(u.getPort() > 0 ? host + ":" + port : host, path, key).getBytes(StandardCharsets.US_ASCII));
+        String req = RemoteWs.request(u.getPort() > 0 ? host + ":" + port : host, path, key, j.auth());
+        out.write(req.getBytes(StandardCharsets.US_ASCII));
         out.flush();
         RemoteWs.readUpgrade(in, key);
         Log.i(TAG, "connected");
@@ -348,7 +349,31 @@ final class Remote {
         });
     }
 
+    private static boolean activityShown() {
+        synchronized (LK) { for (Object o : OWNERS) if (o instanceof android.app.Activity) return true; }
+        return false;
+    }
+
+    private static boolean launcherInstalled(Context c) {
+        try { c.getPackageManager().getPackageInfo(RelayLogic.LAUNCHER, 0); return true; } catch (Exception e) { return false; }
+    }
+
+    /**
+     * No screen of ours is open (TV idle behind the link service): Android blocks our own activity start, the launcher (home app) may do it.
+     * The broadcast carries a PendingIntent of ours; the launcher checks its creator package (set by the system, not forgeable) and starts
+     * the existing OPEN intent. Only id and position travel, never a token.
+     */
+    private static boolean relayToLauncher(Context c, String id, long ticks) {
+        String cid = RelayLogic.cleanId(id);
+        if (cid == null || !RelayLogic.useLauncher(activityShown(), launcherInstalled(c))) return false;
+        android.app.PendingIntent auth = android.app.PendingIntent.getBroadcast(c, 0, new Intent("de.firefree.player.AUTH").setPackage(c.getPackageName()),
+                android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        c.sendBroadcast(new Intent(RelayLogic.ACTION).setPackage(RelayLogic.LAUNCHER).putExtra("auth", auth).putExtra("id", cid).putExtra("startTicks", RelayLogic.cleanTicks(ticks)));
+        return true;
+    }
+
     private static void playVideo(Jf j, String id, long ticks) {
+        if (relayToLauncher(j.ctx, id, ticks)) return;
         Intent i = new Intent(j.ctx, PlayerActivity.class).putExtra(PlayerActivity.EXTRA_ID, id).putExtra(PlayerActivity.EXTRA_START, ticks)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); // no Activity as context: the application context needs the flag
         j.ctx.startActivity(i);

@@ -144,6 +144,19 @@ final class PhoneSettings extends Screen {
         out.setPadding(d(P.S2), 0, d(P.S2), 0);
         PhoneRows.tap(out, this::confirmLogout, null);
         acc.addView(out, new LinearLayout.LayoutParams(-1, d(52)));
+        divider(acc);
+        row(acc, "Quick Connect", () -> a.push(new PhoneAdmin(a, PhoneAdmin.QUICK)));
+
+        // ---- administration: only for administrators (asked once, the card appears when the answer is in)
+        adminSlot = new LinearLayout(act);
+        adminSlot.setOrientation(LinearLayout.VERTICAL);
+        col.addView(adminSlot, new LinearLayout.LayoutParams(-1, -2));
+        io.execute(() -> {
+            boolean admin;
+            try { admin = AdminLogic.isAdmin(jf.http("GET", "/Users/Me", null)); } catch (Exception e) { admin = false; }
+            final boolean ad = admin;
+            ui.post(() -> { if (!destroyed && ad) buildAdmin(); });
+        });
 
         // ---- playback
         LinearLayout play = card(label("Wiedergabe"));
@@ -170,6 +183,8 @@ final class PhoneSettings extends Screen {
         row(mus, "Wecker", () -> PhoneAlarm.open(a, AudioPlayer.get(a, jf)));
         divider(mus);
         switchRow(mus, "Smart Shuffle", "Zufall ohne denselben Künstler zweimal hintereinander", AudioPlayer.SMART_SHUFFLE, true);
+        divider(mus);
+        switchRow(mus, "Liedtext in Android Auto", "Die aktuelle Zeile erscheint im Auto statt des Künstlers (nur bei Titeln mit zeitgenauem Liedtext)", AudioPlayer.AUTO_LYRICS, false);
         divider(mus);
         switchRow(mus, "Danach ähnliche Titel", "Nach der Warteschlange läuft ein passender Mix weiter", AUTOMIX, true);
         divider(mus);
@@ -247,13 +262,28 @@ final class PhoneSettings extends Screen {
     }
 
     /** Rounded card under a section label; rows are added to the returned box. */
-    private LinearLayout card(TextView head) {
-        col.addView(head, new LinearLayout.LayoutParams(-1, -2));
+    private LinearLayout card(TextView head) { return card(head, col); }
+
+    private LinearLayout card(TextView head, LinearLayout into) {
+        into.addView(head, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(Ui.box(Ui.CARD, P.R_PANEL, Ui.LINE, Math.max(1, d(1))));
-        col.addView(c, new LinearLayout.LayoutParams(-1, -2));
+        into.addView(c, new LinearLayout.LayoutParams(-1, -2));
         return c;
+    }
+
+    private LinearLayout adminSlot;
+
+    private void buildAdmin() {
+        LinearLayout c = card(label("Verwaltung"), adminSlot);
+        int[] modes = {PhoneAdmin.SERVER, PhoneAdmin.SESSIONS, PhoneAdmin.TASKS, PhoneAdmin.ACTIVITY, PhoneAdmin.USERS};
+        String[] names = {"Server", "Aktive Sitzungen", "Geplante Aufgaben", "Aktivität", "Benutzer"};
+        for (int i = 0; i < modes.length; i++) {
+            if (i > 0) divider(c);
+            final int m = modes[i];
+            row(c, names[i], () -> a.push(new PhoneAdmin(a, m)));
+        }
     }
 
     private void divider(LinearLayout c) {

@@ -1,0 +1,69 @@
+package de.firefree.player;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Cover art for Android Auto as content://de.firefree.player.art/<key>. Only addresses that AutoService registered are served
+ * (no arbitrary fetch through this exported provider); the image is downloaded once into the cache folder. No token, no server address in the URI.
+ */
+public final class ArtProvider extends ContentProvider {
+    static final String AUTH = "de.firefree.player.art";
+    private static final ConcurrentHashMap<String, String> URLS = new ConcurrentHashMap<>();
+
+    /** Registers an image address and returns the content URI Auto may load (null for null / non-http). */
+    static String uri(String url) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return null;
+        String k = key(url);
+        URLS.put(k, url);
+        return "content://" + AUTH + "/" + k;
+    }
+
+    private static String key(String s) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-1").digest(s.getBytes("UTF-8"));
+            StringBuilder b = new StringBuilder();
+            for (byte x : d) b.append(String.format("%02x", x));
+            return b.toString();
+        } catch (Exception e) { return Integer.toHexString(s.hashCode()); }
+    }
+
+    @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        String k = uri.getLastPathSegment(), url = k == null ? null : URLS.get(k);
+        if (url == null) throw new FileNotFoundException();
+        File dir = new File(getContext().getCacheDir(), "autoart");
+        dir.mkdirs();
+        File f = new File(dir, k);
+        if (!f.exists()) {
+            File tmp = new File(dir, k + ".tmp");
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(8000);
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] b = new byte[8192]; int n; long tot = 0;
+                    while ((n = in.read(b)) > 0) { tot += n; if (tot > 3_000_000) throw new java.io.IOException("too big"); out.write(b, 0, n); }
+                }
+                if (!tmp.renameTo(f)) throw new java.io.IOException("rename");
+            } catch (Exception e) { tmp.delete(); throw new FileNotFoundException(); }
+        }
+        return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    @Override public boolean onCreate() { return true; }
+    @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
+    @Override public String getType(Uri u) { return "image/*"; }
+    @Override public Uri insert(Uri u, ContentValues v) { return null; }
+    @Override public int delete(Uri u, String s, String[] a) { return 0; }
+    @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
+}

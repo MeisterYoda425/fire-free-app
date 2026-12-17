@@ -325,6 +325,7 @@ public final class MainActivity extends Activity implements Nav {
     @Override protected void onStart() {
         super.onStart();
         Img.hidden = false;
+        RemoteService.ensure(this); // TV: the link stays up after the app is closed
         Remote.hold(this, jf); // "Play on this device" / remote control (Jellyfin sessions) while the app is on screen
         Remote.setNav(this);
     }

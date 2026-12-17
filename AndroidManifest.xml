@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.firefree.player"
-    android:versionCode="2"
-    android:versionName="0.2.0">
+    android:versionCode="3"
+    android:versionName="0.3.0">
 
     <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28" />
     <!-- INTERNET + cleartext: only used to talk to your own Jellyfin server (often plain http on the local network) -->
@@ -75,6 +75,7 @@
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density" />
         <service android:name=".AudioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".RemoteService" android:exported="false" />
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".BookReader" android:theme="@style/PlayerPhone" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density" />
@@ -95,6 +96,10 @@
         <receiver android:name=".MusicWidget" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_widget" />
+        </receiver>
+        <provider android:name=".ArtProvider" android:authorities="de.firefree.player.art" android:exported="true" />
+        <receiver android:name=".MediaButtonReceiver" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON" /></intent-filter>
         </receiver>
     </application>
 </manifest>

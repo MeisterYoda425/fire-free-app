@@ -45,8 +45,12 @@ final class RemoteWs {
     }
 
     /** The upgrade request. `hostHeader` is host or host:port; `path` starts with / and carries the query. */
-    static String request(String hostHeader, String path, String key) {
+    static String request(String hostHeader, String path, String key) { return request(hostHeader, path, key, null); }
+
+    /** auth: the Jellyfin Authorization header value (Jellyfin 10.11 refuses api_key in the URL); null = none. */
+    static String request(String hostHeader, String path, String key, String auth) {
         return "GET " + path + " HTTP/1.1\r\nHost: " + hostHeader + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                + (auth == null ? "" : "Authorization: " + auth.replace("\r", "").replace("\n", "") + "\r\n")
                 + "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n";
     }
 

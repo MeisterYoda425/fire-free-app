@@ -33,6 +33,7 @@ public final class PhoneActivity extends Activity implements Nav {
     private FrameLayout root, host;
     private LinearLayout bar;
     private PhoneMini mini;
+    private PhoneRemote.Chip chip; // reopens the remote of the TV we handed something to
     private final Map<Integer, Screen> tabs = new HashMap<>();
     private final Map<Integer, List<Screen>> stacks = new HashMap<>(); // pushed pages per tab: switching tabs keeps each tab's pages
     private List<Screen> stack = new ArrayList<>(); // pages of the current tab
@@ -67,7 +68,7 @@ public final class PhoneActivity extends Activity implements Nav {
             P.top = in.getSystemWindowInsetTop();
             boolean kb = in.getSystemWindowInsetBottom() > Ui.dp(160); // keyboard open: hide bar + mini instead of lifting them over it
             if (!kb) P.bottom = in.getSystemWindowInsetBottom();
-            if (!built) { built = true; build(); openFromNotification(getIntent()); } else placeBottom();
+            if (!built) { built = true; build(); openFromNotification(getIntent()); Handoff.openPending(this); } else placeBottom();
             if (kb != keyboard) { keyboard = kb; chrome(chromeOn); }
             return in.consumeSystemWindowInsets();
         });
@@ -79,6 +80,8 @@ public final class PhoneActivity extends Activity implements Nav {
         root.addView(host, new FrameLayout.LayoutParams(-1, -1));
         mini = new PhoneMini(this);
         root.addView(mini, new FrameLayout.LayoutParams(-1, Ui.dp(P.MINI_H), Gravity.BOTTOM));
+        chip = new PhoneRemote.Chip(this);
+        root.addView(chip, new FrameLayout.LayoutParams(-1, Ui.dp(PhoneRemote.Chip.H), Gravity.BOTTOM));
         bar = makeBar();
         root.addView(bar, new FrameLayout.LayoutParams(-1, Ui.dp(P.BAR_H), Gravity.BOTTOM));
         placeBottom();
@@ -143,7 +146,20 @@ public final class PhoneActivity extends Activity implements Nav {
         ml.leftMargin = ml.rightMargin = Ui.dp(P.BAR_SIDE);
         ml.bottomMargin = bl.bottomMargin + Ui.dp(P.BAR_H + P.MINI_GAP);
         mini.setLayoutParams(ml);
+        layoutChip();
     }
+
+    /** The remote entry sits above the mini player (or straight above the bar while the mini is hidden). */
+    private void layoutChip() {
+        if (chip == null) return;
+        FrameLayout.LayoutParams cl = (FrameLayout.LayoutParams) chip.getLayoutParams();
+        cl.leftMargin = cl.rightMargin = Ui.dp(P.BAR_SIDE);
+        cl.bottomMargin = P.bottom + Ui.dp(P.BAR_SIDE + P.BAR_H + P.MINI_GAP) + (mini.getVisibility() == View.VISIBLE ? Ui.dp(P.MINI_H + P.MINI_GAP) : 0);
+        chip.setLayoutParams(cl);
+        chip.setVisibility(bar.getVisibility() == View.VISIBLE && chip.active() ? View.VISIBLE : View.GONE);
+    }
+
+    void openRemote(PhoneRemote.Dev d) { if (!(current() instanceof PhoneRemote)) push(new PhoneRemote(this, d.id, d.deviceId, d.name, true)); }
 
     // ------------------------------------------------------------------ bottom bar
 
@@ -200,12 +216,14 @@ public final class PhoneActivity extends Activity implements Nav {
         boolean show = on && !keyboard;
         bar.setVisibility(show ? View.VISIBLE : View.GONE);
         mini.setVisibility(show && mini.active() ? View.VISIBLE : View.GONE);
+        layoutChip();
     }
 
     /** Called by PhoneMini when playback starts or ends. */
     void miniChanged() {
         boolean full = !stack.isEmpty() && full(stack.get(stack.size() - 1));
         mini.setVisibility(!full && bar.getVisibility() == View.VISIBLE && mini.active() ? View.VISIBLE : View.GONE);
+        layoutChip();
     }
 
     // ------------------------------------------------------------------ screens
@@ -363,9 +381,10 @@ public final class PhoneActivity extends Activity implements Nav {
         Jf.onSignedOut = signedOut;
         if (built && tab != -1 && !jf.connected()) { showLogin(); return; } // signed out while in the background (login not already showing)
         Screen s = current(); if (s != null) s.resume(); if (mini != null) mini.refresh();
-        if (built) checkServer();
+        if (built) { checkServer(); Handoff.openPending(this); }
+        if (chip != null) chip.run(true);
     }
-    @Override protected void onPause() { resumed = false; Screen s = current(); if (s != null) s.pause(); super.onPause(); }
+    @Override protected void onPause() { resumed = false; if (chip != null) chip.run(false); Screen s = current(); if (s != null) s.pause(); super.onPause(); }
 
     @Override
     protected void onDestroy() {

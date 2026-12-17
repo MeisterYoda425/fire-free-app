@@ -25,6 +25,24 @@ final class Handoff {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-handoff"); t.setDaemon(true); return t; });
 
+    // The TV session this phone last handed something to: the remote page opens for it, a small entry reopens it later.
+    private static volatile PhoneRemote.Dev last;
+    private static volatile long lastAt;
+    private static boolean pending; // main thread: PhoneActivity opens the remote page for `last` when it is in front
+
+    static void remember(PhoneRemote.Dev d) { last = d; lastAt = android.os.SystemClock.elapsedRealtime(); }
+    static PhoneRemote.Dev last() { return last; }
+    static void forget() { last = null; pending = false; }
+    static long sinceHandoff() { return android.os.SystemClock.elapsedRealtime() - lastAt; }
+
+    /** PhoneActivity (in front, built): opens the remote page once after a hand-off from the player. */
+    static void openPending(PhoneActivity a) {
+        PhoneRemote.Dev d = last;
+        if (!pending) return;
+        pending = false;
+        if (d != null) a.openRemote(d);
+    }
+
     /** Music (Läuft gerade): this track and the next ones go to the other device at the same position, the phone pauses. */
     static void musicToTv(PhoneActivity a, AudioPlayer ap) {
         AudioPlayer.Track cur = ap.current();
@@ -43,7 +61,7 @@ final class Handoff {
             try {
                 List<PhoneRemote.Dev> devs = PhoneRemote.devices(jf);
                 MAIN.post(() -> {
-                    if (devs.isEmpty()) { Toast.makeText(a, "Kein Gerät gefunden. Fire Free muss dort geöffnet sein.", Toast.LENGTH_LONG).show(); return; }
+                    if (devs.isEmpty()) { Toast.makeText(a, PhoneRemote.NO_TV, Toast.LENGTH_LONG).show(); return; }
                     if (devs.size() == 1) { send(a, jf, devs.get(0), itemId, posMs, pauseLocal); return; }
                     String[] names = new String[devs.size()];
                     for (int i = 0; i < names.length; i++) names[i] = devs.get(i).name;
@@ -60,7 +78,14 @@ final class Handoff {
         IO.execute(() -> {
             try {
                 jf.http("POST", "/Sessions/" + d.id + "/Playing?playCommand=PlayNow&itemIds=" + id + "&startPositionTicks=" + Math.max(0, posMs) * 10_000L, null, 8000);
-                MAIN.post(() -> { if (pauseLocal != null) pauseLocal.run(); Toast.makeText(a, "Läuft jetzt auf " + d.name, Toast.LENGTH_SHORT).show(); });
+                MAIN.post(() -> {
+                    if (pauseLocal != null) pauseLocal.run();
+                    Toast.makeText(a, "Läuft jetzt auf " + d.name, Toast.LENGTH_SHORT).show();
+                    if (PhoneActivity.isTv(a)) return; // the phone remote is for phones; the TV sends to the phone without one
+                    remember(d);
+                    pending = true;
+                    a.startActivity(new android.content.Intent(a, PhoneActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                });
             } catch (Exception e) {
                 MAIN.post(() -> Toast.makeText(a, "Starten fehlgeschlagen", Toast.LENGTH_LONG).show());
             }

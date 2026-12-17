@@ -51,6 +51,7 @@ final class LibraryView extends Screen implements Zoner.Host {
     private LinearLayout line;
     private View savedFocus;
     private boolean navigated;
+    boolean embedded; // inside the Musik page: never pull the focus off its sub tabs when the grid has loaded
 
     /**
      * Music video grid (4 columns of wide cards, shuffle button) as a screen of its own. Entry point for the Musik page:
@@ -286,7 +287,7 @@ final class LibraryView extends Screen implements Zoner.Host {
                     rp.bottomMargin = first ? 0 : Ui.dp(Dim.U22);
                     retry.setLayoutParams(rp);
                     retry.setVisibility(VISIBLE);
-                    if (first && !navigated) retry.requestFocus();
+                    if (first && !navigated && !embedded) retry.requestFocus();
                 });
             }
         });
@@ -318,7 +319,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         }
         more = spec.staticJson == null && !"Random".equals(spec.sortBy) && shown.size() < tot && !items.isEmpty();
         windowSoon();
-        if (!navigated && !gridZone.v.isEmpty() && shown.size() == items.size()) zoner.focus(gridZone, 0, false); // first page: the first poster
+        if (!navigated && !embedded && !gridZone.v.isEmpty() && shown.size() == items.size()) zoner.focus(gridZone, 0, false); // first page: the first poster
     }
 
     /** 16:9 card of a music video: "Künstler - Titel" and "Künstler · Jahr". */

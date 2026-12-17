@@ -730,6 +730,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             lp.topMargin = Ui.dp(HEAD_H - Dim.HEADER); // its own header sits under ours; its title and controls start below our strip
             addView(videos, indexOfChild(head), lp);
             ((LibraryView) videos).hideHeader();
+            ((LibraryView) videos).embedded = true;
             if (resumed) videos.resume();
         }
         if (videos == null) return;

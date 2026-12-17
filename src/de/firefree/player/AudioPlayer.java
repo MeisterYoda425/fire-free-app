@@ -244,10 +244,14 @@ final class AudioPlayer {
         q.albumOf = t -> t.raw == null ? t.album : t.raw.optString("AlbumId", t.album);
         session = new MediaSession(c, "FireFreePlayer");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        try { // a Play key (headset, car, Bluetooth) while no session is alive goes to this receiver: Fire Free resumes where it was
+            session.setMediaButtonReceiver(android.app.PendingIntent.getBroadcast(c, 2,
+                    new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(c, MediaButtonReceiver.class), android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT));
+        } catch (Exception ignored) {}
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { play(); }
             @Override public void onPlayFromMediaId(String id, android.os.Bundle extras) { AutoService.play(AudioPlayer.this, id); } // Android Auto
-            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { AutoService.playSearch(AudioPlayer.this, query); } // voice
+            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { AutoService.playSearch(AudioPlayer.this, AutoService.voiceQuery(query, extras)); } // voice
             @Override public void onPause() { pause(); }
             @Override public void onSkipToNext() { next(); }
             @Override public void onSkipToPrevious() { prev(); }
@@ -256,7 +260,9 @@ final class AudioPlayer {
             @Override public void onFastForward() { skipBy(fwdSec * 1000L); }
             @Override public void onRewind() { skipBy(-backSec * 1000L); }
             @Override public void onSkipToQueueItem(long id) { jumpTo((int) id); }
+            @Override public void onCustomAction(String action, android.os.Bundle extras) { customAction(action); } // Android Auto buttons
         });
+        PhoneFav.add(id -> publish()); // the heart in the car follows the phone (the singleton lives as long as the process)
         try {
             Intent open = new Intent(c, PhoneActivity.isTv(c) ? MainActivity.class : PhoneActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("openNowPlaying", true);
@@ -368,6 +374,22 @@ final class AudioPlayer {
         for (Listener l : new ArrayList<>(listeners)) l.changed(what);
         MusicWidget.update(app); // returns at once when no widget is placed
         publish();
+        if ((what & (TRACK | QUEUE)) != 0) publishQueue();
+    }
+
+    /** The queue for Android Auto's "Warteschlange": a window of 100 around the current song; the id is the index in the queue (onSkipToQueueItem). */
+    private void publishQueue() {
+        try {
+            int n = q.size(), cur = Math.max(0, q.index()), from = Math.max(0, Math.min(cur - 10, n - 100)), to = Math.min(n, from + 100);
+            if (n == 0) { session.setQueue(null); return; }
+            List<MediaSession.QueueItem> l = new ArrayList<>();
+            for (int i = from; i < to; i++) {
+                Track t = q.items.get(i);
+                l.add(new MediaSession.QueueItem(new android.media.MediaDescription.Builder().setMediaId(t.id()).setTitle(t.title).setSubtitle(t.artist).build(), i));
+            }
+            session.setQueue(l);
+            session.setQueueTitle("Warteschlange");
+        } catch (Exception ignored) {}
     }
 
     // ------------------------------------------------------------------ queue across restarts (like Symfonium)
@@ -709,6 +731,64 @@ final class AudioPlayer {
     };
 
     void skipBy(long deltaMs) { seekTo(positionMs() + deltaMs); }
+
+    /** Now-playing buttons of Android Auto (PlaybackState.CustomAction, see publish). */
+    private void customAction(String a) {
+        Track t = q.current();
+        if (t == null || a == null) return;
+        switch (a) {
+            case AutoLogic.ACT_SHUFFLE: setShuffle(!q.shuffle); break;
+            case AutoLogic.ACT_REPEAT: cycleRepeat(); break;
+            case AutoLogic.ACT_FAV: if (!t.isExternal() && !t.isBook()) PhoneFav.toggle(app, jf, t); break;
+            case AutoLogic.ACT_BACK: skipBy(-AutoLogic.BACK_MS); break;
+            case AutoLogic.ACT_FWD: skipBy(AutoLogic.FWD_MS); break;
+            default: break;
+        }
+    }
+
+    // ---- lyric line in the car (pref "pref_auto_lyrics"): the current line replaces the artist line while playing and a car has browsed us
+    static final String AUTO_LYRICS = "pref_auto_lyrics";
+    private Lyrics carLyrics;
+    private String carLyricsFor = "", lyricLine;
+    private boolean lyrTicking;
+    private final AutoLogic.LineThrottle lineThrottle = new AutoLogic.LineThrottle();
+    private final Runnable lyrTick = new Runnable() {
+        @Override public void run() {
+            Track t = q.current();
+            boolean on = AutoService.carSeen && prefBool(AUTO_LYRICS, false) && t != null && !t.isExternal() && !t.isBook() && playing();
+            if (!on) { // off / paused / nothing to show: the normal artist line comes back
+                lyrTicking = false;
+                lineThrottle.reset();
+                if (lyricLine != null) { lyricLine = null; publish(); }
+                return;
+            }
+            if (!t.id().equals(carLyricsFor)) {
+                carLyricsFor = t.id(); carLyrics = null;
+                lineThrottle.reset();
+                if (lyricLine != null) { lyricLine = null; publish(); }
+                final String id = t.id();
+                io.execute(() -> {
+                    String json = jf.lyrics(id);
+                    Lyrics l = json == null ? null : Lyrics.fromJson(json);
+                    main.post(() -> { if (id.equals(carLyricsFor)) carLyrics = l; });
+                });
+            }
+            String line = "";
+            if (carLyrics != null) {
+                int i = carLyrics.lineAt((positionMs() + jf.prefs.getLong("lyr_off_" + t.id(), 0)) * Lyrics.MS);
+                if (i >= 0) line = carLyrics.text[i].trim();
+            }
+            String ch = lineThrottle.offer(line, android.os.SystemClock.elapsedRealtime());
+            if (ch != null) { lyricLine = ch.isEmpty() ? null : ch; publish(); }
+            main.postDelayed(this, 250);
+        }
+    };
+
+    private void lyrKick() {
+        if (lyrTicking || !AutoService.carSeen || !prefBool(AUTO_LYRICS, false) || !playing()) return;
+        lyrTicking = true;
+        main.post(lyrTick);
+    }
 
     void setShuffle(boolean on) {
         applyShuffleKeys();
@@ -1167,6 +1247,7 @@ final class AudioPlayer {
     void playRadio(RadioLogic.Station s) {
         Track c = q.current();
         if (c != null && c.isRadio() && c.id().equals("radio:" + s.key())) { play(); return; }
+        jf.prefs.edit().putString("last_radio", RadioLogic.toJson(java.util.Collections.singletonList(s))).apply(); // media resumption
         playList(java.util.Collections.singletonList(Track.radio(s)), 0, false);
     }
 
@@ -1564,6 +1645,13 @@ final class AudioPlayer {
                 final String id = t.id();
                 Jf.Pic pic = t.isExternal() ? null : Jf.poster(t.it, 512);
                 String url = t.isExternal() ? t.imageUrl : pic == null ? null : pic.url; // external artwork: plain fetch, no Jellyfin header
+                try { // what "Play" brings back (AutoService.resume / recent root): kind, id, texts, plain cover address
+                    android.content.SharedPreferences.Editor e = jf.prefs.edit().putString("last_kind", t.isRadio() ? "radio" : t.isPodcast() ? "podcast" : t.isBook() ? "book" : "music")
+                            .putString("last_id", t.isBook() ? t.bookId : "").putString("last_title", t.isBook() && !t.album.isEmpty() ? t.album : t.title)
+                            .putString("last_sub", t.isBook() && t.artist.isEmpty() ? "" : t.artist).putString("last_art", url == null ? "" : url);
+                    if (t.isPodcast()) e.putString("last_pod", new JSONObject().put("g", t.extKey).put("t", t.title).put("u", t.streamUrl).put("d", t.runMs).put("s", t.artist).put("i", t.imageUrl == null ? "" : t.imageUrl).toString());
+                    e.apply();
+                } catch (Exception ignored) {}
                 if (url != null) try {
                     Img.get(app, url, b -> {
                         if (b == null || !id.equals(artFor)) return;
@@ -1577,7 +1665,8 @@ final class AudioPlayer {
                 } catch (Exception ignored) {}
                 AudioService.art(app, null, this);
             }
-            String who = t.isBook() && t.artist.isEmpty() ? t.album : t.artist;
+            lyrKick();
+            String who = lyricLine != null ? lyricLine : t.isBook() && t.artist.isEmpty() ? t.album : t.artist;
             MediaMetadata.Builder mb = new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, t.id())
                     .putString(MediaMetadata.METADATA_KEY_TITLE, t.title).putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, t.title)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, who).putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, who)
@@ -1599,6 +1688,17 @@ final class AudioPlayer {
             }
             PlaybackState.Builder pb = new PlaybackState.Builder().setState(st, t.isRadio() ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : positionMs(), st == PlaybackState.STATE_PLAYING ? speed() : 0f)
                     .setActions(acts).setActiveQueueItemId(q.index());
+            if (!t.isRadio()) { // Android Auto buttons: music = shuffle / repeat / heart, podcast and audiobook = -15 s / +30 s
+                if (t.isPodcast() || t.isBook()) {
+                    pb.addCustomAction(AutoLogic.ACT_BACK, "15 s zurück", R.drawable.ic_a_back15).addCustomAction(AutoLogic.ACT_FWD, "30 s vor", R.drawable.ic_a_fwd30);
+                } else {
+                    pb.addCustomAction(AutoLogic.ACT_SHUFFLE, q.shuffle ? "Zufall aus" : "Zufall an", q.shuffle ? R.drawable.ic_a_shuffle_on : R.drawable.ic_a_shuffle);
+                    pb.addCustomAction(AutoLogic.ACT_REPEAT, AutoLogic.repeatName(q.repeat), q.repeat == AudioLogic.REPEAT_ONE ? R.drawable.ic_a_repeat_one
+                            : q.repeat == AudioLogic.REPEAT_ALL ? R.drawable.ic_a_repeat_all : R.drawable.ic_a_repeat);
+                    boolean fav = PhoneFav.is(t);
+                    pb.addCustomAction(AutoLogic.ACT_FAV, fav ? "Favorit entfernen" : "Favorit", fav ? R.drawable.ic_a_heart_on : R.drawable.ic_a_heart);
+                }
+            }
             if (st == PlaybackState.STATE_ERROR) pb.setErrorMessage(error);
             session.setPlaybackState(pb.build());
         } catch (Exception ignored) {}

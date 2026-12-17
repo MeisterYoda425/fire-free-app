@@ -31,6 +31,8 @@ final class PhoneRemote extends Screen {
     private static final ExecutorService PICK = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-cast"); t.setDaemon(true); return t; });
 
     // ------------------------------------------------------------------ picker
+    static final String NO_TV = "Fernseher nicht erreichbar – ist Fire Free auf dem Fernseher installiert und der Fernseher an?";
+
     static final class Dev {
         String id, deviceId, name, client, playing;
     }
@@ -110,7 +112,7 @@ final class PhoneRemote extends Screen {
     }
 
     private static void pick(PhoneActivity a, List<Dev> devs, List<String> ids, long startTicks, Runnable afterStart) {
-        if (devs.isEmpty()) { PhoneTrackMenu.say(a, "Kein Gerät gefunden. Fire Free muss dort geöffnet sein."); return; }
+        if (devs.isEmpty()) { PhoneTrackMenu.say(a, NO_TV); return; }
         PhoneSheet s = PhoneSheet.of(a).header(null, "Abspielen auf …", "Gerät wählen");
         for (Dev d : devs) {
             String small = d.playing != null && !d.playing.isEmpty() ? "Läuft: " + d.playing : d.client;
@@ -121,6 +123,7 @@ final class PhoneRemote extends Screen {
     }
 
     private static void start(PhoneActivity a, Dev d, List<String> ids, long startTicks, Runnable afterStart) {
+        Handoff.remember(d);
         a.push(new PhoneRemote(a, d.id, d.deviceId, d.name, true));
         if (afterStart != null) afterStart.run();
         final Jf jf = a.jf;
@@ -147,6 +150,7 @@ final class PhoneRemote extends Screen {
     private final FrameLayout coverBox;
     private final TextView title, sub, state, tCur, tEnd, btnAudio, btnSub;
     private final SeekBar seek;
+    private final Ico prevBtn, nextBtn;
     private final Ico playBtn;
     private final View[] needs;
     private boolean resumed, destroyed, paused, video, gone;
@@ -227,6 +231,8 @@ final class PhoneRemote extends Screen {
         playBtn = new Ico(a, Ico.PAUSE, 28);
         playBtn.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         playBtn.setColor(0xFF000000);
+        prevBtn = prev;
+        nextBtn = next;
         for (Ico i : new Ico[] {rew, prev, next, fwd}) i.setColor(0xFFF0F0F2);
         PhoneLogin.tap(rew, () -> seekTo(position() - 10_000));
         PhoneLogin.tap(fwd, () -> seekTo(position() + 10_000));
@@ -241,6 +247,20 @@ final class PhoneRemote extends Screen {
             ctl.addView(cell, new LinearLayout.LayoutParams(0, Ui.dp(68), 1f));
         }
         col.addView(ctl, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout jump = new LinearLayout(a);
+        jump.setGravity(Gravity.CENTER);
+        TextView back30 = pill("−30 s"), fwd30 = pill("+30 s");
+        PhoneLogin.tap(back30, () -> seekTo(position() - 30_000));
+        PhoneLogin.tap(fwd30, () -> seekTo(position() + 30_000));
+        for (TextView t : new TextView[] {back30, fwd30}) {
+            LinearLayout.LayoutParams jl = new LinearLayout.LayoutParams(0, Ui.dp(40), 1f);
+            jl.leftMargin = jl.rightMargin = Ui.dp(4);
+            jump.addView(t, jl);
+        }
+        LinearLayout.LayoutParams jll = new LinearLayout.LayoutParams(-1, -2);
+        jll.topMargin = Ui.dp(4);
+        col.addView(jump, jll);
 
         LinearLayout acts = new LinearLayout(a);
         acts.setGravity(Gravity.CENTER);
@@ -258,8 +278,8 @@ final class PhoneRemote extends Screen {
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
         al.topMargin = Ui.dp(10);
         col.addView(acts, al);
-        TextView pull = pill("Vom Fernseher übernehmen");
-        PhoneLogin.tap(pull, () -> Handoff.pull(a, sessionId, deviceName));
+        TextView pull = pill("Zurück aufs Handy");
+        PhoneLogin.tap(pull, () -> { Handoff.forget(); Handoff.pull(a, sessionId, deviceName); });
         LinearLayout.LayoutParams pl2 = new LinearLayout.LayoutParams(-1, Ui.dp(40));
         pl2.topMargin = Ui.dp(8);
         pl2.leftMargin = pl2.rightMargin = Ui.dp(4);
@@ -270,13 +290,17 @@ final class PhoneRemote extends Screen {
         Ico sp = Ico.osd(a, Ico.VOLUME, 22);
         sp.setColor(0xFFB0B0B8);
         vol.addView(sp, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
-        TextView vl = MusicUi.text(a, "Lautstärke am " + deviceName, 13, Ui.INK3, Ui.MEDIUM);
+        TextView vl = MusicUi.text(a, "Lautstärke", 13, Ui.INK3, Ui.MEDIUM);
         LinearLayout.LayoutParams vll = new LinearLayout.LayoutParams(0, -2, 1f);
         vll.leftMargin = Ui.dp(8);
         vol.addView(vl, vll);
-        TextView vm = round("−"), vp = round("+");
+        TextView vm = round("−"), vp = round("+"), mute = pill("Stumm");
+        PhoneLogin.tap(mute, () -> command("/Sessions/" + sessionId + "/Command/ToggleMute", null));
         hold(vm, "VolumeDown");
         hold(vp, "VolumeUp");
+        LinearLayout.LayoutParams mul = new LinearLayout.LayoutParams(Ui.dp(76), Ui.dp(40));
+        mul.rightMargin = Ui.dp(10);
+        vol.addView(mute, mul);
         vol.addView(vm, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout.LayoutParams vpl = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
         vpl.leftMargin = Ui.dp(10);
@@ -380,8 +404,7 @@ final class PhoneRemote extends Screen {
 
     // ------------------------------------------------------------------ state
     private long position() {
-        long p = paused ? baseMs : baseMs + (SystemClock.elapsedRealtime() - baseAt);
-        return Math.max(0, durMs > 0 ? Math.min(p, durMs) : p);
+        return RemoteLogic.extrapolate(baseMs, baseAt, SystemClock.elapsedRealtime(), paused, durMs);
     }
 
     private void poll() {
@@ -428,7 +451,7 @@ final class PhoneRemote extends Screen {
         if (it.id != null && !it.id.equals(curId)) load(it, np);
         JSONObject ps = se.optJSONObject("PlayState");
         if (ps == null) ps = new JSONObject();
-        durMs = np.optLong("RunTimeTicks") / 10_000L;
+        durMs = RemoteLogic.ticksToMs(np.optLong("RunTimeTicks"));
         audioIdx = ps.optInt("AudioStreamIndex", -1);
         subIdx = ps.optInt("SubtitleStreamIndex", -1);
         long now = SystemClock.elapsedRealtime();
@@ -436,7 +459,7 @@ final class PhoneRemote extends Screen {
         if (now > pauseGuardUntil) paused = srvPaused;
         if (now > guardUntil && !seek.scrubbing()) {
             long age = srvPaused ? 0 : Jf.ageMs(se.optString("LastPlaybackCheckIn", ""), System.currentTimeMillis() + Jf.serverSkew);
-            baseMs = ps.optLong("PositionTicks") / 10_000L + age;
+            baseMs = RemoteLogic.ticksToMs(ps.optLong("PositionTicks")) + age;
             baseAt = now;
         }
         playBtn.setKind(paused ? Ico.PLAY : Ico.PAUSE);
@@ -453,6 +476,9 @@ final class PhoneRemote extends Screen {
         curId = it.id;
         video = "Video".equals(np.optString("MediaType"));
         title.setText(it.name == null ? "" : it.name);
+        int sk = RemoteLogic.showSkip(video) ? VISIBLE : INVISIBLE;
+        prevBtn.setVisibility(sk);
+        nextBtn.setVisibility(sk);
         String s = "";
         if (it.isEpisode()) s = (it.series == null ? "" : it.series + " · ") + it.episodeLabel(" ");
         else if (it.artist != null && !it.artist.isEmpty()) s = it.artist;
@@ -491,8 +517,8 @@ final class PhoneRemote extends Screen {
                     if (destroyed || !id.equals(curId)) return;
                     audioTracks.addAll(au);
                     subTracks.addAll(su);
-                    btnAudio.setVisibility(au.size() > 1 ? VISIBLE : GONE);
-                    btnSub.setVisibility(su.isEmpty() ? GONE : VISIBLE);
+                    btnAudio.setVisibility(RemoteLogic.showAudio(au.size()) ? VISIBLE : GONE);
+                    btnSub.setVisibility(RemoteLogic.showSubs(video, su.size()) ? VISIBLE : GONE);
                 });
             } catch (Exception ignored) {}
         });
@@ -526,13 +552,13 @@ final class PhoneRemote extends Screen {
     }
 
     private void seekTo(long ms) {
-        ms = Math.max(0, durMs > 0 ? Math.min(ms, durMs - 1000) : ms);
+        ms = RemoteLogic.clampSeek(ms, durMs);
         baseMs = ms;
         baseAt = SystemClock.elapsedRealtime();
         guardUntil = baseAt + 2500;
         seek.set(durMs > 0 ? ms / (float) durMs : 0);
         tCur.setText(PlayerLogic.fmt(ms));
-        command("/Sessions/" + sessionId + "/Playing/Seek?seekPositionTicks=" + ms * 10_000L, null);
+        command("/Sessions/" + sessionId + "/Playing/Seek?seekPositionTicks=" + RemoteLogic.msToTicks(ms), null);
     }
 
     private void setTrack(String name, int index) {
@@ -558,6 +584,89 @@ final class PhoneRemote extends Screen {
             s.row(-1, t[1], null, () -> { subIdx = idx; setTrack("SetSubtitleStreamIndex", idx); }).checked(idx == subIdx);
         }
         s.show();
+    }
+
+    // ------------------------------------------------------------------ mini entry
+    /**
+     * Small pill above the mini player while the TV session we handed something to still plays it: "Fernbedienung · name", tap opens the
+     * remote page again. Polls /Sessions every 5 s while the phone page is in front; PhoneActivity decides where it sits.
+     */
+    static final class Chip extends FrameLayout {
+        static final int H = 44;
+        private final PhoneActivity a;
+        private final TextView t1, t2;
+        private final Handler ui = new Handler(Looper.getMainLooper());
+        private final AtomicBoolean busy = new AtomicBoolean();
+        private boolean active, on;
+
+        Chip(PhoneActivity a) {
+            super(a);
+            this.a = a;
+            setVisibility(GONE);
+            setBackground(Glass.pill(H));
+            setClickable(true);
+            LinearLayout tx = new LinearLayout(a);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.setGravity(Gravity.CENTER_VERTICAL);
+            t1 = MusicUi.text(a, "Fernbedienung", 11, Ui.TEXT2, Ui.REGULAR);
+            t2 = MusicUi.text(a, "", 13, Ui.TEXT, Ui.MEDIUM);
+            tx.addView(t1, new LinearLayout.LayoutParams(-1, -2));
+            tx.addView(t2, new LinearLayout.LayoutParams(-1, -2));
+            tx.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
+            addView(tx, new LayoutParams(-1, -1));
+            setOnClickListener(v -> {
+                PhoneRemote.Dev d = Handoff.last();
+                if (d != null) a.push(new PhoneRemote(a, d.id, d.deviceId, d.name, false));
+            });
+        }
+
+        boolean active() { return active; }
+
+        /** Phone page in front (true) or away (false). */
+        void run(boolean front) {
+            on = front;
+            ui.removeCallbacks(tick);
+            if (front) ui.post(tick);
+        }
+
+        private final Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!on) return;
+                final PhoneRemote.Dev d = Handoff.last();
+                if (d == null) set(false, null);
+                else if (busy.compareAndSet(false, true)) new Thread(() -> poll(d), "ff-rem-chip").start();
+                ui.postDelayed(this, 5000);
+            }
+        };
+
+        private void poll(PhoneRemote.Dev d) {
+            String name = null;
+            boolean ok = false;
+            try {
+                JSONArray arr = new JSONArray(a.jf.http("GET", "/Sessions?ControllableByUserId=" + a.jf.user(), null, 4000));
+                ok = true;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null || !d.deviceId.equals(o.optString("DeviceId"))) continue;
+                    JSONObject np = o.optJSONObject("NowPlayingItem");
+                    if (np != null) name = np.optString("Name");
+                    break;
+                }
+            } catch (Exception ignored) { /* offline: keep what is shown */ } finally { busy.set(false); }
+            final String n = name;
+            final boolean fok = ok;
+            ui.post(() -> {
+                if (!fok) return;
+                boolean act = RemoteLogic.entryActive(true, n != null, Handoff.sinceHandoff());
+                if (!act && n == null) Handoff.forget();
+                set(act, n == null ? d.name : n);
+            });
+        }
+
+        private void set(boolean act, String text) {
+            if (text != null) t2.setText(text);
+            if (act != active) { active = act; a.miniChanged(); }
+        }
     }
 
     // ------------------------------------------------------------------ position bar

@@ -160,7 +160,7 @@ final class MusicApi {
 
     /** Spotify's "Liked Songs": the favourite tracks, newest first. */
     List<JSONObject> likedTracks() throws Exception {
-        return list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsFavorite&SortBy=DateCreated&SortOrder=Descending" + jf.musicScope() + TRACKS);
+        return list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true&Filters=IsFavorite&SortBy=DateCreated&SortOrder=Descending" + TRACKS /* no musicScope: a heart counts in every music library, also the playlist stores */);
     }
 
     /** New audio playlist of this user with the given tracks (may be empty); returns its id. */

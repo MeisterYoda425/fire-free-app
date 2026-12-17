@@ -46,6 +46,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         Context app = c.getApplicationContext();
+        RemoteService.ensure(app); // boot / update: TV link service (no-op on a phone)
         if (ACT.equals(i.getAction())) {
             SharedPreferences p = prefs(app);
             if (p.getBoolean("on", false)) {
