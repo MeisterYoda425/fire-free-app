@@ -9,7 +9,7 @@ import android.view.View;
 
 /** Small line icons (Lucide style, 24-unit grid, round caps, 1.5 dp stroke) drawn with Path/Canvas: no bitmaps. */
 final class IconView extends View {
-    static final int PEOPLE = 0, SEARCH = 1, USER = 2, PLUS = 3, INFO = 4, PLAY = 5, CHECK = 6, HEART = 7, DOTS = 8, BACK = 9, RESET = 10, CHEVRON = 11, SHUFFLE = 12, GEAR = 13;
+    static final int PEOPLE = 0, SEARCH = 1, USER = 2, PLUS = 3, INFO = 4, PLAY = 5, CHECK = 6, HEART = 7, DOTS = 8, BACK = 9, RESET = 10, CHEVRON = 11, SHUFFLE = 12, GEAR = 13, NOTE = 14, SERVER = 15, SIGNAL = 16, ALARM = 17;
 
     private int kind;
     private final float iconPx;
@@ -136,6 +136,34 @@ final class IconView extends View {
                     float cx = (float) Math.cos(a), sy = (float) Math.sin(a);
                     c.drawLine(12 + 7 * cx, 12 + 7 * sy, 12 + 9.6f * cx, 12 + 9.6f * sy, p);
                 }
+                break;
+            case NOTE: // beamed note (Lucide "music")
+                path.reset();
+                path.moveTo(9, 18); path.lineTo(9, 5); path.lineTo(21, 3); path.lineTo(21, 16);
+                c.drawPath(path, p);
+                c.drawCircle(6, 18, 3, p);
+                c.drawCircle(18, 16, 3, p);
+                break;
+            case SERVER: // two stacked rack units with status dots
+                c.drawRoundRect(3, 3.5f, 21, 10, 2, 2, p);
+                c.drawRoundRect(3, 14, 21, 20.5f, 2, 2, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(7, 6.75f, 1, p);
+                c.drawCircle(7, 17.25f, 1, p);
+                break;
+            case SIGNAL: // four rising bars (cellular)
+                c.drawLine(5, 20, 5, 16, p);
+                c.drawLine(10, 20, 10, 12, p);
+                c.drawLine(15, 20, 15, 8, p);
+                c.drawLine(20, 20, 20, 4, p);
+                break;
+            case ALARM: // clock face, hands and two bells
+                c.drawCircle(12, 13.5f, 7.5f, p);
+                path.reset();
+                path.moveTo(12, 9.5f); path.lineTo(12, 13.5f); path.lineTo(15, 15.5f);
+                c.drawPath(path, p);
+                c.drawLine(3, 6, 6.5f, 3, p);
+                c.drawLine(21, 6, 17.5f, 3, p);
                 break;
             case RESET:
                 r.set(4, 4, 20, 20);

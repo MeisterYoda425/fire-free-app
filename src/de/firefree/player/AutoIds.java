@@ -48,7 +48,21 @@ final class AutoIds {
         return "";
     }
 
+    /** Spoken phrase → {title or whole query, artist or null}: drops "spiel(e) …" / "… auf Fire Free", splits "X von Y" / "X by Y". */
+    static String[] spoken(String q) {
+        String s = q == null ? "" : q.trim().replaceAll("\\s+", " ");
+        s = s.replaceFirst("(?i)^(bitte )?(spiel(e)?( mir)?|abspielen|play|hör(e)?|höre mir|starte?)( bitte)? ", "");
+        s = s.replaceFirst("(?i) (auf|in|on|mit|with) fire ?free( player)?$", "").trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)^(.+?) (?:von|by|-) (.+)$").matcher(s);
+        if (m.matches()) return new String[] {m.group(1).trim(), m.group(2).trim()};
+        return new String[] {s, null};
+    }
+
     public static void main(String[] a) {
+        assert java.util.Arrays.equals(spoken("Spiele Heartless von Kanye West auf Fire Free"), new String[] {"Heartless", "Kanye West"});
+        assert java.util.Arrays.equals(spoken("play heartless by kanye west"), new String[] {"heartless", "kanye west"});
+        assert java.util.Arrays.equals(spoken("SSIO"), new String[] {"SSIO", null}) && spoken(null)[0].isEmpty();
+        assert java.util.Arrays.equals(spoken("Hör Daft Punk"), new String[] {"Daft Punk", null});
         assert voice(" x ", "t", null, null, null).equals("x") && voice("", null, "", "alb", "art").equals("alb");
         assert voice(null, null, null, null, null).isEmpty() && voice("", "t", "p", null, null).equals("t");
         assert track(12, "pl:abc").equals("t:12:pl:abc");

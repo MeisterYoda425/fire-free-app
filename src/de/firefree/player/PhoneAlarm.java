@@ -37,7 +37,7 @@ final class PhoneAlarm {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         int e = Ui.dp(P.EDGE);
-        col.setPadding(e, Ui.dp(Dim.S4), e, Ui.dp(Dim.S4));
+        col.setPadding(e, Ui.dp(PhoneActivity.isTv(a) ? Dim.S4 : 56), e, Ui.dp(Dim.S4)); // phone: clear of the camera cutout
         sv.addView(col, new ScrollView.LayoutParams(-1, -2));
 
         col.addView(Ui.text(a, "Wecker", Dim.T_PAGE, Ui.TEXT, Ui.BOLD));
@@ -55,6 +55,8 @@ final class PhoneAlarm {
         for (int i = 0; i < 7; i++) {
             TextView t = MusicUi.pill(a, DAYS[i], false);
             t.setGravity(Gravity.CENTER);
+            t.setPadding(0, 0, 0, 0); // 7 chips share one row: the pill padding wrapped "Mo" onto two lines
+            t.setSingleLine(true);
             final int bit = 1 << i;
             Press.click(t, Focus.SCALE, .94f, () -> { p.edit().putInt("days", p.getInt("days", 31) ^ bit).apply(); refresh(a, p, next, on, time, dv, null, null); });
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, Ui.dp(Dim.CTRL), 1f);
@@ -66,12 +68,14 @@ final class PhoneAlarm {
 
         TextView srcLbl = Ui.text(a, "Quelle", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
         col.addView(srcLbl, lp(Dim.S3, 0));
-        TextView liked = MusicUi.pill(a, "Lieblingssongs", false), pl = MusicUi.pill(a, "Playlist", false), rad = MusicUi.pill(a, "Radio-Favorit", false);
+        TextView liked = MusicUi.pill(a, "Favoriten", false), pl = MusicUi.pill(a, "Playlist", false), rad = MusicUi.pill(a, "Radio", false);
         LinearLayout srcRow = new LinearLayout(a);
         for (TextView t : new TextView[] {liked, pl, rad}) {
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, Ui.dp(Dim.CTRL), 1f);
             if (t != liked) l.leftMargin = Ui.dp(Dim.S1);
             t.setGravity(Gravity.CENTER);
+            t.setPadding(0, 0, 0, 0);
+            t.setSingleLine(true);
             srcRow.addView(t, l);
         }
         col.addView(srcRow, lp(Dim.S1, 0));
@@ -108,6 +112,9 @@ final class PhoneAlarm {
 
         r.run();
         d.setContentView(sv);
+        d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Ui.BG));
+        if (android.os.Build.VERSION.SDK_INT >= 28) // draw into the camera cutout too, else the page behind shows in that strip
+            d.getWindow().getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         if (onClose != null) d.setOnDismissListener(x -> onClose.run());
         d.show();
     }

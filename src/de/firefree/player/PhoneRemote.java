@@ -279,7 +279,7 @@ final class PhoneRemote extends Screen {
         al.topMargin = Ui.dp(10);
         col.addView(acts, al);
         TextView pull = pill("Zurück aufs Handy");
-        PhoneLogin.tap(pull, () -> { Handoff.forget(); Handoff.pull(a, sessionId, deviceName); });
+        PhoneLogin.tap(pull, () -> { Handoff.forget(); Handoff.pull(a, sessionId, deviceName); a.back(); }); // the page would only say "Es läuft nichts" afterwards
         LinearLayout.LayoutParams pl2 = new LinearLayout.LayoutParams(-1, Ui.dp(40));
         pl2.topMargin = Ui.dp(8);
         pl2.leftMargin = pl2.rightMargin = Ui.dp(4);
@@ -584,89 +584,6 @@ final class PhoneRemote extends Screen {
             s.row(-1, t[1], null, () -> { subIdx = idx; setTrack("SetSubtitleStreamIndex", idx); }).checked(idx == subIdx);
         }
         s.show();
-    }
-
-    // ------------------------------------------------------------------ mini entry
-    /**
-     * Small pill above the mini player while the TV session we handed something to still plays it: "Fernbedienung · name", tap opens the
-     * remote page again. Polls /Sessions every 5 s while the phone page is in front; PhoneActivity decides where it sits.
-     */
-    static final class Chip extends FrameLayout {
-        static final int H = 44;
-        private final PhoneActivity a;
-        private final TextView t1, t2;
-        private final Handler ui = new Handler(Looper.getMainLooper());
-        private final AtomicBoolean busy = new AtomicBoolean();
-        private boolean active, on;
-
-        Chip(PhoneActivity a) {
-            super(a);
-            this.a = a;
-            setVisibility(GONE);
-            setBackground(Glass.pill(H));
-            setClickable(true);
-            LinearLayout tx = new LinearLayout(a);
-            tx.setOrientation(LinearLayout.VERTICAL);
-            tx.setGravity(Gravity.CENTER_VERTICAL);
-            t1 = MusicUi.text(a, "Fernbedienung", 11, Ui.TEXT2, Ui.REGULAR);
-            t2 = MusicUi.text(a, "", 13, Ui.TEXT, Ui.MEDIUM);
-            tx.addView(t1, new LinearLayout.LayoutParams(-1, -2));
-            tx.addView(t2, new LinearLayout.LayoutParams(-1, -2));
-            tx.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
-            addView(tx, new LayoutParams(-1, -1));
-            setOnClickListener(v -> {
-                PhoneRemote.Dev d = Handoff.last();
-                if (d != null) a.push(new PhoneRemote(a, d.id, d.deviceId, d.name, false));
-            });
-        }
-
-        boolean active() { return active; }
-
-        /** Phone page in front (true) or away (false). */
-        void run(boolean front) {
-            on = front;
-            ui.removeCallbacks(tick);
-            if (front) ui.post(tick);
-        }
-
-        private final Runnable tick = new Runnable() {
-            @Override public void run() {
-                if (!on) return;
-                final PhoneRemote.Dev d = Handoff.last();
-                if (d == null) set(false, null);
-                else if (busy.compareAndSet(false, true)) new Thread(() -> poll(d), "ff-rem-chip").start();
-                ui.postDelayed(this, 5000);
-            }
-        };
-
-        private void poll(PhoneRemote.Dev d) {
-            String name = null;
-            boolean ok = false;
-            try {
-                JSONArray arr = new JSONArray(a.jf.http("GET", "/Sessions?ControllableByUserId=" + a.jf.user(), null, 4000));
-                ok = true;
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject o = arr.optJSONObject(i);
-                    if (o == null || !d.deviceId.equals(o.optString("DeviceId"))) continue;
-                    JSONObject np = o.optJSONObject("NowPlayingItem");
-                    if (np != null) name = np.optString("Name");
-                    break;
-                }
-            } catch (Exception ignored) { /* offline: keep what is shown */ } finally { busy.set(false); }
-            final String n = name;
-            final boolean fok = ok;
-            ui.post(() -> {
-                if (!fok) return;
-                boolean act = RemoteLogic.entryActive(true, n != null, Handoff.sinceHandoff());
-                if (!act && n == null) Handoff.forget();
-                set(act, n == null ? d.name : n);
-            });
-        }
-
-        private void set(boolean act, String text) {
-            if (text != null) t2.setText(text);
-            if (act != active) { active = act; a.miniChanged(); }
-        }
     }
 
     // ------------------------------------------------------------------ position bar

@@ -177,6 +177,13 @@ public final class AutoService extends MediaBrowserService {
 
     /** Search hits as browse items: playlists, albums, artists (open) and songs (play). */
     private void search(MusicApi api, String q, List<MediaBrowser.MediaItem> out) throws Exception {
+        String[] sp = AutoIds.spoken(q);
+        if (sp[1] != null) { // "X von Y": that song first, then the artist
+            for (JSONObject o : titleBy(api, jf, sp[0], sp[1]))
+                out.add(fromJson("s:", o, AutoLogic.trackSub(0, AudioPlayer.Track.of(o).artist, o.optLong("RunTimeTicks")), PLAYABLE, "s:" + o.optString("Id"), 0, "Songs"));
+            q = sp[1];
+        } else q = sp[0];
+        if (q.isEmpty()) return;
         String enc = java.net.URLEncoder.encode(q, "UTF-8"), u = "userId=" + jf.user();
         for (JSONObject o : api.list("/Items?" + u + "&searchTerm=" + enc + "&IncludeItemTypes=Playlist&Recursive=true&Limit=8&Fields=ChildCount" + MusicApi.ART)) out.add(fromJson("pl:", o, AutoLogic.count(o.optInt("ChildCount")), BROWSABLE, "pl:" + o.optString("Id"), 0, "Playlists"));
         for (JSONObject o : api.list("/Artists/AlbumArtists?" + u + "&searchTerm=" + enc + "&Limit=8" + jf.musicScope() + MusicApi.ART)) out.add(fromJson("ar:", o, null, BROWSABLE, "ar:" + o.optString("Id"), GRID, "Künstler"));
@@ -278,20 +285,38 @@ public final class AutoService extends MediaBrowserService {
                 ex.getString("android.intent.extra.album"), ex.getString("android.intent.extra.artist"));
     }
 
+    /** Songs whose title matches and whose artist contains `artist` (Jellyfin's search only knows the title). */
+    private static List<JSONObject> titleBy(MusicApi api, Jf jf, String title, String artist) throws Exception {
+        String a = artist.toLowerCase(java.util.Locale.ROOT);
+        List<JSONObject> out = new ArrayList<>();
+        for (JSONObject o : api.list("/Items?userId=" + jf.user() + "&searchTerm=" + java.net.URLEncoder.encode(title, "UTF-8")
+                + "&IncludeItemTypes=Audio&Recursive=true&Limit=40" + MusicApi.TRACKS)) {
+            AudioPlayer.Track tr = AudioPlayer.Track.of(o);
+            if (tr.artist != null && tr.artist.toLowerCase(java.util.Locale.ROOT).contains(a)) out.add(o);
+        }
+        return out;
+    }
+
     /** Voice search ("Hey Google, spiel X auf Fire Free" / the Auto microphone): playlist, artist (shuffled), album, else matching songs.
      *  An empty query plays the random mix. */
     static void playSearch(AudioPlayer p, String query) {
         IO.execute(() -> {
             try {
                 MusicApi api = new MusicApi(p.jf);
-                String q = query == null ? "" : query.trim();
+                String[] sp = AutoIds.spoken(query);
+                String q = sp[0];
                 List<JSONObject> t = null;
                 boolean shuffle = false;
+                if (sp[1] != null && online(p.jf)) { // "X von Y": that song, else the artist shuffled
+                    t = titleBy(api, p.jf, sp[0], sp[1]);
+                    if (t.isEmpty()) { t = null; q = sp[1]; }
+                }
                 if (!online(p.jf)) { // offline: the downloaded songs (fuzzy on title/artist/album; nothing said = all, shuffled)
                     List<AudioPlayer.Track> dl = downloaded(p.jf.ctx, q, q.isEmpty());
                     if (!dl.isEmpty()) new Handler(Looper.getMainLooper()).post(() -> p.playList(dl, 0, false));
                     return;
                 }
+                if (t == null) {
                 SearchIndex.Net.ensure(p.jf, false);
                 SearchIndex six = SearchIndex.Net.CUR;
                 List<SearchIndex.E> top = six == null || q.isEmpty() ? new ArrayList<>() : six.search(q, null, 1);
@@ -317,6 +342,7 @@ public final class AutoService extends MediaBrowserService {
                         else t = MusicApi.items(new JSONObject(api.pageJson("Playlist".equals(ty) ? PhoneAlbum.PLAYLIST : PhoneAlbum.ALBUM, id)).optJSONArray("t"));
                     }
                     if (t == null || t.isEmpty()) t = api.list("/Items?" + u + "&searchTerm=" + enc + "&IncludeItemTypes=Audio&Recursive=true&Limit=50" + MusicApi.TRACKS);
+                }
                 }
                 if (t == null || t.isEmpty()) return;
                 List<AudioPlayer.Track> tracks = new ArrayList<>();

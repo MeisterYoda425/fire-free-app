@@ -309,6 +309,7 @@ final class PhoneLibrary extends Screen {
         pins.clear();
         if (matches("lieblingssongs") && (filter == F_ALL || filter == F_LISTS)) pins.add(0);
         if (matches("heruntergeladen")) pins.add(1);
+        if (filter == F_ALL && matches("dein jahr")) pins.add(2);
         boolean merk = filter == F_MOVIES || filter == F_SERIES;
         sortBtn.setText("↕  " + (merk ? "Merkliste · " + (byName ? "alphabetisch" : "zuletzt hinzugefügt") : byName ? "Alphabetisch" : "Zuletzt verwendet"));
         sortBtn.setVisibility(filter == F_VIEWS || filter == F_MIX ? GONE : VISIBLE);
@@ -385,7 +386,7 @@ final class PhoneLibrary extends Screen {
         }
         @Override public View getView(int i, View v, ViewGroup parent) {
             Row r = v instanceof Row ? (Row) v : new Row(getItemViewType(i) == 1);
-            if (i < pins.size()) { if (pins.get(i) == 0) r.bindLiked(); else r.bindDownloads(); }
+            if (i < pins.size()) { if (pins.get(i) == 0) r.bindLiked(); else if (pins.get(i) == 1) r.bindDownloads(); else r.bindYear(); }
             else if (i < offset()) r.bindRetry();
             else r.bind(items.get(i - offset()));
             return r;
@@ -454,6 +455,21 @@ final class PhoneLibrary extends Screen {
             name.setText("Lieblingssongs");
             sub.setText("Playlist · deine Favoriten");
             wire(PhoneAlbum.likedItem(), PhoneAlbum.LIKED);
+        }
+
+        void bindYear() {
+            reset();
+            width(64);
+            cover.setVisibility(GONE);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFFFF6A2B, 0xFF3A1708});
+            g.setCornerRadius(Ui.dp(6));
+            tile.setBackground(g);
+            TextView t = Ui.text(a, String.valueOf(YearLogic.showYear(java.util.Calendar.getInstance())).substring(2), 22, 0xFFFFFFFF, Ui.BOLD);
+            t.setGravity(Gravity.CENTER);
+            tile.addView(t, new FrameLayout.LayoutParams(-1, -1));
+            name.setText("Dein Jahr " + YearLogic.showYear(java.util.Calendar.getInstance()));
+            sub.setText("Rückblick auf Filme, Serien und Musik");
+            open = () -> PhoneYear.open(a);
         }
 
         void bindDownloads() {

@@ -45,7 +45,23 @@ final class ThemeLogic {
         return from + (to - from) * t * t * (3f - 2f * t);
     }
 
+    /** Shown name of a theme song: the file name ("theme", "theme2") says nothing, so the title's own name stands in. */
+    static String songTitle(String name, String owner) {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty() || n.matches("(?i)theme[ _-]?\\d*") || n.equalsIgnoreCase(owner)) return owner == null || owner.isEmpty() ? "Titelsong" : owner;
+        return n;
+    }
+
+    /** Second card line of a theme song: "Titelsong · 1:23". */
+    static String songSub(long runTicks) {
+        long s = runTicks / 10_000_000L;
+        return s <= 0 ? "Titelsong" : "Titelsong · " + s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
+    }
+
     public static void main(String[] a) {
+        assert songTitle("theme", "Lost").equals("Lost") && songTitle("Theme2", "Lost").equals("Lost") && songTitle(" ", "Lost").equals("Lost");
+        assert songTitle("lost", "Lost").equals("Lost") && songTitle("Main Title", "Lost").equals("Main Title") && songTitle("", null).equals("Titelsong");
+        assert songSub(0).equals("Titelsong") && songSub(830_000_000L).equals("Titelsong · 1:23") && songSub(600_000_000L).equals("Titelsong · 1:00");
         // allowed
         assert allowed(true, RINGER_NORMAL, false);
         assert !allowed(false, RINGER_NORMAL, false);

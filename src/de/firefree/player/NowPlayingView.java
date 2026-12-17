@@ -507,6 +507,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             accent = MusicUi.accent(b);
             bg.set(cropTiny(b));
             seek.color(MusicUi.light(accent));
+            lyr.setAccent(MusicUi.light(accent));
             viz.color(accent);
         });
         loadLyrics(t);

@@ -297,7 +297,8 @@ final class PhoneDetail extends Screen {
         else if (episode && it.seriesId != null) loadEpisodes(it.seriesId, it.seasonId, it.id);
         if (set) loadCollection(id, false);
         else if (!series) loadCollectionOfFilm();
-        if (!episode) { loadBonus(); buildCast(o); loadSimilar(); }
+        loadBonus(); // episodes: only the series' theme songs come out of it
+        if (!episode) { buildCast(o); loadSimilar(); }
         buildInfo(it, o);
     }
 
@@ -743,7 +744,8 @@ final class PhoneDetail extends Screen {
         tryIo(() -> {
             JSONArray arr = new JSONObject(jf.bonus(id)).optJSONArray("Items");
             List<Jf.Item> list = Jf.parse(new JSONObject().put("Items", arr).toString());
-            ui.post(() -> showBonus(list, arr));
+            JSONArray songs = jf.themeSongs(id);
+            ui.post(() -> showBonus(list, arr, songs));
         }, () -> failSection("Bonusmaterial", 2, this::loadBonus));
     }
 
@@ -762,8 +764,8 @@ final class PhoneDetail extends Screen {
         }
     }
 
-    private void showBonus(List<Jf.Item> list, JSONArray arr) {
-        if (destroyed || list.isEmpty() || arr == null) return;
+    private void showBonus(List<Jf.Item> list, JSONArray arr, JSONArray songs) {
+        if (destroyed || list.isEmpty() && songs.length() == 0 || arr == null) return;
         for (int i = 0; i < list.size() && trailerId == null; i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o != null && ("Trailer".equals(o.optString("Type")) || "Trailer".equals(o.optString("ExtraType")))) trailerId = list.get(i).id;
@@ -777,6 +779,15 @@ final class PhoneDetail extends Screen {
             String label = extraLabel(o == null ? null : o.optString("ExtraType", "Trailer".equals(o.optString("Type")) ? "Trailer" : null));
             Cards.C c = Cards.landscape(a, it, Jf.still(it, 360), P.WIDE_W, P.WIDE_H, it.name, label + " · " + min + " Min.", d(P.S2 - 2));
             PhoneLogin.tap(c.focus, () -> ThemeMusic.watch(a, it.id, 0));
+            row.addView(c.wrap);
+            pics.add(c.pic);
+        }
+        List<JSONObject> sl = new ArrayList<>();
+        for (int i = 0; i < songs.length(); i++) sl.add(songs.optJSONObject(i));
+        for (int i = 0; i < sl.size(); i++) {
+            final int at = i;
+            Cards.C c = Cards.song(a, sl.get(i), P.WIDE_W, P.WIDE_H, 360, d(P.S2 - 2));
+            PhoneLogin.tap(c.focus, () -> ThemeMusic.listen(a, jf, sl, at));
             row.addView(c.wrap);
             pics.add(c.pic);
         }

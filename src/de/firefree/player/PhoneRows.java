@@ -380,8 +380,15 @@ final class PhoneRows {
             hero.addView(dots, dlp);
 
             // ---- row sections are inserted here; the tail keeps the last row clear of the bar and mini player
-            View tail = new View(act);
-            page.content.addView(tail, new LinearLayout.LayoutParams(-1, P.pageEnd()));
+            LinearLayout tail = new LinearLayout(act);
+            tail.setOrientation(LinearLayout.VERTICAL);
+            if (PhoneYear.season()) { // "Dein Jahr" only around the turn of the year (always reachable in Bibliothek)
+                LinearLayout.LayoutParams yl = new LinearLayout.LayoutParams(-1, -2);
+                yl.leftMargin = yl.rightMargin = Ui.dp(P.EDGE);
+                tail.addView(PhoneYear.card(a, true), yl);
+            }
+            tail.addView(new View(act), new LinearLayout.LayoutParams(-1, P.pageEnd()));
+            page.content.addView(tail, new LinearLayout.LayoutParams(-1, -2));
 
             // ---- glass bar behind the top bar: invisible over the hero, fades in once the rows scroll up under the status bar
             topGlass = new View(act); // user: no bar behind the top icons, only the icons stay (kept as an empty view for the fade code)

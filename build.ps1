@@ -44,7 +44,7 @@ if ($LASTEXITCODE) { throw "javac failed" }
 
 # Self-tests of the classes without Android dependencies (they run on the plain JVM); a failed assertion aborts the build.
 # RemoteMsg is left out on purpose: it needs org.json, which only exists on the device.
-foreach ($t in 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'Geom', 'Lyrics', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RelayLogic','RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'PodcastLogic', 'ExtLogic', 'AutoIds', 'AutoCompat', 'AutoLogic', 'RemoteLogic', 'AdminLogic') {
+foreach ($t in 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'Geom', 'Lyrics', 'LyricsAnim', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RelayLogic','RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'PodcastLogic', 'ExtLogic', 'AutoIds', 'AutoCompat', 'AutoLogic', 'RemoteLogic', 'AdminLogic', 'YearLogic', 'JourneyLogic') {
     & java -ea "-Dfile.encoding=UTF-8" -cp build\classes "de.firefree.player.$t"
     if ($LASTEXITCODE) { throw "self-test $t failed (see above)" }
 }

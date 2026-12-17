@@ -1,88 +1,130 @@
+<div align="center">
+
+<img src="docs/logo.png" width="96" alt="Fire Free Logo">
+
 # Fire Free Player
 
-[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue)](LICENSE)
+**Ein schneller, schlichter [Jellyfin](https://jellyfin.org)-Player für Fire TV, Android-Handys und Android Auto, alles in einer APK.**
 
-Ein eigener [Jellyfin](https://jellyfin.org)-Player für **Fire TV** (Fernbedienung) und **Android-Handys** (Touch) in einer einzigen APK. Er ist in reinem Java mit Android-Views gebaut, ohne Gradle und ohne AndroidX, und deshalb klein und schnell. Er gehört zum Startbildschirm [Fire Free](https://github.com/MeisterYoda425/fire-free).
+[![Release](https://img.shields.io/github/v/release/MeisterYoda425/fire-free-app?label=Download&color=ff5a1f)](https://github.com/MeisterYoda425/fire-free-app/releases/latest)
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue)](LICENSE)
+![Android 7.1+](https://img.shields.io/badge/Android-7.1%2B-3ddc84)
+![Ohne Gradle](https://img.shields.io/badge/Java-ohne%20Gradle%20%26%20AndroidX-555)
+
+<img src="docs/screenshots/hero.png" alt="Fire Free Player auf Fernseher und Handy">
+
+</div>
+
+Fire Free Player ist in reinem Java mit Android-Views gebaut, ohne Gradle und ohne AndroidX. Deshalb ist er klein, startet schnell und läuft auch auf einem älteren Fire TV Stick flüssig. Auf dem Fernseher steuerst du ihn mit der Fernbedienung, auf dem Handy per Touch, im Auto über Android Auto. Er gehört zum Startbildschirm [Fire Free](https://github.com/MeisterYoda425/fire-free).
 
 > English summary at the end of this file.
 
+---
+
+## Auf dem Handy
+
+<table>
+<tr>
+<td width="33%"><img src="docs/screenshots/phone-start.png" alt="Startseite"></td>
+<td width="33%"><img src="docs/screenshots/phone-detail.png" alt="Detailseite"></td>
+<td width="33%"><img src="docs/screenshots/phone-bonus.png" alt="Bonusmaterial und Besetzung"></td>
+</tr>
+<tr>
+<td align="center"><b>Startseite</b><br><sub>Hero, Weiterschauen, Top 10</sub></td>
+<td align="center"><b>Detailseite</b><br><sub>4K, HDR, Ton und Fortschritt auf einen Blick</sub></td>
+<td align="center"><b>Bonusmaterial</b><br><sub>Trailer, Titelsong, Besetzung, Ähnliches</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/phone-albums.png" alt="Alben"></td>
+<td><img src="docs/screenshots/phone-album.png" alt="Albumseite"></td>
+<td><img src="docs/screenshots/phone-nowplaying.png" alt="Läuft gerade"></td>
+</tr>
+<tr>
+<td align="center"><b>Musikbibliothek</b><br><sub>Alben, Künstler, Playlists, A–Z-Leiste</sub></td>
+<td align="center"><b>Albumseite</b><br><sub>Abspielen, Zufall, Playlist, Download</sub></td>
+<td align="center"><b>Läuft gerade</b><br><sub>Cover-Hintergrund, Liedtexte, Warteschlange</sub></td>
+</tr>
+</table>
+
+## Auf dem Fernseher
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/tv-filme.png" alt="Filme auf dem Fernseher"></td>
+<td width="50%"><img src="docs/screenshots/tv-detail.png" alt="Detailseite auf dem Fernseher"></td>
+</tr>
+<tr>
+<td align="center"><b>Filme</b><br><sub>Großer Hero mit Logo und Trailer</sub></td>
+<td align="center"><b>Detailseite</b><br><sub>Endet um, Kritiken, Regie, Studio</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/tv-musik.png" alt="Musik auf dem Fernseher"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><b>Musik</b><br><sub>Weiterhören, Zuletzt gehört, Radio, Podcasts und Hörbücher in einer Leiste</sub></td>
+</tr>
+</table>
+
+---
+
 ## Was er kann
 
-**Filme und Serien**
-- Startseite mit Hero, „Weiterschauen“ (inklusive nächster Folge), Vorschlägen und Top-10-Reihen (optional über TMDB).
-- Detailseiten mit Staffeln und Folgen, „noch X Folgen“, Trailer, Favoriten und gesehen/ungesehen.
-- Player:
-  - Direct Play, wenn das Gerät die Datei kann; sonst transkodiert der Server (HLS).
-  - Ton- und Untertitelspur, pro Serie gemerkt.
-  - Untertitel suchen, Timing, Darstellung.
-  - Kapitel, Trickplay-Vorschau, Intro überspringen, nächste Folge.
-  - Schlaf-Timer, Nachtmodus, Geschwindigkeit, Bild-in-Bild, Pause-Bildschirm.
-
-**Musik** (am Handy wie Spotify bedient)
-- Läuft gerade:
-  - zeitsynchrone Liedtexte mit Karaoke-Füllung;
-  - Warteschlange zum Ziehen und Wischen;
-  - Musikvideo zum Song im Player, mit eigenem Ton und Vollbild;
-  - Wischen über das Cover wechselt den Song.
-- Bibliothek:
-  - Playlists, Alben, Künstler, Lieblingssongs;
-  - Merkliste für Filme und Serien;
-  - Jellyfin-Mediatheken;
-  - Mixe: Meistgehört, Nie gehört, Vergessene Perlen, Jahrzehnte.
-- Playlists: anlegen und Songs hinzufügen. Song nach rechts wischen = Warteschlange.
-- Wiedergabe:
-  - lückenlose Wiedergabe, Crossfade, Equalizer;
-  - „Gleiche Lautstärke“ (ReplayGain pro Titel oder Album);
-  - Smart Shuffle, Radio aus einem Song;
-  - die Warteschlange bleibt über einen Neustart erhalten.
-- Hörbücher mit Kapiteln und eigener Geschwindigkeit.
-
-**Offline**
-- Musik, Filme und Folgen herunterladen.
-- Ohne Server erscheint ein Offline-Banner und die Downloads öffnen sich.
-
-**Sonstiges**
-- Anmeldung nur per Quick Connect. Es wird nie ein Passwort eingetippt.
-- Fernsteuerung von anderen Jellyfin-Geräten.
+| | |
+|---|---|
+| 🎬 **Filme & Serien** | Direct Play, wenn das Gerät die Datei kann, sonst HLS vom Server. Ton- und Untertitelspur pro Serie gemerkt, Kapitel, Trickplay-Vorschau, Intro überspringen, nächste Folge, Schlaf-Timer, Nachtmodus, Bild-in-Bild. |
+| 🎵 **Musik wie Spotify** | Zeitsynchrone Liedtexte mit Wort-für-Wort-Füllung, Warteschlange zum Ziehen und Wischen, Wischen am Mini-Player wechselt den Song, Musikvideos im Player, lückenlos, Crossfade, Equalizer, ReplayGain, Smart Shuffle, Mixe. |
+| 📻 **Radio, Podcasts, Hörbücher** | Internetradio, Podcasts und Hörbücher mit Kapiteln und eigener Geschwindigkeit, alles im selben Player. |
+| 🚗 **Android Auto** | Bibliothek durchsuchen, Playlists öffnen, Radio, Zufall, Wiederholen, Herz, Liedtextzeile. |
+| 📱➜📺 **Vom Handy aufs TV** | Musik oder Film per Tippen an den Fernseher schicken. Danach wird das Handy zur Fernbedienung, auch der Mini-Player. |
+| ⏰ **Wecker** | Mit Lieblingssongs, einer Playlist oder Radio wecken. |
+| ⬇️ **Offline** | Musik, Filme und Folgen herunterladen, smarte Downloads, Offline-Modus ohne Server. |
+| 📶 **Mobile Daten sparen** | Musik im Mobilfunk auf 320 bis 64 kbit/s umrechnen lassen. |
+| 🛠️ **Server-Verwaltung** | Für Admins: Dashboard, Nutzer und Geräte, Bibliotheken, Plugins, geplante Aufgaben, Protokolle, Statistik. |
+| 🔐 **Anmeldung** | Per Quick Connect, ohne ein Passwort zu tippen. |
 
 ## Installieren
 
-Die fertige APK liegt unter [Releases](https://github.com/MeisterYoda425/fire-free-app/releases/latest): `fire-free-player.apk` herunterladen und installieren. Dieselbe Datei läuft auf dem Fire TV und auf dem Handy.
+1. Die neueste APK von [**Releases**](https://github.com/MeisterYoda425/fire-free-app/releases/latest) laden: `fire-free-player.apk`. Dieselbe Datei läuft auf dem Fire TV und auf dem Handy.
+2. **Handy:** APK öffnen und „Installation aus unbekannten Quellen“ erlauben.
+   **Fire TV:** Mit der App *Downloader* die APK-Adresse öffnen oder per ADB: `adb install -r fire-free-player.apk`.
+3. Beim ersten Start die Adresse deines Jellyfin-Servers eingeben und per Quick Connect anmelden.
 
-- **Handy:** APK im Browser öffnen, „Installation aus unbekannten Quellen“ für den Browser erlauben.
-- **Fire TV:** Mit der App *Downloader* die Adresse der APK eingeben, oder per ADB: `adb install -r fire-free-player.apk`.
-- Prüfsumme: `SHA256SUMS` im selben Release.
+Die Prüfsumme steht in `SHA256SUMS` im selben Release.
 
-Beim ersten Start fragt die App nach der Adresse deines Jellyfin-Servers.
+## Selbst bauen
 
-## Bauen
-
-Voraussetzungen: Android SDK (build-tools, eine `platforms/android-*`) und ein JDK 11 oder neuer. Windows mit PowerShell:
+Voraussetzungen: Android SDK (build-tools und eine `platforms/android-*`) und JDK 11 oder neuer.
 
 ```powershell
+python -I libs/fetch.py        # lädt Media3/ExoPlayer nach libs/
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Vorher einmal `python -I libs/fetch.py` (lädt Media3/ExoPlayer nach `libs/`). Das Ergebnis liegt in `build/fire-free-player.apk`. Beim Bauen laufen die Selbsttests der Logik-Klassen auf der JVM.
+Das Ergebnis liegt in `build/fire-free-player.apk`. Beim Bauen laufen die Selbsttests der Logik-Klassen auf der JVM.
 
 Optional, nicht im Repo:
-- `jellyfin.local`: eine Zeile mit der Standard-Serveradresse. Ohne die Datei fragt die App danach.
-- `tmdb.local`: ein TMDB-API-Schlüssel für die Top-10-Reihen. Ohne Schlüssel gibt es diese Reihen nicht.
+- `jellyfin.local`: eine Zeile mit der Standard-Serveradresse.
+- `tmdb.local`: ein TMDB-API-Schlüssel für die Top-10-Reihen.
 
-Der Signierschlüssel `player.keystore` wird beim ersten Bauen lokal erzeugt und nie hochgeladen.
+Der Signierschlüssel `player.keystore` entsteht beim ersten Bauen lokal und wird nie hochgeladen.
 
 ## Datenschutz
 
-Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header und wird nie geloggt.
+Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB, dem Radio-Verzeichnis und den Podcast-Feeds. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header an deinen Server. Er wird nie geloggt und nie an andere Dienste geschickt. Keine Werbung, kein Tracking.
+
+---
 
 ## English summary
 
-Fire Free Player is a lightweight Jellyfin client for Fire TV and Android phones in one APK. It is written in plain Java with Android views, with no Gradle and no AndroidX.
+**Fire Free Player** is a lightweight Jellyfin client for Fire TV (remote), Android phones (touch) and Android Auto, all in one APK. It is written in plain Java with Android views, with no Gradle and no AndroidX.
 
-It covers:
-- movies and series with direct play or HLS fallback;
-- per-series audio and subtitle memory, trickplay and chapters;
-- a Spotify-like music player with synced lyrics, queue gestures and in-player music videos;
-- a library with smart mixes, playlists, audiobooks and offline downloads.
+Features:
+- Movies and series with direct play or HLS fallback, per-series track memory, trickplay and chapters.
+- A Spotify-like music player with word-synced lyrics, queue gestures and music videos.
+- Radio, podcasts and audiobooks in the same player.
+- Android Auto support.
+- Phone-to-TV hand-off, after which the phone works as a remote.
+- An alarm, offline downloads and mobile-data saving.
+- A full admin section and Quick Connect login.
 
-Build it with `build.ps1` (Android SDK + JDK). It is MIT licensed.
+Download the APK from [Releases](https://github.com/MeisterYoda425/fire-free-app/releases/latest), or build it with `build.ps1` (Android SDK and JDK). MIT licensed.

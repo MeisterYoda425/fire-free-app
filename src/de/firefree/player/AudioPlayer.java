@@ -388,7 +388,7 @@ final class AudioPlayer {
                 l.add(new MediaSession.QueueItem(new android.media.MediaDescription.Builder().setMediaId(t.id()).setTitle(t.title).setSubtitle(t.artist).build(), i));
             }
             session.setQueue(l);
-            session.setQueueTitle("Warteschlange");
+            session.setQueueTitle(journey != null ? journey : "Warteschlange");
         } catch (Exception ignored) {}
     }
 
@@ -566,8 +566,16 @@ final class AudioPlayer {
 
     // ------------------------------------------------------------------ commands
     /** Replaces the queue and plays `start` (an index of `tracks`), optionally shuffled, optionally from `startMs`. */
+    /** Name of a "Klang-Reise" queue (shown as the queue title, forces a crossfade); any other playList() clears it. */
+    volatile String journey;
+    private String nextJourney;
+
+    void playJourney(List<Track> tracks, String name) { nextJourney = name; playList(tracks, 0, false); }
+
     void playList(List<Track> tracks, int start, boolean shuffle, long startMs) {
         if (tracks.isEmpty()) return;
+        journey = nextJourney;
+        nextJourney = null;
         reportStop();
         Track first = tracks.get(Math.max(0, Math.min(start, tracks.size() - 1)));
         if (first.isBook()) q.repeat = AudioLogic.REPEAT_OFF; // repeat set for music must not loop an audiobook file
@@ -720,7 +728,12 @@ final class AudioPlayer {
         fire(STATE);
     }
 
-    private boolean viaServer(Track t) { return !t.isExternal() && (t.transcoded || (!t.directOk() && local(t) == null)); }
+    private boolean viaServer(Track t) { return !t.isExternal() && (t.transcoded || ((!t.directOk() || capKbps > 0) && local(t) == null)); }
+
+    /** "Musik im Mobilfunk" (kbit/s, 0 = Original). */
+    static final String CELL_KBPS = "pref_cell_audio_kbps";
+    /** Bitrate cap of the current track, fixed when it is loaded so a network change mid-song does not mix up seeking. 0 = none. */
+    private int capKbps;
 
     private Track reloadTrack;
     private final Runnable seekReload = () -> {
@@ -989,7 +1002,8 @@ final class AudioPlayer {
         String id = t.id();
         if (viaServer(t))
             return Jf.base + "/Audio/" + id + "/universal?userId=" + jf.user() + "&deviceId=" + jf.deviceId + "&container=mp3&audioCodec=mp3"
-                    + "&transcodingContainer=mp3&transcodingProtocol=http&maxStreamingBitrate=320000"
+                    + "&transcodingContainer=mp3&transcodingProtocol=http&maxStreamingBitrate=" + (capKbps > 0 ? capKbps * 1000 : 320000)
+                    + (capKbps > 0 ? "&audioBitRate=" + capKbps * 1000 : "")
                     + (startMs > 0 ? "&startTimeTicks=" + startMs * Lyrics.MS : "");
         return Jf.base + "/Audio/" + id + "/stream?static=true";
     }
@@ -1033,6 +1047,7 @@ final class AudioPlayer {
         pendingStart = startMs;
         lastPosMs = startMs;
         seekTarget = -1;
+        capKbps = t.isExternal() || DataCache.Droid.unmetered(app) ? 0 : Math.max(0, prefInt(CELL_KBPS, 0)); // mobile data: smaller stream
         baseMs = startMs > 0 && viaServer(t) ? startMs : 0; // transcoded: the URL carries the start, no seek afterwards
         want = play;
         if (play && !focus()) want = false;
@@ -1204,7 +1219,7 @@ final class AudioPlayer {
      */
     private int crossfadeSec(Track cur, Track n) {
         if (cur == null || n == null || cur.isBook() || n.isBook() || q.repeat == AudioLogic.REPEAT_ONE || sleepEnd) return 0;
-        int s = prefInt(PhoneSettings.CROSSFADE, 0);
+        int s = Math.max(prefInt(PhoneSettings.CROSSFADE, 0), journey != null ? 6 : 0);
         if (s <= 0) return 0;
         String a = cur.raw == null ? "" : cur.raw.optString("AlbumId", ""), b = n.raw == null ? "" : n.raw.optString("AlbumId", "");
         if (!a.isEmpty() && a.equals(b)) return 0;

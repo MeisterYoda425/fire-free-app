@@ -116,7 +116,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         shadeA = new Shade(a);
         addView(shadeA, new LayoutParams(-1, -1));
         shadeC = new View(a);
-        shadeC.setBackgroundColor(0x85000000); // 52 %
+        shadeC.setBackgroundColor(0xCC000000); // 80 % like the TV: lyrics must stay readable over bright covers
         shadeC.setAlpha(0f);
         addView(shadeC, new LayoutParams(-1, -1));
 
@@ -636,6 +636,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             if (b == null || destroyed || !id.equals(trackId)) return;
             accent = MusicUi.accent(b);
             viz.color(accent);
+            lyr.setAccent(MusicUi.light(accent));
         });
         loadLyrics(t);
         if (!book && !ext) fetchDetail(t);
@@ -661,7 +662,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         } else {
             who = t.artist;
             artist.setText(t.artist + (t.album.isEmpty() ? "" : (t.artist.isEmpty() ? "" : " · ") + t.album));
-            topSub.setText(t.album.isEmpty() ? "" : "Album · " + t.album);
+            topSub.setText(ap.journey != null ? ap.journey : t.album.isEmpty() ? "" : "Album · " + t.album);
         }
         headArtist.setText(who);
         if (mode == M_A) topTitle.setText("Läuft gerade");
@@ -835,7 +836,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         // top bar text
         if (!panel) { topTitle.setText("Läuft gerade"); topSub.setVisibility(VISIBLE); }
         else {
-            topTitle.setText(m == M_LYR ? "Liedtext" : m == M_VIZ ? "Visualizer" : m == M_Q ? (book ? "Kapitel" : "Warteschlange") : "Info");
+            topTitle.setText(m == M_LYR ? "Liedtext" : m == M_VIZ ? "Visualizer" : m == M_Q ? (book ? "Kapitel" : ap.journey != null ? ap.journey : "Warteschlange") : "Info");
             topSub.setVisibility(GONE);
         }
         // pane

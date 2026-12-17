@@ -66,6 +66,11 @@ final class PhoneSheet {
     /** The second line of the header is asked again every second while the sheet is open (remaining time of the sleep timer). */
     PhoneSheet live(java.util.function.Supplier<String> text) { live = text; return this; }
 
+    private View body;
+
+    /** A custom view instead of the rows (the Klang-Reise picker). */
+    PhoneSheet body(View v) { body = v; return this; }
+
     R row(int icon, String label, String small, Runnable action) {
         R r = new R(icon, label, small, action);
         rows.add(r);
@@ -136,12 +141,13 @@ final class PhoneSheet {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, Ui.dp(6), 0, 0);
-        for (R r : rows) col.addView(line(r), new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        if (body != null) col.addView(body, new LinearLayout.LayoutParams(-1, -2));
+        else for (R r : rows) col.addView(line(r), new LinearLayout.LayoutParams(-1, Ui.dp(52)));
         ScrollView sv = new ScrollView(a);
         sv.setVerticalScrollBarEnabled(false);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.addView(col, new FrameLayout.LayoutParams(-1, -2));
-        final int maxH = Math.round(a.getResources().getDisplayMetrics().heightPixels * .6f);
+        final int maxH = Math.round(a.getResources().getDisplayMetrics().heightPixels * (body != null ? .85f : .6f));
         panel.addView(new FrameLayout(a) {
             { addView(sv, new LayoutParams(-1, -2)); }
             @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)); }

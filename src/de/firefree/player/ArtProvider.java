@@ -30,6 +30,15 @@ public final class ArtProvider extends ContentProvider {
         return "content://" + AUTH + "/" + k;
     }
 
+    private static final ConcurrentHashMap<String, File> FILES = new ConcurrentHashMap<>();
+
+    /** A file the app itself wrote (share picture, in the cache folder) as a content URI for the share sheet. */
+    static Uri file(File f) {
+        String k = key(f.getAbsolutePath() + f.lastModified());
+        FILES.put(k, f);
+        return Uri.parse("content://" + AUTH + "/" + k);
+    }
+
     private static String key(String s) {
         try {
             byte[] d = MessageDigest.getInstance("SHA-1").digest(s.getBytes("UTF-8"));
@@ -41,6 +50,8 @@ public final class ArtProvider extends ContentProvider {
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         String k = uri.getLastPathSegment(), url = k == null ? null : URLS.get(k);
+        File own = k == null ? null : FILES.get(k);
+        if (own != null && own.exists()) return ParcelFileDescriptor.open(own, ParcelFileDescriptor.MODE_READ_ONLY);
         if (url == null) throw new FileNotFoundException();
         File dir = new File(getContext().getCacheDir(), "autoart");
         dir.mkdirs();
@@ -62,7 +73,7 @@ public final class ArtProvider extends ContentProvider {
 
     @Override public boolean onCreate() { return true; }
     @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
-    @Override public String getType(Uri u) { return "image/*"; }
+    @Override public String getType(Uri u) { return FILES.containsKey(String.valueOf(u.getLastPathSegment())) ? "image/png" : "image/*"; }
     @Override public Uri insert(Uri u, ContentValues v) { return null; }
     @Override public int delete(Uri u, String s, String[] a) { return 0; }
     @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }

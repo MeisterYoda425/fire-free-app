@@ -28,7 +28,15 @@ final class RemoteLogic {
         return haveSession && (playing || sinceHandoffMs < STARTING_MS);
     }
 
+    /** The mini player shows the TV playback while the entry is active, unless the phone itself plays again. */
+    static boolean miniTv(boolean entryActive, boolean localPlaying) { return entryActive && !localPlaying; }
+
+    /** Second line of the TV mini player: device name, then artist / series. */
+    static String miniSub(String device, String sub) { return sub == null || sub.isEmpty() ? device : device + " · " + sub; }
+
     public static void main(String[] x) {
+        assert miniTv(true, false) && !miniTv(true, true) && !miniTv(false, false);
+        assert miniSub("Fire TV", "").equals("Fire TV") && miniSub("Fire TV", "Queen").equals("Fire TV · Queen") && miniSub("TV", null).equals("TV");
         assert ticksToMs(600_000_000L) == 60_000 && msToTicks(60_000) == 600_000_000L && msToTicks(-5) == 0;
         assert extrapolate(10_000, 1_000, 4_000, false, 0) == 13_000;
         assert extrapolate(10_000, 1_000, 4_000, true, 0) == 10_000;

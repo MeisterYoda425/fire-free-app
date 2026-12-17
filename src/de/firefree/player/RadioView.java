@@ -153,6 +153,18 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         select(Radio.favs(a).isEmpty() ? POP : 0);
     }
 
+    /** Phone: the chip row scrolls with the list and the page starts topPx down, so cards flow under the floating header. */
+    void flowUnder(int topPx) {
+        View chips = getChildAt(0);
+        removeView(chips);
+        int edge = col.getPaddingLeft();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTRL + 2 * Dim.S1));
+        lp.leftMargin = lp.rightMargin = -edge; // the chip row has its own edge padding
+        lp.bottomMargin = Ui.dp(Dim.S1);
+        col.addView(chips, 0, lp);
+        col.setPadding(edge, topPx, edge, col.getPaddingBottom());
+    }
+
     void scrollTop() { scroll.smoothScrollTo(0, 0); }
 
     void focusFirst() { chips.get(Math.max(0, Math.min(sel, chips.size() - 1))).requestFocus(); }

@@ -113,7 +113,12 @@ final class Jf {
     static volatile Runnable onSignedOut;
 
     /** Name in the Jellyfin dashboard and in "Abspielen auf ...": the device model, not always "Fire TV". */
-    static final String DEVICE = android.os.Build.MODEL.replace("\"", "");
+    static final String DEVICE = deviceName(android.os.Build.MODEL);
+
+    /** Name other devices see (remote list, Jellyfin dashboard): Amazon's model codes (AFT…) mean nothing to people. */
+    static String deviceName(String model) {
+        return model.startsWith("AFT") ? "Fire TV" : model.replace("\"", "");
+    }
 
     String auth() { return auth(true); }
 
@@ -463,6 +468,34 @@ final class Jf {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * All theme songs of a title (inherited from the series for episodes/seasons) as Audio item JSON, empty on any error. Each song gets
+     * the owning title as Album/AlbumArtist/AlbumId (+ its poster tag) so the audio player shows that poster, its Name is made readable
+     * (ThemeLogic.songTitle), and "FfOwner" carries the title's own JSON (backdrop for the card).
+     */
+    JSONArray themeSongs(String itemId) {
+        JSONArray out = new JSONArray();
+        try {
+            JSONObject r = new JSONObject(http("GET", "/Items/" + itemId + "/ThemeSongs?userId=" + user() + "&inheritFromParent=true", null));
+            JSONArray a = r.optJSONArray("Items");
+            if (a == null || a.length() == 0) return out;
+            String owner = r.optString("OwnerId", "");
+            if (owner.isEmpty()) owner = itemId;
+            JSONObject oj = new JSONObject(http("GET", "/Items/" + owner + "?userId=" + user(), null));
+            JSONObject tags = oj.optJSONObject("ImageTags");
+            String tag = tags == null ? null : tags.optString("Primary", null), on = oj.optString("Name");
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject s = a.getJSONObject(i);
+                s.remove("ImageTags"); s.remove("PrimaryImageTag"); // the poster of the title, never the file's embedded cover
+                s.put("Name", ThemeLogic.songTitle(s.optString("Name"), on));
+                s.put("Album", on).put("AlbumArtist", on).put("AlbumId", owner).put("FfOwner", oj);
+                if (tag != null && !tag.isEmpty()) s.put("AlbumPrimaryImageTag", tag);
+                out.put(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
     }
 
     // ---- Quick Connect: initiate -> user approves code in Jellyfin -> exchange secret for token.

@@ -107,6 +107,20 @@ final class Cards {
         return c;
     }
 
+    /** Bonus-row card of a theme song (Jf.themeSongs JSON): the title's wide art, darkened, with a music note on it. */
+    static C song(Activity a, org.json.JSONObject s, float wDp, float hDp, int picW, int rightMarginPx) {
+        Jf.Item it = Jf.item(s);
+        org.json.JSONObject ow = s.optJSONObject("FfOwner");
+        C c = landscape(a, it, Jf.landscape(ow == null ? it : Jf.item(ow), picW), wDp, hDp, it.name, ThemeLogic.songSub(it.runTicks), rightMarginPx);
+        View dim = new View(a);
+        dim.setBackground(Ui.box(0x99000000, Dim.R_CARD, 0, 0));
+        ((FrameLayout) c.focus).addView(dim, new FrameLayout.LayoutParams(-1, -1));
+        IconView n = new IconView(a, IconView.NOTE, 30);
+        n.setColor(0xFFFFFFFF);
+        ((FrameLayout) c.focus).addView(n, new FrameLayout.LayoutParams(-1, -1));
+        return c;
+    }
+
     /** 16:9 card with a progress bar and two caption lines ("Weiterschauen"). pic = which picture to show. */
     static C landscape(Activity a, Jf.Item it, Jf.Pic pic, float wDp, float hDp, String top, String sub, int rightMarginPx) {
         C c = new C();

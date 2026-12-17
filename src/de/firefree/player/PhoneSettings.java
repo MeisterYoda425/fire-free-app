@@ -31,7 +31,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Phone settings: account (server, user, sign out), playback (quality, subtitles, languages), mobile data, spoiler protection,
+ * Phone settings: a top-level page (TOP) with navigation rows, and one sub-page per group (modes above). Contents: account (server, user, sign out), playback (quality, subtitles, languages), mobile data, spoiler protection,
  * TMDB key for the Top 10 rows, image cache, version. Everything is stored in the "jf" preferences (Jf.prefs); the keys are the
  * constants below, read by the player and the pages.
  */
@@ -91,17 +91,25 @@ final class PhoneSettings extends Screen {
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
     private final Page page;
     private final LinearLayout col;
-    private TextView qualityV, cellV, audioV, subLangV, subsV, tmdbV, cacheV, fadeV, rgV, sleepV, introV, themeV;
+    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, cacheV, fadeV, rgV, sleepV, introV, themeV;
     private Toggle spoilerT;
     private boolean destroyed;
     private static List<String[]> cultures; // {code, German name}, loaded once
 
     private static int d(float v) { return Ui.dp(v); }
 
-    PhoneSettings(PhoneActivity act) {
+    static final int TOP = 0, ACCOUNT = 1, PLAY = 2, MUSIC = 3, HOME = 4, DATA = 5, KIDS = 6, SERVICES = 7, ABOUT = 8;
+    private static final String[] TITLES = {"Einstellungen", "Konto", "Wiedergabe", "Musik", "Startseite & Darstellung", "Mobile Daten", "Kinder & Spoiler", "Dienste", "Speicher & Info"};
+    private final int mode;
+    private final List<Runnable> sums = new ArrayList<>(); // top-level summaries, refreshed in paint()
+
+    PhoneSettings(PhoneActivity act) { this(act, TOP); }
+
+    PhoneSettings(PhoneActivity act, int mode) {
         super(act);
         this.a = act;
         this.jf = act.jf;
+        this.mode = mode;
         setBackgroundColor(Ui.BG);
 
         page = new Page(act);
@@ -112,43 +120,45 @@ final class PhoneSettings extends Screen {
         col.setPadding(d(P.EDGE), P.top + d(P.TOP_GAP + P.CTRL + 14), d(P.EDGE), P.pageEnd());
         page.content.addView(col, new LinearLayout.LayoutParams(-1, -2));
 
-        col.addView(Ui.text(act, "Einstellungen", P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+        col.addView(Ui.text(act, TITLES[mode], P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+        switch (mode) {
+            case ACCOUNT: buildAccount(); break;
+            case PLAY: buildPlay(); break;
+            case MUSIC: buildMusic(); break;
+            case HOME: buildHome(); break;
+            case DATA: buildData(); break;
+            case KIDS: buildKids(); break;
+            case SERVICES: buildServices(); break;
+            case ABOUT: buildAbout(); break;
+            default: buildTop();
+        }
 
-        // ---- account
-        LinearLayout acc = card(label("Konto"));
-        LinearLayout who = new LinearLayout(act);
-        who.setOrientation(LinearLayout.HORIZONTAL);
-        who.setGravity(Gravity.CENTER_VERTICAL);
-        who.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));
-        who.addView(avatar(act, jf, 52), new LinearLayout.LayoutParams(d(52), d(52)));
-        LinearLayout names = new LinearLayout(act);
-        names.setOrientation(LinearLayout.VERTICAL);
-        String user = jf.userName().isEmpty() ? "Angemeldet" : jf.userName();
-        TextView un = Ui.text(act, user, P.T_ROW, Ui.TEXT, Ui.BOLD);
-        un.setSingleLine(true);
-        un.setEllipsize(TextUtils.TruncateAt.END);
-        names.addView(un, new LinearLayout.LayoutParams(-1, -2));
-        TextView sv = Ui.text(act, jf.server().replaceFirst("^https?://", ""), P.T_CAPTION, Ui.INK3, Ui.REGULAR);
-        sv.setSingleLine(true);
-        sv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams svl = new LinearLayout.LayoutParams(-1, -2);
-        svl.topMargin = d(3);
-        names.addView(sv, svl);
-        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
-        nl.leftMargin = d(14);
-        who.addView(names, nl);
-        acc.addView(who, new LinearLayout.LayoutParams(-1, -2));
-        divider(acc);
-        TextView out = Ui.text(act, "Abmelden", P.T_BODY + 2, 0xFFFF6B63, Ui.MEDIUM);
-        out.setGravity(Gravity.CENTER_VERTICAL);
-        out.setPadding(d(P.S2), 0, d(P.S2), 0);
-        PhoneRows.tap(out, this::confirmLogout, null);
-        acc.addView(out, new LinearLayout.LayoutParams(-1, d(52)));
-        divider(acc);
-        row(acc, "Quick Connect", () -> a.push(new PhoneAdmin(a, PhoneAdmin.QUICK)));
+        View back = PhoneRows.roundButton(act, IconView.BACK, 0xB31E1E20);
+        LayoutParams bl = new LayoutParams(d(P.CTRL), d(P.CTRL), Gravity.TOP | Gravity.START);
+        bl.leftMargin = d(P.EDGE);
+        bl.topMargin = P.top + d(P.TOP_GAP);
+        addView(back, bl);
+        PhoneRows.tap(back, a::back, null);
 
-        // ---- administration: only for administrators (asked once, the card appears when the answer is in)
-        adminSlot = new LinearLayout(act);
+        paint();
+        if (cacheV != null) io.execute(() -> {
+            long n = size(new File(a.getCacheDir(), "img"));
+            ui.post(() -> { if (!destroyed) cacheV.setText(mb(n)); });
+        });
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    private void sub(int m) { a.push(new PhoneSettings(a, m)); }
+
+    private void buildTop() {
+        LinearLayout hc = card(null);
+        LinearLayout who = accountHeader(true);
+        PhoneRows.tap(who, () -> sub(ACCOUNT), null);
+        hc.addView(who, new LinearLayout.LayoutParams(-1, -2));
+
+        // administrators only (asked once, the row appears when the answer is in)
+        adminSlot = new LinearLayout(a);
         adminSlot.setOrientation(LinearLayout.VERTICAL);
         col.addView(adminSlot, new LinearLayout.LayoutParams(-1, -2));
         io.execute(() -> {
@@ -158,8 +168,38 @@ final class PhoneSettings extends Screen {
             ui.post(() -> { if (!destroyed && ad) buildAdmin(); });
         });
 
-        // ---- playback
-        LinearLayout play = card(label("Wiedergabe"));
+        LinearLayout g = card(null);
+        nav(g, IconView.PLAY, "Wiedergabe", () -> qualityText() + " · " + SUBS_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SUBS, 0)))], () -> sub(PLAY));
+        nav(g, IconView.NOTE, "Musik", () -> "Überblenden: " + CROSSFADE_NAMES[indexOf(CROSSFADE_VALUES, jf.prefs.getInt(CROSSFADE, 0))]
+                + " · Lückenlos " + (jf.prefs.getBoolean(GAPLESS, true) ? "an" : "aus"), () -> sub(MUSIC));
+        nav(g, IconView.ALARM, "Wecker", this::alarmSummary, () -> PhoneAlarm.open(a, AudioPlayer.get(a, jf), this::paint));
+        g = card(null);
+        nav(g, IconView.GEAR, "Startseite & Darstellung", () -> "Hero " + (jf.prefs.getBoolean(HERO_AUTOPLAY, true) ? "wechselt" : "fest")
+                + " · Titelmusik " + (jf.prefs.getBoolean(ThemeMusic.ON, true) ? "an" : "aus"), () -> sub(HOME));
+        nav(g, IconView.SIGNAL, "Mobile Daten", () -> cellText() + " · Musik " + KBPS_NAMES[indexOf(KBPS_VALUES, jf.prefs.getInt(AudioPlayer.CELL_KBPS, 0))], () -> sub(DATA));
+        g = card(null);
+        nav(g, IconView.PEOPLE, "Kinder & Spoiler", () -> RatingFilter.name(jf.prefs.getInt(RatingFilter.PREF, RatingFilter.ALL))
+                + " · Spoilerschutz " + (jf.prefs.getBoolean(SPOILER, false) ? "an" : "aus"), () -> sub(KIDS));
+        nav(g, IconView.SEARCH, "Dienste", () -> "Top 10: TMDB-Schlüssel " + (Top10.key(jf).isEmpty() ? "nicht gesetzt" : "gesetzt"), () -> sub(SERVICES));
+        g = card(null);
+        nav(g, IconView.INFO, "Speicher & Info", () -> "Version " + version(), () -> sub(ABOUT));
+    }
+
+    private void buildAccount() {
+        LinearLayout acc = card(null);
+        acc.addView(accountHeader(false), new LinearLayout.LayoutParams(-1, -2));
+        divider(acc);
+        TextView out = Ui.text(a, "Abmelden", P.T_BODY + 2, 0xFFFF6B63, Ui.MEDIUM);
+        out.setGravity(Gravity.CENTER_VERTICAL);
+        out.setPadding(d(P.S2), 0, d(P.S2), 0);
+        PhoneRows.tap(out, this::confirmLogout, null);
+        acc.addView(out, new LinearLayout.LayoutParams(-1, d(52)));
+        divider(acc);
+        row(acc, "Quick Connect", () -> a.push(new PhoneAdmin(a, PhoneAdmin.QUICK)));
+    }
+
+    private void buildPlay() {
+        LinearLayout play = card(null);
         qualityV = row(play, "Standardqualität", this::pickQuality);
         divider(play);
         subsV = row(play, "Untertitel", this::pickSubs);
@@ -171,16 +211,15 @@ final class PhoneSettings extends Screen {
         switchRow(play, "Nächste Folge automatisch", "Die nächste Folge startet von allein", AUTOPLAY_NEXT, true);
         divider(play);
         introV = row(play, "Intro überspringen", () -> pickInt("Intro überspringen", INTRO_NAMES, null, SKIP_INTRO, 0));
+    }
 
-        // ---- music
-        LinearLayout mus = card(label("Musik"));
+    private void buildMusic() {
+        LinearLayout mus = card(null);
         fadeV = row(mus, "Überblenden", () -> pickInt("Überblenden", CROSSFADE_NAMES, CROSSFADE_VALUES, CROSSFADE, 0));
         divider(mus);
         switchRow(mus, "Lückenlos", "Alben ohne Pause zwischen den Titeln", GAPLESS, true);
         divider(mus);
         rgV = row(mus, "Gleiche Lautstärke", () -> pickInt("Gleiche Lautstärke", RG_NAMES, RG_VALUES, AudioPlayer.RG, 2));
-        divider(mus);
-        row(mus, "Wecker", () -> PhoneAlarm.open(a, AudioPlayer.get(a, jf)));
         divider(mus);
         switchRow(mus, "Smart Shuffle", "Zufall ohne denselben Künstler zweimal hintereinander", AudioPlayer.SMART_SHUFFLE, true);
         divider(mus);
@@ -189,8 +228,13 @@ final class PhoneSettings extends Screen {
         switchRow(mus, "Danach ähnliche Titel", "Nach der Warteschlange läuft ein passender Mix weiter", AUTOMIX, true);
         divider(mus);
         sleepV = row(mus, "Einschlaftimer", () -> pickInt("Einschlaftimer", SLEEP_NAMES, SLEEP_VALUES, SLEEP_DEFAULT, 0));
+    }
 
-        // ---- title pages
+    private void buildHome() {
+        LinearLayout look = card(label("Darstellung"));
+        switchRow(look, "Hero wechselt automatisch", "Das große Bild oben wechselt alle paar Sekunden", HERO_AUTOPLAY, true);
+        rowsBox = card(label("Reihen der Startseite"));
+        buildRows();
         LinearLayout tp = card(label("Titelseiten"));
         switchRow(tp, "Titelmusik", "Beim Öffnen eines Films oder einer Serie läuft leise deren Titelmelodie (nicht im Lautlos-Modus)", ThemeMusic.ON, true);
         divider(tp);
@@ -199,56 +243,139 @@ final class PhoneSettings extends Screen {
         switchRow(tp, "Trailer im Hintergrund", "Nach ein paar Sekunden läuft der Trailer über dem Titelbild (nicht über Mobilfunk oder im Energiesparmodus)", TrailerBg.ON, true);
         divider(tp);
         switchRow(tp, "Trailer mit Ton", "Die Titelmusik wird währenddessen ausgeblendet", TrailerBg.SOUND, true);
+    }
 
-        // ---- start page + look
-        LinearLayout look = card(label("Darstellung"));
-        switchRow(look, "Hero wechselt automatisch", "Das große Bild oben wechselt alle paar Sekunden", HERO_AUTOPLAY, true);
-        LinearLayout rowsCard = card(label("Reihen der Startseite"));
-        rowsBox = rowsCard;
-        buildRows();
+    static final String[] KBPS_NAMES = {"Original", "320 kbit/s", "192 kbit/s", "128 kbit/s", "96 kbit/s", "64 kbit/s"};
+    static final int[] KBPS_VALUES = {0, 320, 192, 128, 96, 64};
 
-        LinearLayout net = card(label("Mobile Daten"));
+    private void buildData() {
+        LinearLayout net = card(null);
         cellV = row(net, "Maximale Bitrate im Mobilfunk", this::pickCell);
-        TextView cellNote = Ui.text(act, "Gilt bei Qualität „Automatisch“.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        TextView cellNote = Ui.text(a, "Gilt bei Qualität „Automatisch“.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         cellNote.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
         net.addView(cellNote, new LinearLayout.LayoutParams(-1, -2));
+        divider(net);
+        kbpsV = row(net, "Musik im Mobilfunk", () -> pickInt("Musik im Mobilfunk", KBPS_NAMES, KBPS_VALUES, AudioPlayer.CELL_KBPS, 0));
+        TextView kbpsNote = Ui.text(a, "Songs werden im Mobilfunk vom Server kleiner umgewandelt (spart Daten). Downloads sind nicht betroffen.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        kbpsNote.setLineSpacing(0, 1.25f);
+        kbpsNote.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
+        net.addView(kbpsNote, new LinearLayout.LayoutParams(-1, -2));
+    }
 
-        // ---- spoilers
-        LinearLayout sp = card(label("Spoilerschutz"));
-        spoilerT = switchRow(sp, "Spoiler ausblenden", "Ungesehene Folgen: unscharfes Bild, keine Beschreibung", SPOILER, false);
-
-        // ---- child mode
+    private void buildKids() {
         LinearLayout kid = card(label("Kindersicherung"));
         ratingV = row(kid, "Maximale Altersfreigabe", this::pickMaxRating);
         pinV = row(kid, "PIN", this::pinMenu);
+        LinearLayout sp = card(label("Spoilerschutz"));
+        spoilerT = switchRow(sp, "Spoiler ausblenden", "Ungesehene Folgen: unscharfes Bild, keine Beschreibung", SPOILER, false);
+    }
 
-        // ---- top 10
+    private void buildServices() {
         LinearLayout t10 = card(label("Top 10"));
         tmdbV = row(t10, "TMDB-API-Schlüssel", this::tmdbDialog);
-        TextView note = Ui.text(act, "Für die Reihen „Top 10 dieser Woche“. Den kostenlosen Schlüssel gibt es unter themoviedb.org. Ohne Schlüssel erscheinen die Reihen nicht.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        TextView note = Ui.text(a, "Für die Reihen „Top 10 dieser Woche“. Den kostenlosen Schlüssel gibt es unter themoviedb.org. Ohne Schlüssel erscheinen die Reihen nicht.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         note.setLineSpacing(0, 1.25f);
         note.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
         t10.addView(note, new LinearLayout.LayoutParams(-1, -2));
+    }
 
-        // ---- storage + about
-        LinearLayout more = card(label("Speicher und Info"));
+    private void buildAbout() {
+        LinearLayout more = card(null);
         cacheV = row(more, "Bild-Cache leeren", this::clearCache);
         divider(more);
         TextView ver = row(more, "Version", null);
         ver.setText(version());
+    }
 
-        View back = PhoneRows.roundButton(act, IconView.BACK, 0xB31E1E20);
-        LayoutParams bl = new LayoutParams(d(P.CTRL), d(P.CTRL), Gravity.TOP | Gravity.START);
-        bl.leftMargin = d(P.EDGE);
-        bl.topMargin = P.top + d(P.TOP_GAP);
-        addView(back, bl);
-        PhoneRows.tap(back, a::back, null);
 
-        paint();
-        io.execute(() -> {
-            long n = size(new File(a.getCacheDir(), "img"));
-            ui.post(() -> { if (!destroyed) cacheV.setText(mb(n)); });
-        });
+    /** Avatar, user name and server host. */
+    private LinearLayout accountHeader(boolean chevron) {
+        LinearLayout who = new LinearLayout(a);
+        who.setOrientation(LinearLayout.HORIZONTAL);
+        who.setGravity(Gravity.CENTER_VERTICAL);
+        who.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));
+        who.addView(avatar(a, jf, 52), new LinearLayout.LayoutParams(d(52), d(52)));
+        LinearLayout names = new LinearLayout(a);
+        names.setOrientation(LinearLayout.VERTICAL);
+        String user = jf.userName().isEmpty() ? "Angemeldet" : jf.userName();
+        TextView un = Ui.text(a, user, P.T_ROW, Ui.TEXT, Ui.BOLD);
+        un.setSingleLine(true);
+        un.setEllipsize(TextUtils.TruncateAt.END);
+        names.addView(un, new LinearLayout.LayoutParams(-1, -2));
+        TextView sv = Ui.text(a, jf.server().replaceFirst("^https?://", ""), P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        sv.setSingleLine(true);
+        sv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams svl = new LinearLayout.LayoutParams(-1, -2);
+        svl.topMargin = d(3);
+        names.addView(sv, svl);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
+        nl.leftMargin = d(14);
+        who.addView(names, nl);
+        if (chevron) who.addView(chevron(), chevronLp());
+        return who;
+    }
+
+    private IconView chevron() {
+        IconView ch = new IconView(a, IconView.CHEVRON, 16);
+        ch.setColor(Ui.INK3);
+        return ch;
+    }
+
+    private LinearLayout.LayoutParams chevronLp() {
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(d(16), d(16));
+        cl.leftMargin = d(6);
+        return cl;
+    }
+
+    /** Navigation row of the top level: icon tile, title, one-line summary (refreshed in paint()), chevron. */
+    private void nav(LinearLayout c, int icon, String title, java.util.function.Supplier<String> sum, Runnable tap) {
+        if (c.getChildCount() > 0) divider(c);
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
+        FrameLayout tile = new FrameLayout(a);
+        tile.setBackground(Ui.box(0xFF2A2A2E, 10, 0, 0));
+        IconView ic = new IconView(a, icon, 20);
+        ic.setColor(Ui.TEXT);
+        tile.addView(ic, new FrameLayout.LayoutParams(d(20), d(20), Gravity.CENTER));
+        r.addView(tile, new LinearLayout.LayoutParams(d(36), d(36)));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(Ui.text(a, title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+        if (sum != null) {
+            TextView s = Ui.text(a, "", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            s.setSingleLine(true);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+            sl.topMargin = d(2);
+            tx.addView(s, sl);
+            Runnable up = () -> s.setText(sum.get());
+            sums.add(up);
+            up.run();
+        }
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = d(14);
+        r.addView(tx, tl);
+        r.addView(chevron(), chevronLp());
+        PhoneRows.tap(r, tap, null);
+        c.addView(r, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private String alarmSummary() {
+        android.content.SharedPreferences p = AlarmReceiver.prefs(a);
+        return (p.getBoolean("on", false) ? "An" : "Aus") + " · " + String.format(Locale.GERMANY, "%02d:%02d ", p.getInt("h", 7), p.getInt("m", 0)) + AlarmLogic.days(p.getInt("days", 31));
+    }
+
+    private String qualityText() {
+        int q = jf.prefs.getInt(QUALITY, 0);
+        return q == 0 ? QUALITY_NAMES[0] : q == 1 ? QUALITY_NAMES[1] : q + "p";
+    }
+
+    private String cellText() {
+        int cell = cellMax(jf);
+        for (int i = 0; i < CELL_VALUES.length; i++) if (CELL_VALUES[i] == cell) return CELL_NAMES[i];
+        return CELL_NAMES[0];
     }
 
     // ------------------------------------------------------------------ building blocks
@@ -265,25 +392,20 @@ final class PhoneSettings extends Screen {
     private LinearLayout card(TextView head) { return card(head, col); }
 
     private LinearLayout card(TextView head, LinearLayout into) {
-        into.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        if (head != null) into.addView(head, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(Ui.box(Ui.CARD, P.R_PANEL, Ui.LINE, Math.max(1, d(1))));
-        into.addView(c, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        if (head == null) cl.topMargin = d(P.S2);
+        into.addView(c, cl);
         return c;
     }
 
     private LinearLayout adminSlot;
 
     private void buildAdmin() {
-        LinearLayout c = card(label("Verwaltung"), adminSlot);
-        int[] modes = {PhoneAdmin.SERVER, PhoneAdmin.SESSIONS, PhoneAdmin.TASKS, PhoneAdmin.ACTIVITY, PhoneAdmin.USERS};
-        String[] names = {"Server", "Aktive Sitzungen", "Geplante Aufgaben", "Aktivität", "Benutzer"};
-        for (int i = 0; i < modes.length; i++) {
-            if (i > 0) divider(c);
-            final int m = modes[i];
-            row(c, names[i], () -> a.push(new PhoneAdmin(a, m)));
-        }
+        nav(card(null, adminSlot), IconView.SERVER, "Server", () -> "Dashboard, Nutzer, Bibliotheken, Plugins, Einstellungen", () -> a.push(new PhoneAdmin(a, PhoneAdmin.DASH)));
     }
 
     private void divider(LinearLayout c) {
@@ -421,23 +543,24 @@ final class PhoneSettings extends Screen {
 
     // ------------------------------------------------------------------ values
 
+    private static void set(TextView v, String t) { if (v != null) v.setText(t); }
+
     private void paint() {
-        int q = jf.prefs.getInt(QUALITY, 0);
-        qualityV.setText(q == 0 ? QUALITY_NAMES[0] : q == 1 ? QUALITY_NAMES[1] : q + "p");
-        int cell = cellMax(jf);
-        cellV.setText(CELL_NAMES[0]);
-        for (int i = 0; i < CELL_VALUES.length; i++) if (CELL_VALUES[i] == cell) cellV.setText(CELL_NAMES[i]);
-        ratingV.setText(RatingFilter.name(jf.prefs.getInt(RatingFilter.PREF, RatingFilter.ALL)));
-        pinV.setText(RatingFilter.hasPin(jf) ? "gesetzt" : "nicht gesetzt");
-        subsV.setText(SUBS_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SUBS, 0)))]);
-        audioV.setText(langLabel(jf.prefs.getString(AUDIO_LANG, "")));
-        subLangV.setText(langLabel(jf.prefs.getString(SUB_LANG, "")));
-        tmdbV.setText(Top10.key(jf).isEmpty() ? "nicht gesetzt" : "gesetzt");
-        fadeV.setText(CROSSFADE_NAMES[indexOf(CROSSFADE_VALUES, jf.prefs.getInt(CROSSFADE, 0))]);
-        rgV.setText(RG_NAMES[indexOf(RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))]);
-        sleepV.setText(SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
-        themeV.setText(ThemeLogic.LEVEL_NAMES[ThemeLogic.nearestLevel(ThemeMusic.volume(jf))]);
-        introV.setText(INTRO_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SKIP_INTRO, 0)))]);
+        set(qualityV, qualityText());
+        set(cellV, cellText());
+        set(kbpsV, KBPS_NAMES[indexOf(KBPS_VALUES, jf.prefs.getInt(AudioPlayer.CELL_KBPS, 0))]);
+        if (ratingV != null) ratingV.setText(RatingFilter.name(jf.prefs.getInt(RatingFilter.PREF, RatingFilter.ALL)));
+        set(pinV, RatingFilter.hasPin(jf) ? "gesetzt" : "nicht gesetzt");
+        set(subsV, SUBS_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SUBS, 0)))]);
+        if (audioV != null) audioV.setText(langLabel(jf.prefs.getString(AUDIO_LANG, "")));
+        if (subLangV != null) subLangV.setText(langLabel(jf.prefs.getString(SUB_LANG, "")));
+        set(tmdbV, Top10.key(jf).isEmpty() ? "nicht gesetzt" : "gesetzt");
+        set(fadeV, CROSSFADE_NAMES[indexOf(CROSSFADE_VALUES, jf.prefs.getInt(CROSSFADE, 0))]);
+        set(rgV, RG_NAMES[indexOf(RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))]);
+        set(sleepV, SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
+        if (themeV != null) themeV.setText(ThemeLogic.LEVEL_NAMES[ThemeLogic.nearestLevel(ThemeMusic.volume(jf))]);
+        set(introV, INTRO_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SKIP_INTRO, 0)))]);
+        for (Runnable r : sums) r.run();
     }
 
     private void pickThemeVolume() {

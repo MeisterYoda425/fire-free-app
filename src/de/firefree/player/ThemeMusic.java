@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -90,6 +91,14 @@ final class ThemeMusic {
     static void watch(Context c, String itemId, long startTicks) {
         stop();
         PlayerActivity.play(c, itemId, startTicks);
+    }
+
+    /** Plays theme songs (Jf.themeSongs JSON) as normal music from `start` on: the quiet background theme stops first. */
+    static void listen(Context c, Jf jf, List<org.json.JSONObject> songs, int start) {
+        stop();
+        List<AudioPlayer.Track> t = new java.util.ArrayList<>();
+        for (org.json.JSONObject s : songs) t.add(AudioPlayer.Track.of(s));
+        AudioPlayer.get(c, jf).playList(t, start, false);
     }
 
     /** A trailer with sound takes over (true): the theme music fades out; when it ends (false) the music of the shown page comes back. */

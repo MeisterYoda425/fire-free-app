@@ -264,6 +264,7 @@ final class DetailView extends Screen implements Zoner.Host {
         if (series) loadSeries(it);
         else if (episode && it.seriesId != null) loadEpisodes(it.seriesId, it.seasonId, it.id);
         if (!episode && !series) buildRest();
+        if (episode) loadBonus(); // theme songs of the series
     }
 
     private void setLogo(Bitmap b, int maxH) {
@@ -620,7 +621,8 @@ final class DetailView extends Screen implements Zoner.Host {
                 JSONObject b = new JSONObject(jf.bonus(id));
                 JSONArray arr = b.optJSONArray("Items");
                 List<Jf.Item> list = Jf.parse(b.toString());
-                ui.post(() -> showBonus(list, arr));
+                JSONArray songs = jf.themeSongs(id);
+                ui.post(() -> showBonus(list, arr, songs));
             } catch (Exception ignored) {}
         });
     }
@@ -645,8 +647,8 @@ final class DetailView extends Screen implements Zoner.Host {
         return null;
     }
 
-    private void showBonus(List<Jf.Item> list, JSONArray arr) {
-        if (destroyed || list.isEmpty()) return;
+    private void showBonus(List<Jf.Item> list, JSONArray arr, JSONArray songs) {
+        if (destroyed || list.isEmpty() && songs.length() == 0) return;
         // the first local trailer is also what "···" plays
         for (int i = 0; i < list.size() && trailerId == null; i++) { JSONObject bo = bonusObj(arr, list.get(i).id); if (bo != null && ("Trailer".equals(bo.optString("Type")) || "Trailer".equals(bo.optString("ExtraType")))) trailerId = list.get(i).id; } // by id: the rating filter can shorten `list` (TV-31)
         if (trailerId != null && dots == null) {
@@ -669,6 +671,16 @@ final class DetailView extends Screen implements Zoner.Host {
             String label = extraLabel(o == null ? null : o.optString("ExtraType", "Trailer".equals(o.optString("Type")) ? "Trailer" : null));
             Cards.C c = Cards.landscape(act, it, Jf.still(it, Dim.WIDE_W * 2), Dim.WIDE_W, Dim.WIDE_H, it.name, label + " · " + min + " Min.", Ui.dp(Dim.GAP));
             Press.click(c.focus, Focus.SCALE, .94f, () -> ThemeMusic.watch(act, it.id, 0));
+            r.items.addView(c.wrap);
+            z.v.add(c.focus);
+            pics.add(c.pic);
+        }
+        List<JSONObject> sl = new ArrayList<>();
+        for (int i = 0; i < songs.length(); i++) sl.add(songs.optJSONObject(i));
+        for (int i = 0; i < sl.size(); i++) {
+            final int at = i;
+            Cards.C c = Cards.song(act, sl.get(i), Dim.WIDE_W, Dim.WIDE_H, Dim.WIDE_W * 2, Ui.dp(Dim.GAP));
+            Press.click(c.focus, Focus.SCALE, .94f, () -> ThemeMusic.listen(act, jf, sl, at));
             r.items.addView(c.wrap);
             z.v.add(c.focus);
             pics.add(c.pic);

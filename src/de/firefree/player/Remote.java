@@ -34,7 +34,7 @@ import org.json.JSONObject;
  * Every app instance tells Jellyfin what it can do (POST /Sessions/Capabilities/Full) and holds a WebSocket /socket while somebody
  * holds the link: a started activity (foreground), a running video, or music that is playing. Jellyfin then lists this device as a
  * controllable session; its commands (Play, Playstate, GeneralCommand) arrive here, are parsed by RemoteMsg (whitelist, GUID ids only)
- * and handed to the running player through {@link Target}. The token is only in the socket URL and never logged.
+ * and handed to the running player through {@link Target}. The token goes only in the Authorization header (never in the URL) and is never logged.
  */
 final class Remote {
     private Remote() {}
