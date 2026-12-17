@@ -84,12 +84,19 @@ Fire Free Player ist in reinem Java mit Android-Views gebaut, ohne Gradle und oh
 
 ## Installieren
 
-1. Die neueste APK von [**Releases**](https://github.com/MeisterYoda425/fire-free-app/releases/latest) laden: `fire-free-player.apk`. Dieselbe Datei läuft auf dem Fire TV und auf dem Handy.
+1. Die passende APK von [**Releases**](https://github.com/MeisterYoda425/fire-free-app/releases/latest) laden:
+   - `fire-free-player-tv.apk` für Fire TV,
+   - `fire-free-player-phone.apk` für Handys (mit Android Auto),
+   - `fire-free-player.apk` läuft auf beiden.
+
+   Alle drei nutzen denselben Paketnamen und Schlüssel, die Einstellungen bleiben beim Wechsel erhalten.
 2. **Handy:** APK öffnen und „Installation aus unbekannten Quellen“ erlauben.
    **Fire TV:** Mit der App *Downloader* die APK-Adresse öffnen oder per ADB: `adb install -r fire-free-player.apk`.
 3. Beim ersten Start die Adresse deines Jellyfin-Servers eingeben und per Quick Connect anmelden.
 
 Die Prüfsumme steht in `SHA256SUMS` im selben Release.
+
+**Updates:** Ab 0.4.1 schaut die App einmal am Tag hier nach einer neuen Version. Gibt es eine, erscheint „Update verfügbar“ in den Einstellungen. Die App prüft Prüfsumme und Signatur, und Android fragt vor der Installation nach. Von Hand geht es über „Nach Updates suchen“.
 
 ## Selbst bauen
 
@@ -100,7 +107,7 @@ python -I libs/fetch.py        # lädt Media3/ExoPlayer nach libs/
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Das Ergebnis liegt in `build/fire-free-player.apk`. Beim Bauen laufen die Selbsttests der Logik-Klassen auf der JVM.
+Das Ergebnis liegt in `build/fire-free-player.apk`. Mit `-Variant tv`, `-Variant phone` oder `-Variant release` (alle drei) entstehen die getrennten APKs. Beim Bauen laufen die Selbsttests der Logik-Klassen auf der JVM.
 
 Optional, nicht im Repo:
 - `jellyfin.local`: eine Zeile mit der Standard-Serveradresse.

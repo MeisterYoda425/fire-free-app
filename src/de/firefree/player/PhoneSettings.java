@@ -140,6 +140,7 @@ final class PhoneSettings extends Screen {
         addView(back, bl);
         PhoneRows.tap(back, a::back, null);
 
+        if (mode == TOP || mode == ABOUT) PlayerUpdater.hook = () -> ui.post(() -> { if (!destroyed) paint(); });
         paint();
         if (cacheV != null) io.execute(() -> {
             long n = size(new File(a.getCacheDir(), "img"));
@@ -151,7 +152,54 @@ final class PhoneSettings extends Screen {
 
     private void sub(int m) { a.push(new PhoneSettings(a, m)); }
 
+    private LinearLayout updSlot;
+    private TextView updV, updNote;
+
+    /** "Update verfügbar" card at the top of the settings: version, changelog, install button, status of a running update. */
+    private void paintUpdate() {
+        if (updSlot == null) return;
+        updSlot.removeAllViews();
+        String v = PlayerUpdater.pending(a);
+        if (v == null) return;
+        LinearLayout c = card(null, updSlot);
+        LinearLayout in = new LinearLayout(a);
+        in.setOrientation(LinearLayout.VERTICAL);
+        in.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));
+        c.addView(in, new LinearLayout.LayoutParams(-1, -2));
+        in.addView(Ui.text(a, "Update verfügbar \u00b7 " + v, P.T_BODY + 1, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+        String log = PlayerUpdater.changelog(a);
+        if (!log.isEmpty()) {
+            TextView t = Ui.text(a, log, P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            t.setLineSpacing(0, 1.25f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = d(6);
+            in.addView(t, lp);
+        }
+        String st = PlayerUpdater.status.startsWith("Update verfügbar") ? "" : PlayerUpdater.status;
+        if (!st.isEmpty()) {
+            TextView t = Ui.text(a, st + (PlayerUpdater.desc.isEmpty() ? "" : ": " + PlayerUpdater.desc), P.T_CAPTION, Ui.TEXT2, Ui.MEDIUM);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = d(8);
+            in.addView(t, lp);
+        }
+        TextView b = Ui.text(a, PlayerUpdater.busy ? "Bitte warten …" : "Installieren", P.T_BODY, 0xFF000000, Ui.BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(Ui.box(PlayerUpdater.busy ? 0xFF7C7C86 : 0xFFFFFFFF, 14, 0, 0));
+        if (!PlayerUpdater.busy) PhoneRows.tap(b, () -> PlayerUpdater.install(a), null);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, d(44));
+        bl.topMargin = d(12);
+        in.addView(b, bl);
+    }
+
+    private void updateTap() {
+        if (PlayerUpdater.busy) return;
+        if (PlayerUpdater.pending(a) != null) PlayerUpdater.install(a); else PlayerUpdater.check(a, true);
+    }
+
     private void buildTop() {
+        updSlot = new LinearLayout(a);
+        updSlot.setOrientation(LinearLayout.VERTICAL);
+        col.addView(updSlot, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout hc = card(null);
         LinearLayout who = accountHeader(true);
         PhoneRows.tap(who, () -> sub(ACCOUNT), null);
@@ -281,6 +329,12 @@ final class PhoneSettings extends Screen {
 
     private void buildAbout() {
         LinearLayout more = card(null);
+        updV = row(more, "Nach Updates suchen", this::updateTap);
+        updNote = Ui.text(a, "", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        updNote.setLineSpacing(0, 1.25f);
+        updNote.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
+        more.addView(updNote, new LinearLayout.LayoutParams(-1, -2));
+        divider(more);
         cacheV = row(more, "Bild-Cache leeren", this::clearCache);
         divider(more);
         TextView ver = row(more, "Version", null);
@@ -560,6 +614,9 @@ final class PhoneSettings extends Screen {
         set(sleepV, SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
         if (themeV != null) themeV.setText(ThemeLogic.LEVEL_NAMES[ThemeLogic.nearestLevel(ThemeMusic.volume(jf))]);
         set(introV, INTRO_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SKIP_INTRO, 0)))]);
+        set(updV, PlayerUpdater.summary(a));
+        if (updNote != null) { updNote.setText(PlayerUpdater.desc); updNote.setVisibility(PlayerUpdater.desc.isEmpty() ? GONE : VISIBLE); }
+        paintUpdate();
         for (Runnable r : sums) r.run();
     }
 
@@ -701,6 +758,12 @@ final class PhoneSettings extends Screen {
                 pic.set(b, false);
                 f.addView(pic, new FrameLayout.LayoutParams(-1, -1));
             });
+        }
+        if (PlayerUpdater.pending(act) != null) { // update waiting: small dot on the settings avatar
+            View dot = new View(act);
+            int ds = Math.max(8, Math.round(sizeDp * .26f));
+            dot.setBackground(Ui.box(0xFFFF6B63, ds, Ui.BG, 2));
+            f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(ds), Ui.dp(ds), Gravity.TOP | Gravity.END));
         }
         f.setContentDescription("Einstellungen");
         return f;
@@ -919,6 +982,6 @@ final class PhoneSettings extends Screen {
     // ------------------------------------------------------------------ lifecycle
 
     @Override void resume() { paint(); }
-    @Override void destroy() { destroyed = true; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override void destroy() { destroyed = true; if (mode == TOP || mode == ABOUT) PlayerUpdater.hook = null; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override boolean handleKey(KeyEvent e) { return false; }
 }

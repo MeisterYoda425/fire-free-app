@@ -47,6 +47,7 @@ public final class MainActivity extends Activity implements Nav {
         if (getIntent() != null && testHooks() && getIntent().getBooleanExtra("wake", false))
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
         jf = new Jf(this);
+        PlayerUpdater.start(this); // OTA: at most one GitHub look per day, in the background
         Jf.onSignedOut = signedOut;
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);

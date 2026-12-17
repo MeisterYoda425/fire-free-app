@@ -52,6 +52,7 @@ public final class PhoneActivity extends Activity implements Nav {
         Ui.SCALE = 1f; // phone layouts are plain dp (TV uses 1.06)
         Ui.init(this);
         jf = new Jf(this);
+        PlayerUpdater.start(this); // OTA: at most one GitHub look per day, in the background
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         getWindow().setStatusBarColor(0);
         getWindow().setNavigationBarColor(0);

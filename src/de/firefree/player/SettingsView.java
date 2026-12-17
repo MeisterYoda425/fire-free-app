@@ -87,6 +87,15 @@ final class SettingsView extends Screen implements Zoner.Host {
         header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> header.setScrolled(y > 0));
 
+        // ---- app update (GitHub release): value = "Update verfügbar · x" / status, OK checks or opens the install menu
+        label("App");
+        choice("Nach Updates suchen", () -> PlayerUpdater.summary(act), this::updateTap);
+        TextView updNote = Ui.text(act, "", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        updNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
+        box.addView(updNote, new LinearLayout.LayoutParams(rowW, -2));
+        painters.add(() -> { updNote.setText(PlayerUpdater.desc); updNote.setVisibility(PlayerUpdater.desc.isEmpty() ? GONE : VISIBLE); });
+        PlayerUpdater.hook = () -> ui.post(() -> { if (!destroyed) paint(); });
+
         // ---- playback
         label("Wiedergabe");
         choice("Standardqualität", () -> {
@@ -292,6 +301,22 @@ final class SettingsView extends Screen implements Zoner.Host {
     }
 
     // ------------------------------------------------------------------ choices
+
+    private void updateTap() {
+        if (PlayerUpdater.busy) return;
+        String v = PlayerUpdater.pending(act);
+        if (v == null) { PlayerUpdater.check(act, true); return; }
+        List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(Overlays.Row.head("Update " + v));
+        rows.add(new Overlays.Row("Jetzt installieren", null, () -> PlayerUpdater.install(act)).first());
+        rows.add(new Overlays.Row("Später", null, null));
+        String log = PlayerUpdater.changelog(act);
+        if (!log.isEmpty()) {
+            rows.add(Overlays.Row.head("Neu"));
+            for (String l : log.split("\n")) rows.add(new Overlays.Row(l, null, null).color(Ui.TEXT2));
+        }
+        menu(rows);
+    }
 
     private void paint() { for (Runnable r : painters) r.run(); }
 
@@ -504,7 +529,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         paint();
         post(() -> { if (!destroyed && (act.getCurrentFocus() == null || !listZone.v.contains(act.getCurrentFocus()) && !headerZone.v.contains(act.getCurrentFocus())) && !listZone.v.isEmpty()) listZone.v.get(0).requestFocus(); });
     }
-    @Override void destroy() { destroyed = true; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override void destroy() { destroyed = true; PlayerUpdater.hook = null; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override void rememberFocus() { savedFocus = act.getCurrentFocus(); }
     @Override void restoreFocus() {
         if (savedFocus != null && savedFocus.isAttachedToWindow() && savedFocus.getVisibility() == VISIBLE) savedFocus.requestFocus();

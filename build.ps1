@@ -1,4 +1,12 @@
-# Builds player\app\build\fire-free-player.apk without Gradle (SDK build-tools + JDK only).
+# Builds the player APK(s) without Gradle (SDK build-tools + JDK only). Run it between build.lock create / delete.
+#   .\build.ps1                    -Variant all (default): one universal APK, TV + phone  -> build\fire-free-player.apk
+#   .\build.ps1 -Variant tv        TV only (LEANBACK launcher, leanback required, no Android Auto)  -> build\fire-free-player-tv.apk
+#   .\build.ps1 -Variant phone     phone only (LAUNCHER entry, no leanback)                         -> build\fire-free-player-phone.apk
+#   .\build.ps1 -Variant release   builds tv, phone and all in a row (self-tests run once), leaves all three APKs in build\
+# Same package, same key (player.keystore) and same versionCode in every variant: switching variant or updating keeps the settings.
+# Variant.NAME ("tv" | "phone" | "all", generated) picks the GitHub release asset of the in-app update (UpdateLogic.assetName).
+# Release assets to upload, with SHA256SUMS listing all three file names: fire-free-player-tv.apk, fire-free-player-phone.apk, fire-free-player.apk.
+param([ValidateSet('all', 'tv', 'phone', 'release')][string]$Variant = 'all')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
@@ -8,7 +16,13 @@ $bt  = (Get-ChildItem "$sdk\build-tools" -Directory | Where-Object { $_.Name -ma
 $jar = (Get-ChildItem "$sdk\platforms" -Directory | Where-Object { $_.Name -match '^android-\d+(\.\d+)?$' -and (Test-Path "$($_.FullName)\android.jar") } |
     Sort-Object { [version](($_.Name -replace '^android-', '') + $(if ($_.Name -notmatch '\.') { '.0' })) } | Select-Object -Last 1).FullName + "\android.jar"
 
-Remove-Item build -Recurse -Force -ErrorAction SilentlyContinue
+$list = if ($Variant -eq 'release') { 'tv', 'phone', 'all' } else { , $Variant }
+$first = $true
+foreach ($v in $list) {
+$apk = if ($v -eq 'all') { 'build\fire-free-player.apk' } else { "build\fire-free-player-$v.apk" }
+Remove-Item $apk -ErrorAction SilentlyContinue
+# keep the finished APKs of earlier variants of this call
+Get-ChildItem build -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'fire-free-player*.apk' } | Remove-Item -Recurse -Force
 New-Item -ItemType Directory -Force build\classes, build\dex, build\gen | Out-Null
 
 # Optional build-time default Jellyfin address: player\app\jellyfin.local (one line, untracked). Absent = empty = the app asks.
@@ -28,10 +42,26 @@ $esc = $def.Replace('\', '\\').Replace('"', '\"')
 [IO.File]::WriteAllText("$PSScriptRoot\build\gen\de\firefree\player\Local.java",
     "package de.firefree.player;`nfinal class Local { static final String DEFAULT_SERVER = `"$esc`", TMDB_KEY = `"$tmdb`"; }`n",
     (New-Object System.Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText("$PSScriptRoot\build\gen\de\firefree\player\Variant.java",
+    "package de.firefree.player;`nfinal class Variant { static final String NAME = `"$v`"; }`n",
+    (New-Object System.Text.UTF8Encoding($false)))
+
+# variant manifest: generated from AndroidManifest.xml (all = unchanged)
+$mf = [IO.File]::ReadAllText("$PSScriptRoot\AndroidManifest.xml")
+function Cut($text, $re) { $r = [regex]::Replace($text, $re, '', 'Singleline'); if ($r -eq $text) { throw "manifest: nothing matched $re" }; $r }
+if ($v -eq 'tv') {
+    $mf = Cut $mf '\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" />\s*<category android:name="android.intent.category.LAUNCHER" />\s*</intent-filter>'
+    $mf = $mf.Replace('android.software.leanback" android:required="false"', 'android.software.leanback" android:required="true"')
+    $mf = Cut $mf '\s*<service android:name="\.AutoService".*?</service>'
+    $mf = Cut $mf '\s*<meta-data android:name="com.google.android.gms.car.application"[^>]*/>'
+} elseif ($v -eq 'phone') {
+    $mf = Cut $mf '\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" />\s*<category android:name="android.intent.category.LEANBACK_LAUNCHER" />\s*</intent-filter>'
+}
+[IO.File]::WriteAllText("$PSScriptRoot\build\AndroidManifest.xml", $mf, (New-Object System.Text.UTF8Encoding($false)))
 
 & "$bt\aapt2.exe" compile --dir res -o build\res.zip
 if ($LASTEXITCODE) { throw "aapt2 compile failed (see the resource error above)" }
-& "$bt\aapt2.exe" link -o build\base.apk -I $jar --manifest AndroidManifest.xml --java build\gen build\res.zip
+& "$bt\aapt2.exe" link -o build\base.apk -I $jar --manifest build\AndroidManifest.xml --java build\gen build\res.zip
 if ($LASTEXITCODE) { throw "aapt2 failed" }
 
 $src = Get-ChildItem src, build\gen -Recurse -Filter *.java | ForEach-Object FullName
@@ -44,10 +74,10 @@ if ($LASTEXITCODE) { throw "javac failed" }
 
 # Self-tests of the classes without Android dependencies (they run on the plain JVM); a failed assertion aborts the build.
 # RemoteMsg is left out on purpose: it needs org.json, which only exists on the device.
-foreach ($t in 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'Geom', 'Lyrics', 'LyricsAnim', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RelayLogic','RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'PodcastLogic', 'ExtLogic', 'AutoIds', 'AutoCompat', 'AutoLogic', 'RemoteLogic', 'AdminLogic', 'YearLogic', 'JourneyLogic') {
+if ($first) { foreach ($t in 'UpdateLogic', 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'Geom', 'Lyrics', 'LyricsAnim', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RelayLogic','RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'PodcastLogic', 'ExtLogic', 'AutoIds', 'AutoCompat', 'AutoLogic', 'RemoteLogic', 'AdminLogic', 'YearLogic', 'JourneyLogic') {
     & java -ea "-Dfile.encoding=UTF-8" -cp build\classes "de.firefree.player.$t"
     if ($LASTEXITCODE) { throw "self-test $t failed (see above)" }
-}
+} }
 
 # one jar instead of a list of class paths: with a long project path the .bat command line grew past the Windows limit
 Remove-Item build\classes.jar -ErrorAction SilentlyContinue
@@ -66,6 +96,9 @@ if (-not (Test-Path player.keystore)) {
     keytool -genkeypair -keystore player.keystore -alias firefreeplayer -keyalg RSA -keysize 2048 -validity 10000 `
         -storepass android -keypass android -dname "CN=Fire Free Player" | Out-Null
 }
-& "$bt\apksigner.bat" sign --ks player.keystore --ks-pass pass:android --out build\fire-free-player.apk build\aligned.apk
+& "$bt\apksigner.bat" sign --ks player.keystore --ks-pass pass:android --out $apk build\aligned.apk
 if ($LASTEXITCODE) { throw "apksigner failed" }
-Write-Host "OK: $PSScriptRoot\build\fire-free-player.apk"
+Write-Host "OK: $PSScriptRoot\$apk"
+$first = $false
+}
+if ($list.Count -gt 1) { Get-ChildItem build\fire-free-player*.apk | ForEach-Object { Write-Host ("{0}  {1:N1} MB" -f $_.FullName, ($_.Length / 1MB)) } }

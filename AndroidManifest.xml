@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.firefree.player"
-    android:versionCode="5"
-    android:versionName="0.4.0">
+    android:versionCode="6"
+    android:versionName="0.4.1">
 
     <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28" />
     <!-- INTERNET + cleartext: only used to talk to your own Jellyfin server (often plain http on the local network) -->
@@ -24,6 +24,8 @@
     <permission android:name="de.firefree.player.permission.PIP" android:protectionLevel="signature" />
     <uses-permission android:name="de.firefree.player.permission.PIP" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- OTA update from the GitHub release (PlayerUpdater): the system installer still asks the user -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -84,6 +86,7 @@
         </service>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <!-- alarm clock (PhoneAlarm): setAlarmClock needs no exact-alarm permission; set again after a reboot -->
+        <receiver android:name=".UpdateResult" android:exported="false" />
         <receiver android:name=".AlarmReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="de.firefree.player.ALARM" />
