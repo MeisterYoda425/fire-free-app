@@ -89,7 +89,7 @@ final class SettingsView extends Screen implements Zoner.Host {
 
         // ---- app update (GitHub release): value = "Update verfügbar · x" / status, OK checks or opens the install menu
         label("App");
-        choice("Nach Updates suchen", () -> PlayerUpdater.summary(act), this::updateTap);
+        choice("Updates", () -> PlayerUpdater.summary(act), this::updateTap);
         TextView updNote = Ui.text(act, "", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
         updNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
         box.addView(updNote, new LinearLayout.LayoutParams(rowW, -2));
