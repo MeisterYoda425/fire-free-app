@@ -19,8 +19,13 @@ sealed class Window : Form {
     const string Host = "firefree.example", Home = "http://" + Host + "/index.html";
     readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
     FormWindowState before;
+    bool Full { get { return FormBorderStyle == FormBorderStyle.None; } }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr w, int attribute, ref int value, int size);
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr w);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr w, int message, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
 
     public Window() {
         Text = "Fire Free";
@@ -51,6 +56,23 @@ sealed class Window : Form {
         DwmSetWindowAttribute(Handle, 20, ref on, 4); // dark title bar
     }
 
+    /** No title bar: the picture reaches the top edge. The other three borders stay, for resizing and the shadow. */
+    protected override void WndProc(ref Message m) {
+        if (m.Msg != 0x83 || m.WParam == IntPtr.Zero || Full) { base.WndProc(ref m); return; } // WM_NCCALCSIZE
+        int top = Marshal.ReadInt32(m.LParam, 4);
+        base.WndProc(ref m);
+        // a maximized window reaches over the screen by its border
+        Marshal.WriteInt32(m.LParam, 4, IsZoomed(Handle) ? top + GetSystemMetrics(33) + GetSystemMetrics(92) : top);
+    }
+
+    /** The page draws the window buttons and reports where the mouse went down. */
+    void Page(string what) {
+        if (what == "close") Close();
+        else if (what == "min") WindowState = FormWindowState.Minimized;
+        else if (what == "max") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        else if (what == "move" || what == "top") { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)(what == "top" ? 12 : 2), IntPtr.Zero); }
+    }
+
     async System.Threading.Tasks.Task Start() {
         // the sign-in lives here, never next to the exe (that folder may be synced or shared)
         string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FireFree");
@@ -60,7 +82,9 @@ sealed class Window : Form {
         c.Settings.AreDefaultContextMenusEnabled = false;
         c.Settings.AreDevToolsEnabled = false;
         c.Settings.IsStatusBarEnabled = false;
+        c.Settings.IsZoomControlEnabled = false; // the page has its own size setting
         c.NavigationStarting += (s, e) => { if (new Uri(e.Uri).Host != Host) e.Cancel = true; }; // this window only ever shows the app
+        c.WebMessageReceived += (s, e) => { string what = e.TryGetWebMessageAsString(); BeginInvoke((Action)(() => Page(what))); };
         c.NewWindowRequested += (s, e) => e.Handled = true;
         c.ContainsFullScreenElementChanged += (s, e) => {
             if (c.ContainsFullScreenElement) {

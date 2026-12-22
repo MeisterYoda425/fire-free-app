@@ -136,6 +136,7 @@ const Video = {
       v.onloadeddata = () => { if (v.videoWidth) return; broken.add((src.MediaStreams.find(s => s.Type === 'Video') || {}).Codec); failed(); }; // sound without a picture
       if (src.TranscodingUrl) { this.hls = new Hls(v, failed); await this.hls.open(Logic.noKey(S.server + src.TranscodingUrl), at); }
       else { v.src = `${S.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${src.Id}`; v.onerror = () => failed(v.error); v.currentTime = at; }
+      if (this.run !== run) return; // closed while it was loading
       this.subtitle();
       await v.play().catch(() => {});
       post('/Sessions/Playing', this.state());
