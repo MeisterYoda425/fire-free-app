@@ -26,4 +26,39 @@ for (const [i, o] of Object.entries({'192.0.2.5:8096': 'http://192.0.2.5:8096', 
 const st = [{Type: 'Audio', Index: 1, Language: 'ger', IsDefault: true}, {Type: 'Audio', Index: 2, Language: 'eng'}, {Type: 'Subtitle', Index: 3, Language: 'ger', IsForced: true}, {Type: 'Subtitle', Index: 4, Language: 'eng'}, {Type: 'Subtitle', Index: 5, Language: 'deu'}];
 const tr = (audio, subs, subLang) => Object.values(L.tracks(st, {audio, subs, subLang}, 1, 4)).join();
 assert.deepStrictEqual([tr('', '', ''), tr('en', '', ''), tr('ja', 'off', ''), tr('', 'forced', ''), tr('en', 'forced', ''), tr('', 'always', 'de'), tr('en', 'always', 'fr')], ['1,4', '2,4', '1,-1', '1,3', '2,-1', '1,5', '2,-1']);
+// ---- music
+assert.deepStrictEqual([L.gain({NormalizationGain: -6}, 'track').toFixed(3), L.gain({NormalizationGain: 3}, 'track'), L.gain({}, 'album'), L.gain({NormalizationGain: -6, AlbumNormalizationGain: -20}, 'album').toFixed(1), L.gain({NormalizationGain: -6}, ''), L.gain({NormalizationGain: -90}, 'track')], ['0.501', 1, 1, '0.1', 1, .05]);
+for (let from = 0; from < 5; from++) for (let to = 0; to < 5; to++) for (let pos = 0; pos < 5; pos++) { const r = L.move([...'abcde'], pos, from, to); assert.strictEqual(r.list[r.pos], 'abcde'[pos]); assert.strictEqual(r.list[to], 'abcde'[from]); }
+const cu = L.cues('Hallo du da', [{Position: 6, Start: 5}, {Position: 0, Start: 1, End: 4}, {Position: 9, Start: 8}, {Position: 40, Start: 9}]);
+assert.deepStrictEqual(cu, [{text: 'Hallo ', start: 1, end: 4}, {text: 'du ', start: 5, end: 8}, {text: 'da', start: 8, end: 8}]);
+const pool = Array.from({length: 60}, (_, i) => ({Id: 't' + i, Artists: ['a' + i % 8], Genres: [['Ambient', 'Pop', 'Rock'][i % 3]], RunTimeTicks: 4 * 6e8})), way = L.journey([...pool, pool[0], {Id: 'x', RunTimeTicks: 1e7}], 'Party', .85, 60, () => .5);
+assert.strictEqual(way.length, 15); assert.strictEqual(new Set(way.map(t => t.Id)).size, 15); assert(way.every((t, i) => !i || t.Artists[0] !== way[i - 1].Artists[0])); assert(!way.some(t => t.Genres[0] === 'Ambient'));
+assert.deepStrictEqual(L.journey([], 'Ruhig', .2, 30), []);
+
+// ---- administration
+const fl = L.fields('#Kopf\nA|An|b\nN|Zahl|i|-1..10\nT|Tage|i|1..99?\nP|Wahl|p|=Auto;x=Ix\nC|Liste|l');
+assert.deepStrictEqual([fl.length, fl[0].type, fl[2].min, fl[2].nullable, fl[3].nullable, fl[4].options], [6, 'h', '-1', false, true, [['', 'Auto'], ['x', 'Ix']]]);
+const v = (type, raw, was, key) => L.value({type, key}, raw, was);
+assert.deepStrictEqual([v('i', '', 3), v('i', '-1', 3), v('d', '0.5', 1), v('l', ' a, ,b '), v('s', ' ', null), v('s', ' ', 'x'), v('p', '', 'x'), v('p', '', 5), v('p', '6', 5), v('p', '6', null, 'MaxParentalRating'), v('b', false, true)], [null, -1, 0.5, ['a', 'b'], null, '', '', null, 6, 6, false]);
+assert.deepStrictEqual([L.newer('10.9.9', '10.11.0'), L.newer('1.2', '1.2.0'), L.newer('2.0', '1.9')], [true, false, false]);
+assert.deepStrictEqual(['/a', 'C:\\x', '\\\\nas\\x', 'a/b', '/a/../b', ''].map(L.validPath), [true, true, true, false, false, false]);
+assert.deepStrictEqual(['/a/b', '/a/b/', '/a', '/', 'C:\\x', 'C:\\'].map(L.parent), ['/a', '/a', '/', null, 'C:\\', null]);
+assert.strictEqual(L.redact('x api_key=abc&y Token="q1" 0123456789abcdef0123456789abcdef z'), 'x api_key=***&y Token="***" ******** z');
+assert.deepStrictEqual(['::ffff:10.0.0.5', '10.0.0.5:51234', 'fe80::1'].map(L.ip), ['10.0.0.5', '10.0.0.5', 'fe80::1']);
+const H = 36e9, noon = new Date(2026, 11, 22, 12).getTime(), run = (t, last) => new Date(L.nextRun([t], noon, last)).toString().slice(0, 21); // 22.12.2026 is a Tuesday
+assert.deepStrictEqual([run({Type: 'DailyTrigger', TimeOfDayTicks: 3 * H}), run({Type: 'DailyTrigger', TimeOfDayTicks: 13 * H}), run({Type: 'WeeklyTrigger', DayOfWeek: 'Monday', TimeOfDayTicks: 2 * H}), run({Type: 'IntervalTrigger', IntervalTicks: 6 * H}, noon)], ['Wed Dec 23 2026 03:00', 'Tue Dec 22 2026 13:00', 'Mon Dec 28 2026 02:00', 'Tue Dec 22 2026 18:00']);
+assert.deepStrictEqual([L.nextRun([{Type: 'StartupTrigger'}], noon, NaN), L.nextRun([{Type: 'IntervalTrigger', IntervalTicks: H}], noon, NaN)], [0, 0]);
+assert.deepStrictEqual([L.trigger({Type: 'WeeklyTrigger', DayOfWeek: 'Monday', TimeOfDayTicks: 2.5 * H}), L.trigger({Type: 'IntervalTrigger', IntervalTicks: 12 * H})], ['Wöchentlich Mo 02:30', 'Alle 12 Std.']);
+assert.strictEqual(L.day('0001-01-01T00:00:00.0000000Z'), 'nie'); assert.strictEqual(L.day(undefined), 'nie'); assert.strictEqual(L.ago('2026-12-22T10:00:00.1234567Z'), Date.UTC(2026, 11, 22, 10));
+// child mode and the review of the year
+assert.deepEqual(['DE-12', 'FSK 16', 'PG-13', 'TV-MA', 'R', '16+', 'Ohne Altersbeschränkung', '', 'NR', 'DE-0'].map(L.age), [12, 16, 12, 18, 16, 16, 0, null, null, 0]);
+assert(L.allowed(12, {Type: 'Movie', OfficialRating: 'DE-12'}) && !L.allowed(12, {Type: 'Movie', OfficialRating: 'DE-16'}) && !L.allowed(12, {Type: 'Movie'}) && L.allowed(12, {Type: 'Audio'}) && L.allowed(99, {Type: 'Movie'}));
+assert(L.allowed(12, {Type: 'Episode'}, 6) && !L.allowed(12, {Type: 'Episode'}, 16) && !L.allowed(12, {Type: 'Episode'}, null));
+{
+  const u = (LastPlayedDate, PlayCount) => ({LastPlayedDate, PlayCount}), r = L.review([{Type: 'Audio', Name: 'a', Artists: ['X'], ArtistItems: [{Id: 'x', Name: 'X'}], RunTimeTicks: 18e8, UserData: u('2026-05-01T10:00:00Z', 4)}, {Type: 'Movie', Id: 'm', Name: 'F', RunTimeTicks: 600e8, UserData: u('2026-02-01T10:00:00Z', 9)}, {Type: 'Movie', Name: 'alt', RunTimeTicks: 600e8, UserData: u('2025-02-01T10:00:00Z', 1)}], 2026);
+  assert.deepEqual([r.count, r.music, r.watch, r.topSongs[0].note, r.topArtists[0].note, r.topFilms[0].note], [2, 12, 300, '4-mal', '12 Minuten', '3-mal']);
+  assert.equal(L.year(new Date(2027, 0, 5)), 2026); assert(L.season(new Date(2026, 11, 22)) && !L.season(new Date(2026, 5, 1)));
+}
+{ const at = (d, hh, mm) => new Date(2026, 11, d, hh, mm); // 21 December 2026 is a Monday
+  assert(L.alarm('07:00', 'all', at(21, 7, 0)) && L.alarm('07:00', 'work', at(21, 7, 1)) && !L.alarm('07:00', 'work', at(21, 7, 2)) && !L.alarm('07:00', 'end', at(21, 7, 0)) && L.alarm('07:00', 'end', at(26, 7, 0)) && !L.alarm('', 'all', at(21, 0, 0)) && !L.alarm('07:00', 'all', at(21, 6, 59))); }
 console.log('logic ok');

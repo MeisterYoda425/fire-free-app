@@ -118,7 +118,8 @@ const Video = {
   async play(item, at, audio, sub, plain) {
     const run = this.run = {}; // a newer play() makes this one stop
     await this.end();
-    Music.pause();
+    if (this.run !== run) return;
+    Music.pause(); Theme.stop();
     this.item = item;
     this.build(item);
     const v = this.v;
@@ -158,14 +159,15 @@ const Video = {
   /** Next episode and the skippable parts; the film runs without them. */
   async more(run) {
     const it = this.item;
-    this.following = null; this.parts = [];
-    const [eps, seg] = await Promise.all([
+    this.following = null; this.parts = []; this.full = null;
+    const [eps, seg, full] = await Promise.all([
       it.SeriesId ? api(`/Shows/${it.SeriesId}/Episodes?userId=${S.user}&isMissing=false&startItemId=${it.Id}&limit=2`).catch(() => null) : null,
-      api(`/MediaSegments/${it.Id}?includeSegmentTypes=Intro&includeSegmentTypes=Outro`).catch(() => null)]);
+      api(`/MediaSegments/${it.Id}?includeSegmentTypes=Intro&includeSegmentTypes=Outro`).catch(() => null), api(`/Items/${it.Id}?userId=${S.user}`).catch(() => null)]);
     if (this.run !== run) return;
     this.following = eps && eps.Items[1] || null;
     this.parts = seg && seg.Items || [];
-    this.nextB.hidden = !this.following;
+    this.nextB.hidden = !this.following; this.full = full; this.epsB.hidden = !it.SeriesId;
+    const c = full && full.Chapters || []; this.chapB.hidden = c.length < 2;
   },
 
   tracks() {
@@ -194,16 +196,19 @@ const Video = {
     const again = () => this.play(item, v.currentTime, +this.audioS.value, +this.subS.value);
     this.playB = icon('pause', 'Pause', () => this.toggle());
     this.nextB = icon('next', 'Nächste Folge', () => this.playNext()); this.nextB.hidden = true;
-    this.bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { v.currentTime = +this.bar.value; }});
+    this.bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { v.currentTime = +this.bar.value; }, onpointermove: e => this.peek(e), onpointerleave: () => { this.shot.hidden = true; }});
+    this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span')); this.sheets = new Map();
+    this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = pill('Kapitel', () => this.chapters()); this.chapB.hidden = true;
+    this.rateB = pill('1×', () => this.speed()); this.rateB.title = 'Tempo';
     this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, '');
     this.audioS = h('select', {ariaLabel: 'Tonspur', hidden: true, onchange: again}); this.subS = h('select', {ariaLabel: 'Untertitel', hidden: true, onchange: again});
     const vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: v.volume, ariaLabel: 'Lautstärke', oninput: () => { v.volume = +vol.value; S.volume = v.volume; save(); }});
     this.skip = h('button', {className: 'pill skip', hidden: true});
     this.osd = h('div', {className: 'osd'},
       h('div', {className: 'osd-top'}, icon('back', 'Zurück', () => this.close()), h('b', {}, title)),
-      h('div', {className: 'osd-bottom'}, h('div', {className: 'line'}, this.now, this.bar, this.len),
+      h('div', {className: 'osd-bottom'}, this.shot, h('div', {className: 'line'}, this.now, this.bar, this.len),
         h('div', {className: 'line'}, this.playB, icon('back10', '10 Sekunden zurück', () => { v.currentTime -= 10; }), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
-          h('span', {className: 'grow'}), this.audioS, this.subS, document.fullscreenEnabled && icon('full', 'Vollbild', full))));
+          h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioS, this.subS, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
     this.box.hidden = false;
@@ -212,8 +217,8 @@ const Video = {
     v.onplay = v.onpause = () => { setIcon(this.playB, v.paused ? 'play' : 'pause', v.paused ? 'Abspielen' : 'Pause'); this.wake(); if (this.timer) post('/Sessions/Playing/Progress', this.state()); };
     v.onwaiting = v.onseeking = () => { this.wait.hidden = false; }; v.onplaying = v.onseeked = v.oncanplay = () => { this.wait.hidden = true; };
     v.ontimeupdate = () => this.time();
-    v.onended = () => this.following && opt('autoplay') ? this.playNext() : this.close();
-    this.box.onpointermove = () => this.wake();
+    v.onended = () => { if (sleep.end) { sleep.end = false; return this.close(); } this.following && opt('autoplay') ? this.auto() : this.close(); };
+    this.box.onpointermove = () => { this.alone = 0; this.wake(); };
     this.wake();
   },
 
@@ -226,19 +231,79 @@ const Video = {
     const intro = p && p.Type === 'Intro' && opt('intro');
     if (intro === 'auto' && this.skipped !== p) { this.skipped = p; v.currentTime = p.EndTicks / TICKS; } // once: whoever goes back wants to see it
     b.hidden = !next && (!intro || intro === 'off');
-    if (!b.hidden) { b.textContent = next ? 'Nächste Folge' : 'Intro überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
+    if (!b.hidden) { b.textContent = next ? 'Nächste Folge' + (opt('autoplay') && d - t < 15 ? ' in ' + Math.ceil(d - t) : '') : 'Intro überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
   },
 
   toggle() { this.v.paused ? this.v.play().catch(() => {}) : this.v.pause(); },
   wake() { this.box.classList.remove('idle'); clearTimeout(this.idle); this.idle = setTimeout(() => { if (this.v && !this.v.paused) this.box.classList.add('idle'); }, 3000); },
   playNext() { if (this.following) this.play(this.following, 0); },
+  /** The next episode by itself; after four without a hand on the mouse it asks first. */
+  auto() {
+    this.alone = (this.alone || 0) + 1;
+    if (!opt('still') || this.alone < 4) return this.playNext();
+    this.alone = 0; if (document.fullscreenElement) document.exitFullscreen();
+    ask('Schaust du noch?', 'Als Nächstes: ' + this.following.Name, 'Weiter schauen', () => this.playNext());
+  },
+  faster(by) { const l = [.5, .75, 1, 1.25, 1.5, 1.75, 2], v = this.v; v.playbackRate = l[Math.min(l.length - 1, Math.max(0, l.indexOf(v.playbackRate) + by))]; this.rateB.textContent = String(v.playbackRate).replace('.', ',') + '×'; },
+  speed() { menu('Tempo', '', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => [String(r).replace('.', ',') + '×' + (r === this.v.playbackRate ? '  (jetzt)' : ''), () => { this.v.playbackRate = r; this.faster(0); }])); },
+  pip() { if (document.pictureInPictureElement) document.exitPictureInPicture(); else if (this.v.requestPictureInPicture) this.v.requestPictureInPicture().catch(() => toast('Bild im Bild geht hier nicht.')); },
+  chapters() { menu('Kapitel', '', this.full.Chapters.map((c, k) => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name || 'Kapitel ' + (k + 1)}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])); },
+  async episodes() {
+    const it = this.item, l = await api(`/Shows/${it.SeriesId}/Episodes?userId=${S.user}&seasonId=${it.SeasonId}&isMissing=false`).then(r => r.Items, () => []);
+    menu(it.SeriesName, it.SeasonName || '', l.map(e => [`${e.IndexNumber ?? ''}. ${e.Name}${e.Id === it.Id ? '  (läuft)' : (e.UserData || {}).Played ? '  ✓' : ''}`, () => { if (e.Id !== it.Id) this.play(e, at(e)); }]));
+  },
+  /** Who plays here, and what the server is doing; the film waits. */
+  async about() {
+    const v = this.v, was = !v.paused; v.pause();
+    let cast = (this.full || {}).People || [];
+    if (!cast.length && this.item.SeriesId) cast = (await api(`/Items/${this.item.SeriesId}?userId=${S.user}`).catch(() => ({}))).People || [];
+    const d = panel(this.item.Name, h('p', {}, (this.full || {}).Overview || ''), cast.length > 0 && h('div', {className: 'scroll cast'}, ...cast.slice(0, 20).map(circle)), h('div', {className: 'head'}, pill('Technik', () => { d.close(); this.stats(); }), pill('Weiter', () => d.close(), true)));
+    d.addEventListener('close', () => { if (was && this.v === v) v.play().catch(() => {}); });
+  },
+  /** Technical overlay, like the nerd view of the big services. */
+  stats() {
+    if (this.tech) { this.tech.remove(); clearInterval(this.techT); this.tech = null; return; }
+    const v = this.v, e = this.tech = h('pre', {className: 'tech'}); this.box.append(e);
+    const draw = () => {
+      if (this.v !== v || !this.src) { clearInterval(this.techT); e.remove(); if (this.tech === e) this.tech = null; return; }
+      const s = this.src.MediaStreams.find(x => x.Type === 'Video') || {}, a = this.src.MediaStreams.find(x => x.Index === this.audio) || {}, f = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}, b = v.buffered, end = [...Array(b.length).keys()].find(k => b.start(k) <= v.currentTime + .1 && b.end(k) >= v.currentTime);
+      e.textContent = [`Wiedergabe   ${this.method === 'Transcode' ? 'Server rechnet um' : 'Original'}`, `Datei        ${s.DisplayTitle || ''}`, `Bild jetzt   ${v.videoWidth} × ${v.videoHeight}`, `Ton          ${a.DisplayTitle || ''}`, `Puffer       ${end == null ? 0 : (b.end(end) - v.currentTime).toFixed(0)} s`, `Verworfen    ${f.droppedVideoFrames || 0} von ${f.totalVideoFrames || 0} Bildern`].join('\n');
+    };
+    draw(); this.techT = setInterval(draw, 1000);
+  },
+  /** Picture of the place under the mouse. The server keeps sheets of many small pictures. */
+  peek(e) {
+    const tp = Object.entries((this.full || {}).Trickplay || {})[0], box = this.bar.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), t = x * this.bar.max, [cv, tx] = this.shot.children;
+    this.shot.hidden = false; tx.textContent = Logic.time(t); cv.hidden = !tp;
+    const z = S.size / 100, half = this.shot.offsetWidth / 2, host = this.shot.parentNode.getBoundingClientRect(); this.shot.style.left = Math.min(host.width / z - half - 10, Math.max(half + 10, (e.clientX - host.left) / z)) + 'px';
+    if (!tp) return;
+    const [w, i] = Object.entries(tp[1]).sort((a, b) => a[0] - b[0])[0], per = i.TileWidth * i.TileHeight, n = Math.min(i.ThumbnailCount - 1, Math.floor(t * 1000 / i.Interval)), sheet = Math.floor(n / per), v = this.v;
+    this.want = n;
+    const draw = m => { const c = this.want % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); };
+    const have = this.sheets.get(sheet);
+    if (have && have.width) return draw(have);
+    cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+    clearTimeout(this.peekT); // a sheet can be 17 MB: only where the mouse rests
+    this.peekT = setTimeout(async () => {
+      if (this.sheets.has(sheet)) return;
+      this.sheets.set(sheet, {});
+      try {
+        const r = await fetch(`${S.server}/Videos/${this.item.Id}/Trickplay/${w}/${sheet}.jpg?mediaSourceId=${tp[0]}`, {headers: {Authorization: auth()}});
+        if (!r.ok) throw 0;
+        const m = await createImageBitmap(await r.blob(), {resizeWidth: 256 * i.TileWidth, resizeQuality: 'low'});
+        if (this.v !== v) return m.close();
+        this.sheets.set(sheet, m);
+        if (Math.floor(this.want / per) === sheet && !this.shot.hidden) draw(m);
+      } catch { setTimeout(() => this.sheets.delete(sheet), 5000); }
+    }, 120);
+  },
 
   /** Stops the stream and tells the server where it ended. */
   async end() {
     clearInterval(this.timer); this.timer = 0;
     if (!this.v) return;
     const s = this.src && this.session && this.state(), v = this.v;
-    this.v = null; this.src = null; this.session = null;
+    this.v = null; this.src = null; this.session = null; clearTimeout(this.peekT); if (this.sheets) this.sheets.forEach(m => m.close && m.close()); this.sheets = new Map(); if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     if (this.hls) { this.hls.close(); this.hls = null; }
     if (this.vtt) { URL.revokeObjectURL(this.vtt); this.vtt = null; }
     v.onerror = v.onpause = v.ontimeupdate = v.onloadeddata = null; v.pause(); v.removeAttribute('src'); v.load();
@@ -254,104 +319,4 @@ const Video = {
   },
 };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
-
-// ------------------------------------------------------------------ music
-const Music = {
-  a: new Audio(), list: [], pos: -1,
-
-  start(tracks, at, mix) {
-    if (!tracks.length) return toast('Hier sind keine Lieder.');
-    this.list = mix ? Logic.shuffle(tracks, S.heard || []) : [...tracks];
-    this.go(mix ? 0 : at || 0);
-  },
-
-  go(i) {
-    this.report('Stopped');
-    if (i > 0 && i >= this.list.length && opt('similar')) return this.more();
-    if (i < 0 || i >= this.list.length) { this.a.pause(); return; }
-    this.pos = i;
-    const t = this.t = this.list[i], a = this.a;
-    this.session = Math.random().toString(36).slice(2); this.counted = false; this.lines = null;
-    let plain = false;
-    a.onerror = () => { // a format this machine does not know: let the server make an MP3 of it
-      if (plain) { toast(`„${t.Name}“ lässt sich nicht abspielen.`); return this.pos + 1 < this.list.length && this.go(this.pos + 1); }
-      plain = true; a.src = `${S.server}/Audio/${t.Id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`; a.play().catch(() => {});
-    };
-    a.src = `${S.server}/Audio/${t.Id}/stream?static=true`; a.volume = S.volume ?? 1;
-    a.play().catch(() => {});
-    this.report('');
-    this.draw(); this.lyrics(t);
-    if (navigator.mediaSession) {
-      navigator.mediaSession.metadata = new MediaMetadata({title: t.Name, artist: (t.Artists || []).join(', '), album: t.Album || '', artwork: cover(t) ? [{src: cover(t, 512), sizes: '512x512'}] : []});
-      for (const [k, f] of Object.entries({play: () => a.play(), pause: () => a.pause(), nexttrack: () => this.go(this.pos + 1), previoustrack: () => this.back()})) navigator.mediaSession.setActionHandler(k, f);
-    }
-  },
-
-  /** The queue is over: goes on with songs like the last one. */
-  async more() {
-    this.a.pause();
-    const list = this.list, seen = new Set(list.map(t => t.Id)), r = await api(`/Items/${this.t.Id}/InstantMix?userId=${S.user}&limit=60`).catch(() => null);
-    const add = (r && r.Items || []).filter(t => !seen.has(t.Id));
-    if (this.list !== list || !add.length) return;
-    this.list = [...list, ...add]; this.go(list.length);
-  },
-
-  back() { this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
-  pause() { this.a.pause(); },
-  toggle() { this.a.paused ? this.a.play().catch(() => {}) : this.a.pause(); },
-  report(kind) { if (this.t) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: 'DirectPlay', CanSeek: true}); },
-
-  async lyrics(t) {
-    const r = await api(`/Audio/${t.Id}/Lyrics`).catch(() => null);
-    if (this.t !== t) return;
-    this.lines = r && r.Lyrics ? r.Lyrics.map(l => ({at: l.Start == null ? null : l.Start / TICKS, text: l.Text || ''})) : [];
-    this.drawNow();
-  },
-
-  draw() {
-    const t = this.t, box = document.getElementById('mini');
-    box.hidden = false; document.body.classList.add('music');
-    this.playB = icon(this.a.paused ? 'play' : 'pause', 'Abspielen oder Pause', () => this.toggle());
-    this.bar = h('input', {type: 'range', min: 0, max: (t.RunTimeTicks || 0) / TICKS || 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { this.a.currentTime = +this.bar.value; }});
-    this.now = h('span', {className: 'time'}, '0:00');
-    const vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: this.a.volume, ariaLabel: 'Lautstärke', oninput: () => { this.a.volume = +vol.value; S.volume = this.a.volume; save(); fillBar(vol); }});
-    fillBar(vol);
-    box.replaceChildren(h('button', {className: 'song', ariaLabel: 'Läuft gerade öffnen', onclick: () => this.open(document.getElementById('now').hidden)}, img(cover(t, 96)), h('span', {}, h('b', {}, t.Name), h('small', {}, (t.Artists || []).join(', ')))),
-      icon('prev', 'Zurück', () => this.back()), this.playB, icon('next', 'Weiter', () => this.go(this.pos + 1)), this.now, this.bar, vol);
-    this.drawNow();
-  },
-
-  open(on) { document.getElementById('now').hidden = !on; document.body.classList.toggle('sheet', on); if (on) this.drawNow(); },
-
-  drawNow() {
-    const box = document.getElementById('now');
-    if (box.hidden || !this.t) return;
-    const synced = this.lines && this.lines.some(l => l.at != null);
-    this.rows = (this.lines || []).map(l => h(synced ? 'button' : 'p', {dir: 'auto', className: 'lyric', onclick: synced ? () => { this.a.currentTime = l.at; } : null}, l.text || '♪'));
-    this.cur = -1;
-    box.replaceChildren(icon('down', 'Schließen', () => this.open(false)),
-      h('div', {className: 'now-left'}, img(cover(this.t, 600)), h('h2', {}, this.t.Name), h('p', {}, (this.t.Artists || []).join(', ')), h('p', {className: 'mute'}, this.t.Album || '')),
-      h('div', {className: 'lyrics' + (synced ? ' synced' : '')}, ...(this.rows.length ? this.rows : [h('p', {className: 'mute'}, this.lines ? 'Kein Liedtext vorhanden.' : 'Liedtext wird geladen')])),
-      h('div', {className: 'queue'}, h('h3', {}, 'Warteschlange'), ...this.list.slice(this.pos + 1, this.pos + 40).map((t, k) => trackRow(t, () => this.go(this.pos + 1 + k)))));
-    this.time();
-  },
-
-  time() {
-    const a = this.a, t = a.currentTime;
-    if (!this.bar || !this.t) return;
-    if (isFinite(a.duration)) this.bar.max = a.duration;
-    this.bar.value = t; fillBar(this.bar); this.now.textContent = Logic.time(t);
-    if (!this.counted && t > 30) { this.counted = true; S.heard = [this.t.Id, ...(S.heard || []).filter(i => i !== this.t.Id)].slice(0, 300); save(); }
-    if (!this.rows || document.getElementById('now').hidden || !this.lines.some(l => l.at != null)) return;
-    let k = -1;
-    while (k + 1 < this.lines.length && (this.lines[k + 1].at ?? 0) <= t + .15) k++;
-    if (k === this.cur) return;
-    if (this.rows[this.cur]) this.rows[this.cur].classList.remove('on');
-    this.cur = k;
-    if (this.rows[k]) { this.rows[k].classList.add('on'); this.rows[k].scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); }
-  },
-};
-Music.a.ontimeupdate = () => Music.time();
-Music.a.onended = () => Music.go(Music.pos + 1);
-Music.a.onplay = Music.a.onpause = () => { if (Music.playB) setIcon(Music.playB, Music.a.paused ? 'play' : 'pause'); if (Music.t) Music.report('Progress'); };
-setInterval(() => { if (Music.t && !Music.a.paused) Music.report('Progress'); }, 10000);
+const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Leertaste', 'Abspielen oder Pause'], ['← →', '10 Sekunden zurück oder vor'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));

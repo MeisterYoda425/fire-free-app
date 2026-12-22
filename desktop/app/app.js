@@ -11,6 +11,9 @@ const ICONS = {play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', next:
   shuffle: 'M16 4l5 4-5 4V9h-2l-7 9H3v-2h3l7-9h3zM3 6h4l3 3-1.500 2L6 8H3zM16 12l5 4-5 4v-3h-3l-2.500-2.500 1.500-2L14 15h2z', heart: 'M12 21C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 12 19 15 12 21z', check: 'M9 19l-6-6 2-2 4 4L19 5l2 2z',
   back10: 'M11 5V1L5 6l6 5V7a6 6 0 1 1-6 6H3a8 8 0 1 0 8-8z', fwd10: 'M13 5V1l6 5-6 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z', fwd: 'M9 4l8 8-8 8-2-2 6-6-6-6z',
   gear: 'M10 2h4l.6 2.700 1.900.8 2.400-1.500 2.800 2.800-1.500 2.400.8 1.900L22 10v4l-2.700.6-.8 1.900 1.500 2.400-2.800 2.800-2.400-1.500-1.900.8L14 22h-4l-.6-2.700-1.900-.8-2.400 1.500-2.800-2.800 1.500-2.400-.8-1.900L2 14v-4l2.700-.6.8-1.900L4 5.100l2.800-2.800 2.400 1.500 1.900-.8zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', minus: 'M4 11h16v2H4z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 10.500h2V17h-2zM11 7h2v2h-2z',
+  quiet: 'M4 9v6h4l5 5V4L8 9z', loud: 'M3 9v6h4l5 5V4L7 9zM14 8a5 5 0 0 1 0 8zM14 3.500a9 9 0 0 1 0 17v-2.200a7 7 0 0 0 0-12.600z',
+  up: 'M6 14.600l6-6 6 6 1.400-1.400L12 5.800l-7.400 7.400z', list: 'M4 6h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zM4 16h2v2H4zm4 0h12v2H8z', pip: 'M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z',
+  more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', repeat: 'M17 2l5 4-5 4V7H6v4H4V7a2 2 0 0 1 2-2h11zM7 14v3h11v-4h2v4a2 2 0 0 1-2 2H7v3l-5-4z', one: 'M17 2l5 4-5 4V7H6v4H4V7a2 2 0 0 1 2-2h11zM7 14v3h11v-4h2v4a2 2 0 0 1-2 2H7v3l-5-4zM11 9h2v6h-1.500v-4H10v-1z', cast: 'M3 5h18v14h-7v-2h5V7H5v3H3zM3 18a2 2 0 0 1 2 2H3zm0-4a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 7h2v4.500l3.500 2-1 1.700L11 12.700z',
   min: 'M6 11.500h12v1H6z', max: 'M6 6h12v12H6zM7 7v10h10V7z', close: 'M6.700 6l5.300 5.300L17.300 6l.7.7-5.300 5.300 5.300 5.300-.7.7-5.300-5.300L6.700 18l-.7-.7 5.300-5.300L6 6.700z'};
 function svg(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -27,20 +30,23 @@ function toast(s) { const t = document.getElementById('toast'); t.textContent = 
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.2.0', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.3.0', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
-const DEFAULTS = {quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true};
+const DEFAULTS = {quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
 const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); };
 
-async function api(path, {method = 'GET', body, server = S.server} = {}) {
+async function api(path, {method = 'GET', body, server = S.server, text, raw} = {}) {
   const r = await fetch(server + path, {method, headers: {Authorization: auth(), ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body)});
   if (r.status === 401 && S.token) { S.token = ''; save(); route(); }
   if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status});
   const t = await r.text();
-  return t ? JSON.parse(t) : null;
+  if (text || !t) return text ? t : null;
+  const j = JSON.parse(t);
+  if (Kids.max < 99 && !raw && j && Array.isArray(j.Items)) j.Items = await Kids.filter(j.Items);
+  return j;
 }
 const FIELDS = '&fields=Overview,Genres,OriginalTitle,ChildCount&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1';
 const items = async q => (await api(`/Items?userId=${S.user}&recursive=true${FIELDS}&${q}`)).Items;
@@ -67,14 +73,16 @@ const sub = i => i.Type === 'Episode' ? `S${i.ParentIndexNumber ?? '?'} F${i.Ind
 
 function card(i, shape) {
   const pct = i.Type !== 'Series' && (i.UserData || {}).PlayedPercentage, big = shape.startsWith('wide'), left = i.Type === 'Series' && (i.UserData || {}).UnplayedItemCount;
-  const b = h('button', {className: 'card ' + shape, onclick: () => big && i.Type !== 'Series' ? Video.play(i, at(i)) : open(i)},
+  const b = h('button', {className: 'card ' + shape, oncontextmenu: e => { e.preventDefault(); itemMenu(i); }, onclick: () => big && i.Type !== 'Series' ? Video.play(i, at(i)) : open(i)},
     h('span', {className: 'pic'}, img(shape === 'wide' ? scene(i) : big ? wide(i) : poster(i)), left > 0 && h('span', {className: 'left', title: left + ' ungesehene Folgen'}, left), pct > 0 && h('span', {className: 'prog'}, bar(pct)), !pct && (i.UserData || {}).Played && h('span', {className: 'seen', title: 'Gesehen'}, svg('check'))),
     h('b', {}, i.SeriesName && i.Type === 'Episode' ? i.SeriesName : i.Name), h('small', {}, sub(i)));
+  if (shape === 'wide still' && veiled(i)) b.classList.add('veil');
   if (big) b.ariaLabel = (i.SeriesName ? i.SeriesName + ', ' : '') + i.Name + ' abspielen';
   return b;
 }
 function bar(pct) { const s = h('i'); s.style.width = pct + '%'; return s; }
 
+const veiled = e => opt('spoiler') && e.Type === 'Episode' && !(e.UserData || {}).Played && !at(e); // spoiler protection
 function row(title, list, shape) {
   if (!list || !list.length) return null;
   const s = h('div', {className: 'scroll'}, ...list.map(i => card(i, shape)));
@@ -92,7 +100,11 @@ function grid(list, shape) {
   g.append(end); more(); if (end.isConnected || n < list.length) eye.observe(end);
   return list.length ? g : h('p', {className: 'mute'}, 'Hier ist noch nichts.');
 }
-const trackRow = (t, onclick, n) => h('button', {className: 'track', onclick}, n != null ? h('span', {className: 'n'}, n) : img(cover(t, 80)), h('span', {className: 'tt'}, h('b', {}, t.Name), h('small', {}, (t.Artists || []).join(', '))), h('span', {className: 'time'}, Logic.time((t.RunTimeTicks || 0) / TICKS)));
+/** One song; `extra`: more menu entries, `only`: nothing but those. */
+function trackRow(t, onclick, n, extra, only) {
+  const more = () => menu(t.Name, (t.Artists || []).join(', '), [...(only ? [] : trackActions(t)), ...(extra || [])]);
+  return h('div', {className: 'track', oncontextmenu: e => { e.preventDefault(); more(); }}, h('button', {className: 'hit', onclick}, n != null ? h('span', {className: 'n'}, n) : img(cover(t, 80)), h('span', {className: 'tt'}, h('b', {}, t.Name), h('small', {}, by(t))), t.RunTimeTicks > 0 && h('span', {className: 'time'}, Logic.time(t.RunTimeTicks / TICKS))), icon('more', 'Mehr zu ' + t.Name, more));
+}
 const pill = (label, onclick, on, ic) => h('button', {className: 'pill' + (on ? ' on' : ''), ariaPressed: on == null ? null : String(!!on), onclick}, ic && svg(ic), label);
 const length = m => m < 60 ? m + ' Min.' : Math.floor(m / 60) + ' Std. ' + (m % 60 ? m % 60 + ' Min.' : '');
 const meta = i => [i.ProductionYear, i.OfficialRating && h('span', {className: 'fsk'}, i.OfficialRating.replace('-', ' ')), i.RunTimeTicks && i.Type !== 'Series' && length(Math.round(i.RunTimeTicks / TICKS / 60)), i.CommunityRating && '★ ' + i.CommunityRating.toFixed(1).replace('.', ','), ...(i.Genres || []).slice(0, 3)]
@@ -106,7 +118,7 @@ function flag(i, label, ic, on, path) {
   const set = x => { on = x; b.classList.toggle('on', on); b.ariaPressed = String(on); };
   set(on); return b;
 }
-const liked = i => flag(i, 'Favorit', /^(Music|Playlist)/.test(i.Type) ? 'heart' : 'plus', !!(i.UserData || {}).IsFavorite, '/UserFavoriteItems');
+const liked = i => flag(i, 'Favorit', /^(Music|Playlist|Audio)/.test(i.Type) ? 'heart' : 'plus', !!(i.UserData || {}).IsFavorite, '/UserFavoriteItems');
 /** Plays a film, or the episode of a series that is up next. */
 async function playNow(i) {
   if (i.Type !== 'Series') return Video.play(i, at(i));
@@ -114,47 +126,86 @@ async function playNow(i) {
   try { const e = await one(`NextUp?seriesId=${i.Id}&`) || await one(`${i.Id}/Episodes?isMissing=false&`); e ? Video.play(e, at(e)) : open(i); } catch { toast('Der Server antwortet nicht.'); }
 }
 
+// ------------------------------------------------------------------ settings lines and panels
+const line = (title, note, control) => h('label', {className: 'set'}, h('span', {}, title, note && h('small', {}, note)), control);
+const select = (value, list, onchange) => { const s = h('select', {onchange: () => onchange(s.value)}, ...list.map(([v, t]) => h('option', {value: v}, t))); s.value = value; return s; };
+const part = (title, ...lines) => h('section', {className: 'part'}, title && h('h2', {}, title), h('div', {}, ...lines));
+/** Panel over the page. `menu`: rows [label, action, class]; `ask`: a question; `enter`: one line of text. */
+function panel(title, ...body) {
+  const d = h('dialog', {onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); }}, h('div', {}, h('h2', {}, title), ...body));
+  document.body.append(d); d.showModal();
+  return d;
+}
+function menu(title, note, rows) {
+  const d = panel(title, note && h('p', {}, note), h('div', {className: 'rows'}, ...rows.filter(Boolean).map(([t, run, tone]) => h('button', {className: 'set ' + (tone || ''), onclick: () => { d.close(); run(); }}, t))));
+}
+function ask(title, text, yes, run) {
+  const d = panel(title, h('p', {}, text), h('div', {className: 'head'}, pill('Abbrechen', () => d.close()), pill(yes, () => { d.close(); run(); }, true)));
+}
+function enter(title, {note, hint = '', value = '', type = 'text', max = 80, yes = 'Speichern', empty, check = () => ''}, run) {
+  const f = h('input', {className: 'field', type, value, placeholder: hint, maxLength: max, required: !empty, ariaLabel: title, autocomplete: type === 'password' ? 'new-password' : 'off'}), bad = h('p', {className: 'bad', role: 'alert'});
+  const d = panel(title, note && h('p', {}, note), h('form', {onsubmit: e => {
+    e.preventDefault();
+    const t = type === 'password' ? f.value : f.value.trim(), no = !t && !empty ? 'Bitte etwas eingeben.' : check(t);
+    if (no) { bad.textContent = no; return; }
+    d.close(); run(t);
+  }}, f, bad, h('div', {className: 'head'}, h('button', {type: 'button', className: 'pill', onclick: () => d.close()}, 'Abbrechen'), h('button', {className: 'pill on'}, yes))));
+  f.focus();
+}
+/** Opens Jellyfin's own web page in the normal browser; the shells pass _blank links on. */
+const web = path => h('a', {href: `${S.server}/web/#/${path}`, target: '_blank', rel: 'noopener'}).click();
+/** Signs in another device that shows a code. */
+const quick = () => enter('Quick Connect', {note: 'Gib den 6-stelligen Code ein, den das andere Gerät beim Anmelden zeigt.', hint: '000000', max: 7, yes: 'Freigeben', check: t => /^\d{6}$/.test(t.replace(/\s/g, '')) ? '' : 'Der Code besteht aus genau 6 Ziffern.'}, async t => {
+  try { toast(await api('/QuickConnect/Authorize?code=' + t.replace(/\s/g, ''), {method: 'POST'}) === false ? 'Code ungültig oder abgelaufen.' : 'Gerät angemeldet.'); }
+  catch (e) { toast(e.status === 400 || e.status === 404 ? 'Code ungültig oder abgelaufen.' : e.status ? 'Quick Connect ist auf dem Server ausgeschaltet.' : 'Server nicht erreichbar.'); }
+});
+
 // ------------------------------------------------------------------ pages: each returns its elements
 const byName = 'sortBy=SortName', SORT = {Name: byName, Neu: 'sortBy=DateCreated&sortOrder=Descending', Bewertung: 'sortBy=CommunityRating&sortOrder=Descending'};
 const pages = {
-  async home() {
-    const scope = await musicScope();
-    const [resume, next, played, movies, series, albums, seen] = await Promise.all([
-      api(`/UserItems/Resume?userId=${S.user}&limit=16&includeItemTypes=Movie,Episode${FIELDS}`).then(r => r.Items),
-      api(`/Shows/NextUp?userId=${S.user}&limit=16&enableResumable=false${FIELDS}`).then(r => r.Items),
-      items('includeItemTypes=Episode&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=60&enableImages=false'),
-      items('includeItemTypes=Movie&limit=20&' + SORT.Neu), items('includeItemTypes=Series&limit=20&' + SORT.Neu), items('includeItemTypes=MusicAlbum&limit=20&' + SORT.Neu + scope),
-      items('includeItemTypes=Movie,Episode&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=1').then(r => r[0], () => null)]);
-    const like = seen ? await api(`/Items/${seen.SeriesId || seen.Id}/Similar?userId=${S.user}&limit=20${FIELDS}`).then(r => r.Items, () => []) : [];
-    const last = {};
-    for (const e of played) last[e.SeriesId] = last[e.SeriesId] || e.UserData.LastPlayedDate || '';
-    const top = [...movies, ...series].filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7);
-    return [top.length && slides(top), row('Weiterschauen', Logic.merge(resume, next, last, 16), 'wide'), seen && row(`Weil du ${seen.SeriesName || seen.Name} gesehen hast`, like, 'poster'),
-      row('Neu bei Filmen', movies, 'poster'), row('Neu bei Serien', series, 'poster'), row('Neue Alben', albums, 'square')];
+  async music(tab, sort = 'Name') {
+    const tabs = ['Für dich', 'Alben', 'Künstler', 'Playlists', 'Genres', 'Musikvideos', 'Hörbücher', 'Radio', 'Offline'], scope = tab === 'Offline' ? '' : await musicScope();
+    tab = tabs.includes(tab) ? tab : tabs[0];
+    const go = (...p) => { location.hash = '#/music/' + p.map(encodeURIComponent).join('/'); }, all = async () => { const l = await songs('sortBy=Random&limit=300', scope).catch(() => null); l ? Music.start(l, 0, true) : toast('Der Server antwortet nicht.'); };
+    const frame = (n, ...el) => [h('div', {className: 'head'}, h('h1', {}, 'Musik'), h('small', {}, n || ''), ...tabs.map(k => pill(k, () => go(k), k === tab))), ...el.flat()];
+    if (tab === 'Offline') return frame(Offline.map.size, Offline.page());
+    if (tab === 'Radio') return frame(0, radioPage());
+    if (tab === 'Für dich') {
+      const [last, fresh, lists] = await Promise.all([songs('filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=60', scope), items('includeItemTypes=MusicAlbum&limit=24&' + SORT.Neu + scope), items('includeItemTypes=Playlist&limit=24&sortBy=DateLastContentAdded&sortOrder=Descending')]);
+      const seen = new Set(), heard = last.filter(t => t.AlbumId && !seen.has(t.AlbumId) && seen.add(t.AlbumId)).slice(0, 20).map(t => ({...t, Type: 'MusicAlbum', Id: t.AlbumId, Name: t.Album, ImageTags: {Primary: t.AlbumPrimaryImageTag}, UserData: {}}));
+      return frame(0, h('div', {className: 'head'}, pill('Alles mischen', all, true, 'shuffle'), pill('Klang-Reise', journeyPanel, null, 'play')),
+        strip('Mixe für dich', MIXES.map((m, k) => tile(m[0], m[1], m.slice(3), () => { location.hash = '#/mix/' + k; }))), row('Zuletzt gehört', heard, 'square'), row('Neue Alben', fresh, 'square'), row('Deine Playlists', lists, 'square'));
+    }
+    if (tab === 'Genres') { const l = (await api(`/MusicGenres?userId=${S.user}&${byName}${scope}`)).Items; return frame(l.length, h('div', {className: 'head'}, ...l.map(g => pill(g.Name, () => { location.hash = `#/genre/Audio/${g.Id}/${encodeURIComponent(g.Name)}`; })))); }
+    if (tab === 'Hörbücher') { const l = await items(`includeItemTypes=AudioBook&${byName}`), on = l.filter(i => at(i) > 0); return frame(l.length, row('Weiterhören', on, 'square'), grid(l, 'square')); }
+    const by = {...SORT, Künstler: 'sortBy=AlbumArtist,SortName', Jahr: 'sortBy=ProductionYear,SortName&sortOrder=Descending'}, sorts = {Alben: ['Name', 'Neu', 'Künstler', 'Jahr'], Playlists: ['Name', 'Neu'], Musikvideos: ['Name', 'Neu']}[tab] || [];
+    const type = {Alben: 'MusicAlbum' + '&' + by[sort] + scope, Playlists: 'Playlist&' + by[sort], Musikvideos: 'MusicVideo&' + by[sort]}[tab], list = type ? await items('includeItemTypes=' + type) : (await api(`/Artists/AlbumArtists?userId=${S.user}&${byName}${scope}`)).Items;
+    return frame(list.length, h('div', {className: 'head'}, ...sorts.map(k => pill(k, () => go(tab, k), k === sort)), tab === 'Playlists' && pill('Neue Playlist', () => toPlaylist([]), null, 'plus')), grid(list, tab === 'Musikvideos' ? 'wide still' : 'square'));
   },
 
-  async list(type, sort = 'Name') {
-    const list = await items(`includeItemTypes=${type}&collapseBoxSetItems=false&${SORT[sort] || byName}`);
-    return [h('div', {className: 'head'}, h('h1', {}, type === 'Movie' ? 'Filme' : 'Serien'), h('small', {}, list.length), ...Object.keys(SORT).map(k => pill(k, () => { location.hash = `#/list/${type}/${k}`; }, k === sort))), grid(list, 'poster')];
+  async mix(k) {
+    const m = MIXES[k] || MIXES[0], l = await songs(m[2], await musicScope()), t = tile(m[0], '', m.slice(3), () => Music.start(l, 0)); t.inert = true;
+    return [h('section', {className: 'album'}, t, h('div', {}, h('h1', {}, m[0]), h('p', {}, m[1]), h('p', {className: 'mute'}, [l.length + ' Titel', dur(l)].filter(Boolean).join(' · ')), h('div', {className: 'head'}, pill('Abspielen', () => Music.start(l, 0), true, 'play'), pill('Zufall', () => Music.start(l, 0, true), null, 'shuffle'), l.length > 0 && pill('Als Playlist speichern', () => toPlaylist(l.map(x => x.Id)), null, 'plus')))), trackList(l)];
   },
 
-  async music(tab = 'Alben') {
-    const tabs = {Alben: 'MusicAlbum', Playlists: 'Playlist', Künstler: ''}, scope = await musicScope(), u = `/Artists/AlbumArtists?userId=${S.user}&${byName}${scope}`;
-    tab = tab in tabs ? tab : 'Alben';
-    const list = tabs[tab] ? await items(`includeItemTypes=${tabs[tab]}&${byName}${tab === 'Alben' ? scope : ''}`) : (await api(u)).Items;
-    return [h('div', {className: 'head'}, h('h1', {}, 'Musik'), h('small', {}, list.length), ...Object.keys(tabs).map(k => pill(k, () => { location.hash = '#/music/' + encodeURIComponent(k); }, k === tab)),
-      pill('Alles mischen', async () => { const l = await items('includeItemTypes=Audio&sortBy=Random&limit=300' + scope).catch(() => null); l ? Music.start(l, 0, true) : toast('Der Server antwortet nicht.'); }, null, 'shuffle')), grid(list, 'square')];
+  async genre(type, id, name) {
+    if (type !== 'Audio') { const l = await items(`includeItemTypes=Movie,Series&genreIds=${id}&${SORT.Bewertung}`); return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, l.length)), grid(l, 'poster')]; }
+    const scope = await musicScope(), [l, a] = await Promise.all([songs(`genreIds=${id}&sortBy=Random&limit=200`, scope), items(`includeItemTypes=MusicAlbum&genreIds=${id}&${byName}${scope}`)]);
+    return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, a.length + ' Alben'), pill('Zufall', () => Music.start(l, 0, true), true, 'shuffle')), row('Alben', a, 'square'), h('h2', {}, 'Lieder'), trackList(l.slice(0, 60))];
   },
 
   async search() {
     const scope = await musicScope();
     const out = h('div'), box = h('input', {type: 'search', className: 'field', placeholder: 'Filme, Serien, Musik', ariaLabel: 'Suche', value: S.term || '', oninput: () => run()});
     let ix, n = 0;
+    const said = S.said || [], genres = await api(`/Genres?userId=${S.user}&includeItemTypes=Movie,Series&${byName}`).then(r => r.Items, () => []), again = t => pill(t, () => { box.value = t; run(); });
+    const start = [said.length && h('section', {}, h('h2', {}, 'Zuletzt gesucht'), h('div', {className: 'head'}, ...said.map(again), icon('close', 'Verlauf löschen', () => { S.said = []; save(); route(); }))), h('section', {}, h('h2', {}, 'Genres'), h('div', {className: 'head'}, ...genres.map(g => pill(g.Name, () => { location.hash = `#/genre/Video/${g.Id}/${encodeURIComponent(g.Name)}`; }))))].filter(Boolean);
+    out.addEventListener('click', () => { const t = box.value.trim(); if (t.length > 1) { S.said = [t, ...(S.said || []).filter(x => x !== t)].slice(0, 8); save(); } }, true); // remembered once a hit was opened
     const load = Promise.all([items('includeItemTypes=Movie,Series&collapseBoxSetItems=false'), items('includeItemTypes=MusicAlbum,Audio' + scope), items('includeItemTypes=Playlist'), api(`/Artists/AlbumArtists?userId=${S.user}${scope}`).then(r => r.Items.map(i => ({...i, Type: 'MusicArtist'})))])
       .then(l => { ix = pages.ix = Logic.index(l.flat()); run(); }, () => out.replaceChildren(h('p', {className: 'mute'}, 'Der Server antwortet nicht.')));
     const run = () => {
       const q = S.term = box.value.trim(), g = ++n;
-      if (!q) return out.replaceChildren();
+      if (!q) return out.replaceChildren(...start);
       if (!ix) return out.replaceChildren(h('p', {className: 'mute'}, 'Suche wird vorbereitet'));
       const find = (t, k) => Logic.search(ix, q, t, k), songs = find(['Audio'], 12);
       const r = [row('Filme und Serien', find(['Movie', 'Series'], 20), 'poster'), songs.length && h('section', {}, h('h2', {}, 'Lieder'), ...songs.map((t, i) => trackRow(t, () => Music.start(songs, i)))),
@@ -164,20 +215,22 @@ const pages = {
       if (q.length > 2) setTimeout(async () => { // episodes: too many for the index, the server looks for them
         if (g !== n) return;
         const e = await items(`includeItemTypes=Episode&isMissing=false&limit=16&searchTerm=${encodeURIComponent(q)}`).catch(() => []);
-        if (g === n && e.length) { eps.replaceChildren(row('Folgen', e, 'wide still')); if (!r.length) out.firstChild.hidden = true; }
+        const who = await api(`/Persons?userId=${S.user}&searchTerm=${encodeURIComponent(q)}&limit=16`).then(x => x.Items, () => []);
+        if (g === n && (e.length || who.length)) { eps.replaceChildren(...[who.length && strip('Personen', who.map(p => circle({...p, PrimaryImageTag: (p.ImageTags || {}).Primary}))), row('Folgen', e, 'wide still')].filter(Boolean)); if (!r.length) out.firstChild.hidden = true; }
       }, 300);
     };
-    if (pages.ix) { ix = pages.ix; run(); } // the last one at once, the fresh one when it is here
+    if (pages.ix) ix = pages.ix;
+    run(); // the last one at once, the fresh one when it is here
     setTimeout(() => box.focus());
     return [box, out];
   },
 
-  settings() {
-    const line = (title, note, control) => h('label', {className: 'set'}, h('span', {}, title, note && h('small', {}, note)), control);
-    const select = (value, list, onchange) => { const s = h('select', {onchange: () => onchange(s.value)}, ...list.map(([v, t]) => h('option', {value: v}, t))); s.value = value; return s; };
+  admin: (...arg) => Admin.page(...arg),
+
+  async settings() {
+    const admin = await Admin.allowed();
     const choice = (k, title, list, note) => line(title, note, select(opt(k), list, v => put(k, typeof DEFAULTS[k] === 'number' ? +v : v)));
     const toggle = (k, title, note) => { const c = h('input', {type: 'checkbox', className: 'switch', checked: opt(k), onchange: () => put(k, c.checked)}); return line(title, note, c); };
-    const part = (title, ...lines) => h('section', {className: 'part'}, h('h2', {}, title), h('div', {}, ...lines));
     const langs = first => [['', first], ['de', 'Deutsch'], ['en', 'Englisch'], ['ja', 'Japanisch'], ['fr', 'Französisch'], ['es', 'Spanisch'], ['it', 'Italienisch'], ['tr', 'Türkisch'], ['ar', 'Arabisch']];
     return [h('div', {className: 'settings'}, h('h1', {}, 'Einstellungen'),
       part('Video', choice('quality', 'Qualität', [[0, 'Original'], [1080, 'Bis 1080p'], [720, 'Bis 720p'], [480, 'Bis 480p']], 'Kleiner hilft bei langsamer Verbindung, der Server rechnet dann um'),
@@ -185,11 +238,23 @@ const pages = {
         choice('subs', 'Untertitel', [['', 'Wie am Server eingestellt'], ['forced', 'Nur erzwungene'], ['always', 'Immer'], ['off', 'Aus']]),
         choice('subLang', 'Untertitelsprache', langs('Egal'), 'Gilt für „Nur erzwungene“ und „Immer“'),
         toggle('autoplay', 'Nächste Folge automatisch', 'Am Ende einer Folge startet die nächste von allein'),
+        toggle('still', '„Schaust du noch?“', 'Fragt nach vier Folgen ohne Tastendruck nach'),
         choice('intro', 'Intro überspringen', [['button', 'Knopf zeigen'], ['auto', 'Automatisch'], ['off', 'Aus']])),
-      part('Musik', toggle('similar', 'Danach ähnliche Titel', 'Nach der Warteschlange läuft ein passender Mix weiter'),
-        line('Einschlaftimer', 'Hält Musik und Video nach dieser Zeit an', select(sleep.min, [[0, 'Aus'], [15, '15 Minuten'], [30, '30 Minuten'], [45, '45 Minuten'], [60, '1 Stunde'], [90, '1½ Stunden']], v => sleep(+v)))),
-      part('Darstellung', h('div', {className: 'set'}, h('span', {}, 'Größe'), ...sizer()), toggle('slides', 'Großes Bild wechselt', 'Die Startseite zeigt alle neun Sekunden einen anderen Titel')),
-      part('Konto', h('div', {className: 'set'}, h('span', {}, S.name || '', h('small', {}, S.server.replace(/^https?:\/\//, ''))), h('button', {className: 'pill', onclick: logout}, 'Abmelden'))),
+      part('Musik', choice('fade', 'Überblenden', [[0, 'Aus'], [3, '3 Sekunden'], [6, '6 Sekunden'], [9, '9 Sekunden'], [12, '12 Sekunden']], 'Nie innerhalb eines Albums, dort geht es immer lückenlos weiter'),
+        choice('gain', 'Gleiche Lautstärke', [['', 'Aus'], ['track', 'Jedes Lied'], ['album', 'Ganzes Album']], 'Laute Lieder werden leiser'),
+        h('button', {className: 'set', onclick: soundPanel}, h('span', {}, 'Klang', h('small', {}, 'Equalizer mit fünf Reglern')), svg('fwd')),
+        toggle('similar', 'Danach ähnliche Titel', 'Nach der Warteschlange läuft ein passender Mix weiter'),
+        h('button', {className: 'set', onclick: () => enter('Gemini-Schlüssel', {note: 'Damit übersetzt Google Gemini die Liedtexte, auch Dialekte. Den kostenlosen Schlüssel gibt es bei aistudio.google.com. Nur die Liedzeilen werden gesendet. Leer lassen schaltet es aus.', type: 'password', max: 200, empty: true}, k => { S.gemini = k.trim(); save(); route(); })}, h('span', {}, 'Liedtext übersetzen mit Gemini', h('small', {}, S.gemini ? 'An' : 'Aus, übersetzt wird mit Google')), svg('fwd')),
+        line('Einschlaftimer', 'Hält Musik und Video nach dieser Zeit an', select(sleep.min, [[0, 'Aus'], [15, '15 Minuten'], [30, '30 Minuten'], [45, '45 Minuten'], [60, '1 Stunde'], [90, '1½ Stunden']], v => sleep(+v))),
+        h('button', {className: 'set', onclick: () => Alarm.panel()}, h('span', {}, 'Wecker', h('small', {}, opt('alarm') ? `${opt('alarm')} Uhr · ${Alarm.days[opt('alarmDays')]}` : 'Aus')), svg('fwd'))),
+      part('Kinder und Spoiler', line('Altersfreigabe', 'Zeigt nur Filme und Serien bis zu diesem Alter. Lockern geht nur mit der PIN.', select(Kids.max, Kids.LEVELS, v => Kids.set(+v))),
+        S.pin && h('button', {className: 'set', onclick: () => Kids.change()}, h('span', {}, 'PIN ändern'), svg('fwd')),
+        toggle('spoiler', 'Spoilerschutz', 'Ungesehene Folgen: unscharfes Bild, keine Beschreibung')),
+      part('Darstellung', h('div', {className: 'set'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'set', onclick: rowPanel}, h('span', {}, 'Reihen der Startseite', h('small', {}, 'Ein- und ausschalten, sortieren')), svg('fwd')),
+        toggle('theme', 'Titelmusik', 'Spielt auf der Seite eines Films oder einer Serie leise deren Musik, wenn es sie gibt'), toggle('slides', 'Großes Bild wechselt', 'Die Startseite zeigt alle neun Sekunden einen anderen Titel')),
+      part('Konto', h('div', {className: 'set'}, h('span', {}, S.name || '', h('small', {}, S.server.replace(/^https?:\/\//, ''))), h('button', {className: 'pill', onclick: logout}, 'Abmelden')),
+        h('button', {className: 'set', onclick: quick}, h('span', {}, 'Quick Connect', h('small', {}, 'Ein anderes Gerät mit seinem Code anmelden')), svg('fwd')),
+        admin && h('a', {className: 'set', href: '#/admin'}, h('span', {}, 'Server verwalten', h('small', {}, 'Bibliotheken, Benutzer, Plugins, Aufgaben')), svg('fwd'))),
       h('small', {}, 'Fire Free für ' + DEVICE + ' · Version ' + VERSION))];
   },
 
@@ -198,26 +263,37 @@ const pages = {
     const fav = liked(i), seen = flag(i, 'Gesehen', 'check', !!u.Played, '/UserPlayedItems');
     if (['MusicAlbum', 'Playlist'].includes(i.Type)) {
       const l = i.Type === 'Playlist' ? (await api(`/Playlists/${id}/Items?userId=${S.user}`)).Items : await items(`parentId=${id}&includeItemTypes=Audio&sortBy=ParentIndexNumber,IndexNumber,SortName`);
-      return [album(i, sub(i), l, fav), h('div', {className: 'tracks'}, ...l.map((t, k) => trackRow(t, () => Music.start(l, k), i.Type === 'Playlist' ? null : t.IndexNumber || k + 1)))];
+      const drop = t => [['Aus dieser Playlist entfernen', async () => { if (await change('DELETE', `/Playlists/${id}/Items?entryIds=${t.PlaylistItemId}`, 'Entfernt')) route(); }, 'bad']];
+      return [album(i, sub(i), l, fav), trackList(l, i.Type !== 'Playlist', i.Type === 'Playlist' && drop)];
     }
     if (i.Type === 'MusicArtist') {
       const [l, songs] = await Promise.all([items(`albumArtistIds=${id}&includeItemTypes=MusicAlbum&sortBy=ProductionYear&sortOrder=Descending`), items(`artistIds=${id}&includeItemTypes=Audio&${byName}&limit=500`)]);
-      return [album(i, 'Künstler', songs, fav), grid(l, 'square'), h('h2', {}, 'Lieder'), h('div', {className: 'tracks'}, ...songs.map((t, k) => trackRow(t, () => Music.start(songs, k))))];
+      return [album(i, 'Künstler', songs, fav), row('Alben', l, 'square'), i.Overview && h('section', {}, h('h2', {}, 'Über ' + i.Name), h('p', {className: 'about'}, i.Overview)), h('section', {}, h('h2', {}, 'Lieder'), trackList(songs))];
     }
+    if (i.Type === 'AudioBook') {
+      const c = i.Chapters || [], go = s => { Music.start([i], 0); if (s) Music.a.currentTime = s; };
+      return [h('section', {className: 'album'}, img(cover(i, 480)), h('div', {}, h('h1', {}, i.Name), h('p', {}, (i.Artists || []).join(', ') || i.AlbumArtist || ''), h('p', {className: 'mute'}, [i.ProductionYear, length(Math.round((i.RunTimeTicks || 0) / TICKS / 60)), c.length && c.length + ' Kapitel'].filter(Boolean).join(' · ')),
+        h('div', {className: 'head'}, pill(at(i) ? 'Weiterhören ab ' + Logic.time(at(i)) : 'Anhören', () => go(at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => go(0)), fav, seen))), i.Overview && h('p', {className: 'about'}, i.Overview),
+        c.length > 0 && h('section', {}, h('h2', {}, 'Kapitel'), ...c.map((x, k) => h('button', {className: 'track hit', onclick: () => go(x.StartPositionTicks / TICKS)}, h('span', {className: 'n'}, k + 1), h('span', {className: 'tt'}, h('b', {}, x.Name || 'Kapitel ' + (k + 1))), h('span', {className: 'time'}, Logic.time(x.StartPositionTicks / TICKS)))))];
+    }
+    if (!(await Kids.filter([i])).length) return [h('div', {className: 'empty'}, h('h2', {}, 'Dieser Titel ist gesperrt'), h('p', {className: 'mute'}, 'Er passt nicht zur eingestellten Altersfreigabe.'))];
+    if (/^(Movie|Series)$/.test(i.Type)) Theme.play(i);
     if (i.Type === 'Series') {
-      const [eps, next] = await Promise.all([api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=false${FIELDS}`).then(r => r.Items), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0])]);
+      const [eps, next, like] = await Promise.all([api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=false${FIELDS}`).then(r => r.Items), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0]), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
       const now = next || eps.find(e => !e.UserData.Played) || eps[0], box = h('div', {className: 'episodes'}), seasons = [...new Set(eps.map(e => e.SeasonId))], tabs = h('div', {className: 'head'});
       const show = s => {
         tabs.replaceChildren(...seasons.map(x => { const e = eps.find(y => y.SeasonId === x); return pill(e.SeasonName || 'Staffel ' + e.ParentIndexNumber, () => show(x), x === s); }));
-        box.replaceChildren(...eps.filter(e => e.SeasonId === s).map(e => h('button', {className: 'episode', onclick: () => Video.play(e, at(e))}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
-          h('span', {}, h('b', {}, `${e.IndexNumber ?? ''}. ${e.Name}`), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, e.Overview || '')))));
+        const list = eps.filter(e => e.SeasonId === s), all = list.every(e => e.UserData.Played);
+        tabs.append(h('span', {className: 'grow'}), pill(all ? 'Staffel ungesehen' : 'Staffel gesehen', () => ask(all ? 'Staffel als ungesehen markieren?' : 'Staffel als gesehen markieren?', `Das gilt für ${list.length} Folgen.`, 'Markieren', async () => { if (await change(all ? 'DELETE' : 'POST', `/UserPlayedItems/${s}?userId=${S.user}`)) route(); }), null, 'check'));
+        box.replaceChildren(...list.map(e => h('button', {className: 'episode' + (veiled(e) ? ' veil' : ''), oncontextmenu: x => { x.preventDefault(); itemMenu(e); }, onclick: () => Video.play(e, at(e))}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
+          h('span', {}, h('b', {}, `${e.IndexNumber ?? ''}. ${e.Name}`), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
       };
       if (now) show(now.SeasonId);
-      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), fav, seen]), tabs, box];
+      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), tabs, box, castRow(i), await extras(i), row('Ähnliche Serien', like, 'poster')];
     }
     if (i.Type === 'BoxSet') return [heroBox(i, [fav]), grid(await items(`parentId=${id}&${byName}`), 'poster')];
     const like = await api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []);
-    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), fav, seen]), row('Ähnliche Titel', like, 'poster')];
+    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))]), castRow(i), chapterRow(i), await extras(i), row('Ähnliche Titel', like, 'poster')];
   },
 };
 
@@ -253,8 +329,8 @@ function slides(list) {
   }, 9000);
   return box;
 }
-const album = (i, line, songs, fav) => h('section', {className: 'album'}, img(cover(i, 480)), h('div', {}, h('h1', {}, i.Name), h('p', {}, line), h('p', {className: 'mute'}, [i.ProductionYear, songs.length + ' Titel'].filter(Boolean).join(' · ')),
-  h('div', {className: 'head'}, pill('Abspielen', () => Music.start(songs, 0), true, 'play'), pill('Zufall', () => Music.start(songs, 0, true), null, 'shuffle'), fav)));
+const album = (i, line, songs, fav) => h('section', {className: 'album'}, img(cover(i, 480)), h('div', {}, h('h1', {}, i.Name), h('p', {}, line), h('p', {className: 'mute'}, [i.ProductionYear, songs.length + ' Titel', dur(songs)].filter(Boolean).join(' · ')),
+  h('div', {className: 'head'}, pill('Abspielen', () => Music.start(songs, 0), true, 'play'), pill('Zufall', () => Music.start(songs, 0, true), null, 'shuffle'), fav, icon('more', 'Mehr', () => itemMenu(i)))));
 
 // ------------------------------------------------------------------ sign-in
 function login() {
@@ -301,11 +377,11 @@ size(0);
 const sizer = () => [icon('minus', 'Kleiner', () => size(-1)), h('output', {className: 'size', value: S.size + ' %'}), icon('plus', 'Größer', () => size(1))];
 /** Pauses everything after that many minutes, 0 = off. */
 function sleep(min) {
-  clearTimeout(sleep.t); sleep.min = min;
+  clearTimeout(sleep.t); sleep.min = min; sleep.end = false; sleep.at = Date.now() + min * 60000;
   if (min) sleep.t = setTimeout(() => { sleep.min = 0; Music.pause(); if (Video.v) Video.v.pause(); }, min * 60000);
 }
 sleep.min = 0;
-async function logout() { await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; pages.ix = scoped = null; Music.pause(); save(); route(); }
+async function logout() { await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
 function me() {
   const menu = h('div', {id: 'me', popover: 'auto'}, h('b', {}, S.name || ''), h('small', {}, S.server.replace(/^https?:\/\//, '')),
     h('div', {className: 'sizes'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'pill', onclick: () => { menu.hidePopover(); logout(); }}, 'Abmelden'));
@@ -318,17 +394,18 @@ if (shell) {
   document.body.classList.add('shell');
   document.body.append(h('div', {id: 'win'}, ...[['min', 'Minimieren'], ['max', 'Maximieren'], ['close', 'Schließen']].map(([m, t]) => h('button', {title: t, ariaLabel: t, tabIndex: -1, onclick: () => shell.postMessage(m)}, svg(m)))));
   addEventListener('mousedown', e => {
-    if (e.button || e.clientY > 84 * S.size / 100 || document.fullscreenElement || e.target.closest('button,a,input,select,nav,[popover]')) return;
+    if (e.button || e.clientY > 84 * S.size / 100 || document.fullscreenElement || e.target.closest('button,a,input,select,nav,dialog,[popover]')) return;
     e.preventDefault(); shell.postMessage(e.detail === 2 ? 'max' : e.clientY < 5 ? 'top' : 'move');
   });
 }
 let turn = 0;
 async function route() {
   const page = document.getElementById('page'), top = document.getElementById('top'), g = ++turn, [, name = 'home', ...arg] = location.hash.split('/').map(decodeURIComponent);
-  Music.open(false);
+  Music.open(false); Theme.stop();
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
   const signed = !!(S.server && S.token);
   top.replaceChildren(h('a', {className: 'logo', href: '#/home'}, 'fire free'), ...(signed ? [h('nav', {}, ...TABS.map(([t, u]) => h('a', {href: u, ariaCurrent: (location.hash || '#/home').startsWith(u) ? 'page' : null}, t))),
-    h('a', {className: 'round', href: '#/search', title: 'Suche', ariaLabel: 'Suche'}, svg('search')),
+    icon('cast', 'Fernbedienung', () => Remote.choose()), h('a', {className: 'round', href: '#/search', title: 'Suche', ariaLabel: 'Suche'}, svg('search')),
     h('a', {className: 'round', href: '#/settings', title: 'Einstellungen', ariaLabel: 'Einstellungen'}, svg('gear')), ...me()] : []));
   if (!signed) { page.replaceChildren(login()); return; }
   const old = page.dataset.at === location.hash ? scrollY : 0;
@@ -338,7 +415,7 @@ async function route() {
     if (g !== turn) return;
     page.replaceChildren(...el.filter(Boolean)); page.dataset.at = location.hash; scrollTo(0, old);
   } catch (e) {
-    if (g === turn && S.token) page.replaceChildren(h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, e.status ? e.message : S.server), pill('Erneut versuchen', route, true)));
+    if (g === turn && S.token) page.replaceChildren(h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, e.status ? e.message : S.server), pill('Erneut versuchen', route, true), Offline.map.size > 0 && pill('Offline-Musik', () => { location.hash = '#/music/Offline'; })));
   }
 }
 addEventListener('scroll', () => document.body.classList.toggle('down', scrollY > 60), {passive: true});
@@ -346,14 +423,16 @@ addEventListener('hashchange', () => { if (Video.v) Video.close(); else route();
 addEventListener('pagehide', () => { if (Video.src) fetch(S.server + '/Sessions/Playing/Stopped', {method: 'POST', keepalive: true, headers: {Authorization: auth(), 'Content-Type': 'application/json'}, body: JSON.stringify(Video.state())}); });
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && /^[-+=0]$/.test(e.key)) { e.preventDefault(); return size(e.key === '0' ? null : e.key === '-' ? -1 : 1); }
+  if (document.querySelector('dialog[open]')) return; // Escape closes the panel by itself
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return;
   const v = Video.v, m = v || Music.a;
   if (e.ctrlKey && e.key === 'f' || e.key === '/') { e.preventDefault(); location.hash = '#/search'; return; }
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { if (v) Video.toggle(); else if (Music.t) Music.toggle(); else return; }
+  else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowRight') Music.next(); else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowLeft') Music.back();
   else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') v.currentTime -= 10; else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
+  else if (e.key === '?') keys(); else if (v && e.key === 'n') Video.playNext(); else if (v && (e.key === '<' || e.key === '>')) Video.faster(e.key === '>' ? 1 : -1); else if (v && e.key === 'p') Video.pip(); else if (v && e.key === 'i') Video.stats();
   else if (v && e.key === 'f') full(); else if (e.key === 'm') m.muted = !m.muted;
   else if (e.key === 'Escape') { if (v) { if (!document.fullscreenElement) Video.close(); } else Music.open(false); } else return;
   if (v) Video.wake();
   e.preventDefault();
 });
-route();

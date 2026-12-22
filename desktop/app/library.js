@@ -1,0 +1,140 @@
+'use strict';
+// Menus on songs, albums and films, playlists, mixes, the sound journey, radio stations and "play on another device"
+const failed = () => toast('Das hat nicht geklappt.'), q = encodeURIComponent, TRACKS = '&fields=Genres,Chapters';
+const songs = (query, scope = '') => api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=Audio${TRACKS}&${query}${scope}`).then(r => r.Items);
+/** Runs a change on the server; true when it worked. */
+const change = async (method, path, ok, body) => { try { const r = await api(path, {method, body}); if (ok) toast(ok); return r || true; } catch { failed(); return false; } };
+
+/** The songs of an album, artist or playlist. */
+const tracksOf = i => i.Type === 'Playlist' ? api(`/Playlists/${i.Id}/Items?userId=${S.user}${TRACKS}`).then(r => r.Items.filter(t => t.Type === 'Audio')) : i.Type === 'MusicArtist' ? songs(`artistIds=${i.Id}&limit=500&${byName}`) : i.Type === 'Audio' ? Promise.resolve([i]) : songs(`parentId=${i.Id}&sortBy=ParentIndexNumber,IndexNumber,SortName`);
+async function setFav(i, on) { if (await change(on ? 'POST' : 'DELETE', `/UserFavoriteItems/${i.Id}?userId=${S.user}`, on ? 'Zu Favoriten hinzugefügt' : 'Aus Favoriten entfernt')) i.UserData = {...i.UserData, IsFavorite: on}; }
+const favRow = i => { const on = !!(i.UserData || {}).IsFavorite; return [on ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', () => setFav(i, !on)]; };
+async function radio(i) {
+  toast('Radio wird gestartet …');
+  const r = await api(`/Items/${i.Id}/InstantMix?userId=${S.user}&limit=100${TRACKS}`).catch(() => null);
+  r && r.Items.length ? Music.start(r.Items, 0) : toast('Dafür gibt es kein Radio.');
+}
+const trackActions = t => [['Als Nächstes abspielen', () => Music.add([t], true)], ['Zur Warteschlange hinzufügen', () => Music.add([t])], t.AlbumId && ['Zum Album', () => open({Id: t.AlbumId})],
+  ...(t.ArtistItems || []).slice(0, 4).map(a => [t.ArtistItems.length > 1 ? 'Zu ' + a.Name : 'Zum Künstler', () => open(a)]), favRow(t), ['Zur Playlist hinzufügen', () => toPlaylist([t.Id])], ['Radio starten', () => radio(t)], Offline.row([t])];
+/** Menu of anything with a cover: right click on a card, or the dots on its page. */
+function itemMenu(i) {
+  const u = i.UserData || {}, music = /^(MusicAlbum|MusicArtist|Playlist)$/.test(i.Type), all = f => async () => { const l = await tracksOf(i).catch(() => null); l ? f(l) : failed(); };
+  if (i.Type === 'Audio') return menu(i.Name, (i.Artists || []).join(', '), trackActions(i));
+  if (music) return menu(i.Name, sub(i), [['Abspielen', all(l => Music.start(l, 0))], ['Zufällig abspielen', all(l => Music.start(l, 0, true))], ['Als Nächstes abspielen', all(l => Music.add(l, true))], ['Zur Warteschlange hinzufügen', all(l => Music.add(l))],
+    favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Offline speichern', all(l => Offline.add(l))], ['Radio starten', () => radio(i)],
+    i.Type === 'Playlist' && ['Umbenennen', () => enter('Playlist umbenennen', {value: i.Name, yes: 'Umbenennen'}, async n => { if (await change('POST', '/Playlists/' + i.Id, 'Umbenannt', {Name: n})) route(); })],
+    i.Type === 'Playlist' && ['Playlist löschen', () => ask(`„${i.Name}“ löschen?`, 'Die Playlist wird vom Server gelöscht. Die Lieder selbst bleiben. Das lässt sich nicht rückgängig machen.', 'Löschen', async () => { if (await change('DELETE', '/Items/' + i.Id, 'Playlist gelöscht')) { pages.ix = null; location.hash.includes(i.Id) ? location.hash = '#/music/Playlists' : route(); } }), 'bad']]);
+  if (!/^(Movie|Series|Episode|MusicVideo|Video)$/.test(i.Type)) return open(i);
+  const seen = on => async () => { if (await change(on ? 'POST' : 'DELETE', `/UserPlayedItems/${i.Id}?userId=${S.user}`, on ? 'Als gesehen markiert' : 'Als ungesehen markiert')) route(); };
+  menu(i.SeriesName || i.Name, i.SeriesName ? sub(i) : String(i.ProductionYear || ''), [[at(i) ? 'Fortsetzen' : 'Abspielen', () => playNow(i)], at(i) > 0 && ['Von vorn', () => Video.play(i, 0)], i.Type !== 'MusicVideo' && ['Details', () => open(i.Type === 'Episode' ? {Id: i.SeriesId} : i)],
+    favRow(i), /^(Movie|Series)$/.test(i.Type) && [u.Likes ? 'Aus „Später ansehen“ entfernen' : 'Später ansehen', async () => { if (await setLater(i, !u.Likes)) route(); }], u.Played ? ['Als ungesehen markieren', seen(false)] : ['Als gesehen markieren', seen(true)],
+    at(i) > 0 && ['Aus Weiterschauen entfernen', async () => { if (await change('POST', `/UserItems/${i.Id}/UserData?userId=${S.user}`, 'Aus Weiterschauen entfernt', {PlaybackPositionTicks: 0})) route(); }],
+    i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))]]);
+}
+/** "Später ansehen" is Jellyfin's like, as on phone and TV. */
+const setLater = (i, on) => change(on ? 'POST' : 'DELETE', `/UserItems/${i.Id}/Rating?userId=${S.user}${on ? '&likes=true' : ''}`, on ? 'Für später gemerkt' : 'Von der Liste genommen');
+
+async function toPlaylist(ids) {
+  const fresh = () => enter('Neue Playlist', {hint: 'Name der Playlist', yes: 'Erstellen'}, async n => { const r = await change('POST', '/Playlists', null, {Name: n, UserId: S.user, MediaType: 'Audio', Ids: ids.slice(0, 100)}); if (r && await into(r.Id, ids.slice(100))) { pages.ix = null; toast(`„${n}“ erstellt`); if (location.hash.includes('Playlists')) route(); } });
+  const into = async (id, l) => { for (let k = 0; k < l.length; k += 100) if (!await change('POST', `/Playlists/${id}/Items?userId=${S.user}&ids=${l.slice(k, k + 100)}`)) return false; return true; };
+  if (!ids.length) return fresh();
+  const l = await items('includeItemTypes=Playlist&sortBy=DateLastContentAdded&sortOrder=Descending').catch(() => null);
+  if (!l) return failed();
+  menu('Zur Playlist hinzufügen', '', [['Neue Playlist', fresh, 'ok'], ...l.map(p => [p.Name, async () => { if (await into(p.Id, ids)) toast(`Zu „${p.Name}“ hinzugefügt`); }])]);
+}
+async function trackInfo(t) {
+  const i = await api(`/Items/${t.Id}?userId=${S.user}`).catch(() => null), m = i && (i.MediaSources || [])[0], a = m && m.MediaStreams.find(s => s.Type === 'Audio');
+  if (!i) return failed();
+  const l = [['Album', i.Album], ['Jahr', i.ProductionYear], ['Genre', (i.Genres || []).join(', ')], ['Dauer', Logic.time((i.RunTimeTicks || 0) / TICKS)], ['Format', a && a.Codec.toUpperCase()], ['Bitrate', a && a.BitRate && Math.round(a.BitRate / 1000) + ' kbit/s'], ['Abtastrate', a && a.SampleRate && (a.SampleRate / 1000).toString().replace('.', ',') + ' kHz' + (a.BitDepth ? ' · ' + a.BitDepth + ' Bit' : '')], ['Kanäle', a && a.Channels], ['Dateigröße', m && m.Size && (m.Size / 1048576).toFixed(1).replace('.', ',') + ' MB'], ['Wiedergaben', (i.UserData || {}).PlayCount]];
+  panel(i.Name, h('div', {className: 'rows'}, ...l.filter(x => x[1]).map(([n, v]) => h('div', {className: 'set'}, h('span', {}, n), h('span', {className: 'val'}, v)))));
+}
+const sleepMenu = () => menu('Einschlaftimer', sleep.end ? 'Hält am Ende des Titels an' : sleep.min ? `Hält in ${Math.ceil((sleep.at - Date.now()) / 60000)} Min. an` : 'Hält Musik und Video an', [['Ende des Titels', () => { sleep(0); sleep.end = true; toast('Pausiert am Ende des Titels'); }], ...[15, 30, 45, 60, 90].map(m => [m + ' Minuten', () => { sleep(m); toast(`Pausiert in ${m} Minuten`); }]), (sleep.min || sleep.end) && ['Timer ausschalten', () => { sleep(0); toast('Der Timer ist aus.'); }, 'bad']]);
+
+// ------------------------------------------------------------------ mixes (the same as on the phone, PhoneAlbum.java)
+const decade = y => ['years=' + Array.from({length: 10}, (_, k) => y + k) + '&sortBy=Random&limit=100'];
+const MIXES = [['Lieblingssongs', 'Deine Favoriten', 'filters=IsFavorite&sortBy=DateCreated&sortOrder=Descending&limit=500', '#7A3BD6', '#E07ACF'], ['Meistgehört', 'Deine Dauerbrenner', 'filters=IsPlayed&sortBy=PlayCount&sortOrder=Descending&limit=100', '#E0503A', '#F2A65A'], ['Neu hinzugefügt', 'Frisch in deiner Sammlung', 'sortBy=DateCreated&sortOrder=Descending&limit=100', '#1E8C6E', '#7ED6B5'],
+  ['Nie gehört', 'Entdecke deine eigene Musik', 'filters=IsUnplayed&sortBy=Random&limit=100', '#2B5BE0', '#8FB0F5'], ['Zufallsmix', '100 Songs, jedes Mal neu', 'sortBy=Random&limit=100', '#8A2BE0', '#E07ACF'], ['Vergessene Perlen', 'Lange nicht mehr gehört', 'filters=IsPlayed&sortBy=DatePlayed&sortOrder=Ascending&limit=100', '#5A6270', '#B8C0CC'],
+  ['60er', 'Sechziger-Mix', ...decade(1960), '#C97A1E', '#F0C36A'], ['70er', 'Siebziger-Mix', ...decade(1970), '#B5562B', '#E8A06A'], ['80er', 'Achtziger-Mix', ...decade(1980), '#D02E7A', '#6A3BD6'], ['90er', 'Neunziger-Mix', ...decade(1990), '#1E9AD0', '#7A3BD6'], ['2000er', 'Nullerjahre-Mix', ...decade(2000), '#2BB07A', '#1E6BD0'], ['2010er', 'Zehnerjahre-Mix', ...decade(2010), '#E0A82B', '#E0503A'], ['2020er', 'Das Neueste', ...decade(2020), '#00A8A8', '#8A2BE0']];
+const tile = (name, note, [a, b], run) => { const e = h('button', {className: 'tile', onclick: run}, h('b', {}, name), h('small', {}, note)); e.style.background = `linear-gradient(135deg,${a},${b})`; return e; };
+const strip = (title, list) => list.length ? h('section', {className: 'row'}, h('h2', {}, title), h('div', {className: 'scroll tiles'}, ...list)) : null;
+
+const dur = l => { const m = Math.round(l.reduce((x, t) => x + (t.RunTimeTicks || 0), 0) / TICKS / 60); return m ? length(m) : ''; };
+const trackList = (l, numbered, extra) => h('div', {className: 'tracks'}, ...l.map((t, k) => trackRow(t, () => Music.start(l, k), numbered ? t.IndexNumber || k + 1 : null, extra && extra(t))));
+
+/** Sheet for the sound journey: mood, energy, decades, length. */
+function journeyPanel() {
+  const w = {mood: 'Gute Laune', min: 60, years: new Set()}, moods = Object.keys(Logic.MOODS), power = h('input', {type: 'range', min: 0, max: 100, value: 65, ariaLabel: 'Energie', oninput: () => fillBar(power)});
+  const chips = (list, on, run) => { const b = h('div', {className: 'head'}); const draw = () => b.replaceChildren(...list.map(([v, t]) => pill(t, () => { run(v); draw(); }, on(v)))); draw(); return b; };
+  fillBar(power);
+  const d = panel('Klang-Reise', h('p', {}, 'Stellt aus deiner Musik eine Reise zusammen, die langsam Fahrt aufnimmt.'),
+    h('h3', {}, 'Stimmung'), chips(moods.map(m => [m, m]), m => w.mood === m, m => { w.mood = m; power.value = Logic.MOODS[m][0] * 100; fillBar(power); }), h('h3', {}, 'Energie'), h('div', {className: 'line'}, 'Sanft', power, 'Kraftvoll'),
+    h('h3', {}, 'Zeitraum'), chips([1960, 1970, 1980, 1990, 2000, 2010, 2020].map(y => [y, (y < 2000 ? y - 1900 : y) + 'er']), y => w.years.has(y), y => w.years.has(y) ? w.years.delete(y) : w.years.add(y)), h('h3', {}, 'Länge'), chips([[30, '30 Min.'], [60, '1 Std.'], [120, '2 Std.']], m => w.min === m, m => { w.min = m; }),
+    h('div', {className: 'head'}, pill('Reise starten', async () => {
+      d.close(); toast('Klang-Reise wird zusammengestellt …');
+      const y = [...w.years].flatMap(x => Array.from({length: 10}, (_, k) => x + k)), pool = await songs('sortBy=Random&limit=600' + (y.length ? '&years=' + y : ''), await musicScope()).catch(() => null);
+      if (!pool) return failed();
+      const l = Logic.journey(pool, w.mood, power.value / 100, w.min);
+      if (l.length < 5) return toast('Dazu gibt es nicht genug Musik. Wähle weniger Zeiträume.');
+      Music.start(l, 0); Music.journey = true;
+    }, true, 'play')));
+}
+
+// ------------------------------------------------------------------ radio stations (radio-browser.info, the open list the phone uses too)
+const station = s => ({Id: s.stationuuid, Type: 'Radio', url: s.url_resolved || s.url, Name: s.name.trim(), Artists: [[s.countrycode, s.tags.split(',').slice(0, 2).join(', ')].filter(Boolean).join(' · ')]});
+function radioPage() {
+  const out = h('div'), box = h('input', {type: 'search', className: 'field', placeholder: 'Sender suchen, z. B. Jazz oder NDR', ariaLabel: 'Sender suchen'}), favs = () => S.stations || [];
+  const line = t => { const b = trackRow(t, () => Music.start([t], 0), null, [[favs().some(x => x.Id === t.Id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', () => { S.stations = favs().some(x => x.Id === t.Id) ? favs().filter(x => x.Id !== t.Id) : [...favs(), t]; save(); show(); }]], true); return b; };
+  let found = [], wait, n = 0;
+  const show = () => out.replaceChildren(...[favs().length && h('section', {}, h('h2', {}, 'Deine Sender'), ...favs().map(line)), h('section', {}, h('h2', {}, box.value.trim() ? 'Gefunden' : 'Beliebt in Deutschland'), ...(found.length ? found.map(line) : [h('p', {className: 'mute'}, 'Keine Sender gefunden.')]))].filter(Boolean));
+  const find = async () => {
+    const g = ++n, t = box.value.trim();
+    try {
+      const get = x => fetch('https://all.api.radio-browser.info/json/stations/search?order=clickcount&reverse=true&limit=60&hidebroken=true&' + x, {signal: AbortSignal.timeout(12000)}).then(r => r.json());
+      const l = (t ? await Promise.all([get('name=' + q(t)), get('tag=' + q(t.toLowerCase()))]) : [await get('countrycode=DE')]).flat(), seen = new Set();
+      if (g !== n) return;
+      found = l.filter(s => s.name.trim() && !/\.(m3u8?|pls)(\?|$)/i.test(s.url_resolved || s.url) && !seen.has(s.stationuuid) && seen.add(s.stationuuid)).map(station);
+    } catch { if (g !== n) return; found = []; toast('Die Senderliste ist gerade nicht erreichbar.'); }
+    show();
+  };
+  box.oninput = () => { clearTimeout(wait); wait = setTimeout(find, 350); };
+  find();
+  return [box, out];
+}
+
+// ------------------------------------------------------------------ another device plays, this one is the remote control
+const Remote = {
+  devices: () => api(`/Sessions?controllableByUserId=${S.user}&activeWithinSeconds=960`).then(l => l.filter(s => s.SupportsRemoteControl && s.DeviceId !== S.device)),
+  async pick(ids, from = 0, then) {
+    const l = await this.devices().catch(() => null);
+    if (!l) return failed();
+    menu('Abspielen auf …', l.length ? '' : 'Gerade ist kein anderes Gerät erreichbar. Öffne Fire Free oder Jellyfin auf dem Gerät.', l.map(s => [`${s.DeviceName} · ${s.Client}`, async () => {
+      if (!await change('POST', `/Sessions/${s.Id}/Playing?playCommand=PlayNow&itemIds=${ids}&startPositionTicks=${Math.round(from * TICKS)}`, 'Wird gestartet …')) return;
+      if (then) then();
+      this.show(s.Id);
+    }]));
+  },
+  async choose() {
+    const l = await this.devices().catch(() => null);
+    if (!l) return failed();
+    menu('Fernbedienung', l.length ? '' : 'Gerade ist kein anderes Gerät erreichbar.', l.map(s => [`${s.DeviceName} · ${s.NowPlayingItem ? s.NowPlayingItem.Name : 'es läuft nichts'}`, () => this.show(s.Id)]));
+  },
+  show(id) {
+    const send = (path, body) => change('POST', `/Sessions/${id}/${path}`, null, body), cmd = (Name, Arguments = {}) => send('Command', {Name, Arguments});
+    const name = h('p'), pos = h('span', {className: 'time'}), playB = icon('pause', 'Abspielen oder Pause', () => send('Playing/PlayPause')), vol = h('input', {type: 'range', min: 0, max: 100, value: 50, ariaLabel: 'Lautstärke', onchange: () => cmd('SetVolume', {Volume: vol.value}), oninput: () => fillBar(vol)});
+    let run = 0, held = false;
+    const bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { held = true; fillBar(bar); }, onchange: () => { held = false; send(`Playing/Seek?seekPositionTicks=${Math.round(bar.value * run)}`); }});
+    const step = s => send(`Playing/Seek?seekPositionTicks=${Math.max(0, Math.round(bar.value * run + s * TICKS))}`);
+    const d = panel('Fernbedienung', name, h('div', {className: 'line'}, pos, bar), h('div', {className: 'head center'}, icon('prev', 'Zurück', () => send('Playing/PreviousTrack')), icon('back10', '10 Sekunden zurück', () => step(-10)), playB, icon('fwd10', '30 Sekunden vor', () => step(30)), icon('next', 'Weiter', () => send('Playing/NextTrack'))),
+      h('div', {className: 'line'}, 'Lautstärke', vol), h('div', {className: 'head'}, pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
+    const look = async () => {
+      if (!d.isConnected) return clearInterval(t);
+      const s = (await api('/Sessions?controllableByUserId=' + S.user).catch(() => [])).find(x => x.Id === id), n = s && s.NowPlayingItem, p = s && s.PlayState || {};
+      name.textContent = !s ? 'Das Gerät ist nicht mehr erreichbar.' : `${s.DeviceName} · ${n ? (n.SeriesName ? n.SeriesName + ' – ' : '') + n.Name : 'es läuft nichts'}`;
+      run = n && n.RunTimeTicks || 0; setIcon(playB, p.IsPaused ? 'play' : 'pause');
+      if (!held) { bar.value = run ? (p.PositionTicks || 0) / run : 0; fillBar(bar); }
+      pos.textContent = run ? Logic.time((p.PositionTicks || 0) / TICKS) + ' / ' + Logic.time(run / TICKS) : '';
+      if (p.VolumeLevel != null && document.activeElement !== vol) { vol.value = p.VolumeLevel; fillBar(vol); }
+    };
+    const t = setInterval(look, 2000); look(); fillBar(vol); fillBar(bar);
+  },
+};

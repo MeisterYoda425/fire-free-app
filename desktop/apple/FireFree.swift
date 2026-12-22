@@ -47,7 +47,15 @@ final class AppFiles: NSObject, WKURLSchemeHandler {
 /// This window only ever shows the app.
 final class Guard: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(action.request.url?.scheme == "firefree" ? .allow : .cancel)
+        let url = action.request.url
+        if action.targetFrame == nil, let url, url.scheme == "http" || url.scheme == "https" { // links to the outside belong in the normal browser
+            #if os(macOS)
+            NSWorkspace.shared.open(url)
+            #else
+            UIApplication.shared.open(url)
+            #endif
+        }
+        decisionHandler(url?.scheme == "firefree" ? .allow : .cancel)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }

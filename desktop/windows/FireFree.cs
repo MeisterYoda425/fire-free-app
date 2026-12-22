@@ -85,7 +85,11 @@ sealed class Window : Form {
         c.Settings.IsZoomControlEnabled = false; // the page has its own size setting
         c.NavigationStarting += (s, e) => { if (new Uri(e.Uri).Host != Host) e.Cancel = true; }; // this window only ever shows the app
         c.WebMessageReceived += (s, e) => { string what = e.TryGetWebMessageAsString(); BeginInvoke((Action)(() => Page(what))); };
-        c.NewWindowRequested += (s, e) => e.Handled = true;
+        c.NewWindowRequested += (s, e) => { // links to the outside (Jellyfin's own web page) belong in the normal browser
+            e.Handled = true;
+            Uri u;
+            if (e.IsUserInitiated && Uri.TryCreate(e.Uri, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https")) System.Diagnostics.Process.Start(u.AbsoluteUri);
+        };
         c.ContainsFullScreenElementChanged += (s, e) => {
             if (c.ContainsFullScreenElement) {
                 before = WindowState;

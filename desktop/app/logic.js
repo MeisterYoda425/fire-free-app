@@ -80,6 +80,38 @@ const Logic = (() => {
   }
 
   /** "Weiterschauen": started items and next episodes in one row, one per series, the newer one wins. played: series id -> last watched. */
+  /** Age bucket (0, 6, 12, 16, 18) of an official rating, null for none or unreadable. */
+  function age(rating) {
+    const r = String(rating || '').trim().toUpperCase(), known = {G: 0, 'TV-Y': 0, 'TV-G': 0, ALL: 0, U: 0, 'TV-Y7': 6, PG: 6, 'TV-PG': 6, 'PG-13': 12, 'TV-14': 16, R: 16, 'NC-17': 18, 'TV-MA': 18, X: 18, XXX: 18};
+    if (r in known) return known[r];
+    if (/OHNE.*ALTER/.test(r)) return 0;
+    const m = r.match(/\d{1,2}/);
+    return m ? [0, 6, 12, 16, 18].find(a => +m[0] <= a) ?? 18 : null;
+  }
+  /** May this title be shown? Music, people and lists always; a title without any rating never while a limit is set. */
+  function allowed(max, i, series) {
+    if (max >= 99 || !/^(Movie|Series|Episode|Season|Video|Trailer|MusicVideo|Program|Recording)$/.test(i.Type)) return true;
+    const a = age(i.OfficialRating) ?? series ?? null;
+    return a !== null && a <= max;
+  }
+  /** Does the alarm ring now? time 'HH:MM', days all/work/end; two minutes of grace, in case the computer was busy. */
+  function alarm(time, days, now) {
+    if (!/^\d\d:\d\d$/.test(time || '')) return false;
+    const w = now.getDay(), late = now.getHours() * 60 + now.getMinutes() - time.slice(0, 2) * 60 - time.slice(3);
+    return late >= 0 && late < 2 && (days === 'work' ? w > 0 && w < 6 : days === 'end' ? w === 0 || w === 6 : true);
+  }
+  const season = d => d.getMonth() === 11 || d.getMonth() === 0, year = d => d.getMonth() ? d.getFullYear() : d.getFullYear() - 1;
+  /** Review of a year from play counts and the last date; counts are capped, because they cover all years. */
+  function review(list, y) {
+    const l = list.filter(i => new Date((i.UserData || {}).LastPlayedDate || 0).getFullYear() === y), n = i => Math.min(Math.max(1, i.UserData.PlayCount || 1), {Movie: 3, Episode: 2}[i.Type] || 200), min = i => (i.RunTimeTicks || 0) / 6e8 * n(i);
+    const of = t => l.filter(i => i.Type === t), songs = of('Audio'), films = of('Movie'), eps = of('Episode'), sum = x => Math.round(x.reduce((a, i) => a + min(i), 0));
+    const group = (x, id, name, item, count, unit) => { const m = new Map(); for (const i of x) { const k = name(i); if (!k) continue; const e = m.get(k) || {name: k, id: id(i), item: item(i), n: 0}; e.n += count(i); m.set(k, e); } return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(e => ({...e, note: unit(Math.round(e.n))})); };
+    const times = k => k === 1 ? '1-mal' : k + '-mal', artist = i => (i.ArtistItems || [])[0] || {};
+    return {count: l.length, music: sum(songs), watch: sum(films) + sum(eps), songs: songs.length, films: films.length, episodes: eps.length,
+      topSongs: group(songs, i => i.AlbumId, i => i.Name + (i.Artists && i.Artists[0] ? ' – ' + i.Artists[0] : ''), i => i, n, times), topArtists: group(songs, i => artist(i).Id, i => artist(i).Name, i => i, min, k => k + ' Minuten'),
+      topSeries: group(eps, i => i.SeriesId, i => i.SeriesName, i => ({Id: i.SeriesId, ImageTags: {Primary: i.SeriesPrimaryImageTag}}), () => 1, k => k === 1 ? '1 Folge' : k + ' Folgen'), topFilms: group(films, i => i.Id, i => i.Name, i => i, n, times)};
+  }
+
   function merge(resume, next, played, limit) {
     const best = new Map();
     const add = (item, date, started) => {
@@ -137,6 +169,106 @@ const Logic = (() => {
     else if (forced) l = l.filter(s => s.Language === heard.Language);
     return {audio, sub: l.length ? best(l).Index : -1};
   }
-  return {key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks};
+
+  // ---- music
+  /** Loudness: volume 0.05..1 from Jellyfin's gain in dB; loud songs get quieter, quiet ones stay (AudioLogic.gainFactor). mode: '' off, 'track', 'album' */
+  function gain(t, mode) {
+    const a = t.NormalizationGain, b = t.AlbumNormalizationGain, db = mode === 'album' ? b ?? a : a ?? b;
+    return mode && db != null && isFinite(db) ? Math.max(.05, Math.min(1, 10 ** (db / 20))) : 1;
+  }
+  /** Moves an entry of the queue; the playing one stays the playing one. */
+  function move(list, pos, from, to) {
+    const l = [...list], now = l[pos], [x] = l.splice(from, 1);
+    l.splice(to, 0, x);
+    return {list: l, pos: from === pos ? to : pos + (from < pos && to >= pos ? -1 : from > pos && to <= pos ? 1 : 0)};
+  }
+  /** Splits a line at its word times; every character lands in exactly one part. */
+  function cues(text, list) {
+    const c = list.filter(x => x.Start != null && x.Position < text.length).sort((a, b) => a.Position - b.Position);
+    return c.map((x, i) => ({text: text.slice(i ? x.Position : 0, i + 1 < c.length ? c[i + 1].Position : text.length), start: x.Start, end: x.End ?? (c[i + 1] || x).Start}));
+  }
+  // Klang-Reise (JourneyLogic.java): Jellyfin knows no tempo, so the energy of a song is guessed from its genres and year
+  const LOW = /ambient|klass|classic|piano|new age|chill|lounge|folk|acoustic|akust|soundtrack|score|singer|jazz|blues|instrumental/, MID = /pop|soul|funk|disco|reggae|indie|r&b|country|schlager|latin|world|ska/, HIGH = /rock|hip|rap|dance|electro|house|techno|punk|metal|edm|trance|drum|hard/;
+  const MOODS = {Ruhig: [.2, /ambient|klass|classic|piano|chill|lounge|folk|acoustic|akust|new age|jazz|instrumental|soundtrack/], Fokus: [.3, /ambient|klass|classic|instrumental|electro|jazz|piano|soundtrack|post|chill|lo-?fi/], 'Gute Laune': [.65, /pop|funk|disco|reggae|soul|dance|latin|schlager|ska|country/],
+    Party: [.85, /dance|hip|rap|pop|electro|house|disco|techno|r&b|latin/], Melancholie: [.3, /blues|folk|indie|singer|soul|alternative|acoustic|akust|klass|piano|goth/], Workout: [.9, /rock|metal|hip|rap|dance|electro|punk|house|techno|drum/]};
+  function energy(genres, year) {
+    const g = genres.toLowerCase(), l = [[LOW, .2], [MID, .55], [HIGH, .85]].filter(x => x[0].test(g)).map(x => x[1]);
+    return Math.max(0, Math.min(1, (l.length ? l.reduce((a, b) => a + b) / l.length : .5) + (year > 0 && year < 1970 ? -.08 : year >= 2010 ? .04 : 0)));
+  }
+  /** Songs for a mood, about `minutes` long, as a rising and falling arc of energy; no artist twice in a row if it can be avoided. */
+  function journey(pool, mood, peak, minutes, rnd = Math.random) {
+    const seen = new Set(), all = pool.map(t => { const min = (t.RunTimeTicks || 0) / 6e8, g = (t.Genres || []).join(' '), e = energy(g, t.ProductionYear || 0); return {t, min, e, by: (t.Artists || [])[0] || t.AlbumArtist || '', score: (MOODS[mood][1].test(g.toLowerCase()) ? .6 : 0) + 1 - 1.5 * Math.abs(e - peak) + .25 * rnd()}; })
+      .filter(c => c.min >= .5 && c.min <= 15 && !seen.has(c.t.Id) && seen.add(c.t.Id)).sort((a, b) => b.score - a.score);
+    const pick = [], per = {}, cap = Math.max(2, Math.floor(minutes / 12));
+    let sum = 0;
+    for (const pass of [0, 1]) for (const c of all) { if (sum >= minutes) break; if (pick.includes(c) || !pass && (per[c.by] || 0) >= cap) continue; per[c.by] = (per[c.by] || 0) + 1; pick.push(c); sum += c.min; }
+    const out = [], left = [...pick];
+    while (left.length) {
+      const f = pick.length < 2 ? 1 : out.length / (pick.length - 1), want = Math.max(0, Math.min(1, peak - .2 * (1 - Math.min(1, f / .6)) - .1 * Math.max(0, (f - .8) / .2))), last = out[out.length - 1];
+      const cost = c => Math.abs(c.e - want) + (last ? .5 * Math.abs(c.e - last.e) + (c.by === last.by ? 10 : 0) : 0);
+      out.push(...left.splice(left.indexOf(left.reduce((a, b) => cost(b) < cost(a) ? b : a)), 1));
+    }
+    const clash = l => l.filter((c, i) => i && c.by === l[i - 1].by).length;
+    for (let i = 1; i < out.length; i++) if (out[i].by === out[i - 1].by) { // two of one artist left at the end: find a place where the second fits
+      const n = clash(out), rest = out.filter((_, k) => k !== i), k = [...rest, 0].findIndex((_, k) => clash([...rest.slice(0, k), out[i], ...rest.slice(k)]) < n);
+      if (k >= 0) out.splice(0, out.length, ...rest.slice(0, k), out[i], ...rest.slice(k));
+    }
+    return out.map(c => c.t);
+  }
+
+  // ---- server administration (AdminLogic.java)
+  /** Jellyfin date (UTC, up to 7 decimals) -> ms, NaN when there is none; `day` shows it as "17.12., 14:05". */
+  const ago = iso => iso && !iso.startsWith('0001') ? Date.parse(iso.slice(0, 19) + 'Z') : NaN;
+  const day = iso => { const t = ago(iso); return isNaN(t) ? 'nie' : new Date(t).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}); };
+  /** "key|label|type|extra" per line, "#Title" = heading. extra: i/d "min..max" ("?" = may be empty), p/m "value=Name;value=Name". */
+  function fields(spec) {
+    return spec.split('\n').map(l => {
+      if (l[0] === '#') return {type: 'h', label: l.slice(1)};
+      const [key, label, type, x = ''] = l.split('|'), f = {key, label, type};
+      if (/[id]/.test(type)) { const m = x.match(/^(-?\d+)\.\.(\d+)(\??)$/); Object.assign(f, {min: m[1], max: m[2], nullable: !!m[3]}); } else f.options = x ? x.split(';').map(o => { const k = o.indexOf('='); return [o.slice(0, k), o.slice(k + 1)]; }) : [];
+      return f;
+    });
+  }
+  /** Value of a form control -> value for the server; `was` is what the server had. */
+  function value(f, raw, was) {
+    if (f.type === 'i' || f.type === 'd') return raw === '' ? null : +raw;
+    if (f.type === 'l') return raw.split(',').map(x => x.trim()).filter(Boolean);
+    if (f.type === 's') return raw.trim() || (was == null ? null : '');
+    if (f.type === 'p') return raw === '' ? (typeof was === 'string' ? '' : null) : typeof was === 'number' || f.key === 'MaxParentalRating' ? +raw : raw;
+    return raw;
+  }
+  const newer = (have, cand) => { const n = s => String(s || '').split('.').map(x => parseInt(x) || 0), a = n(have), b = n(cand); for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] || 0) !== (b[i] || 0)) return (b[i] || 0) > (a[i] || 0); return false; };
+  const validPath = p => /^(\/|[a-z]:[\\/]|\\\\)/i.test(p) && !/[\x00-\x1f]/.test(p) && !p.split(/[\\/]/).includes('..');
+  /** Folder above ("/a/b" -> "/a", "/a" -> "/"), null at the top. */
+  function parent(p) {
+    const t = p.replace(/(.)[\\/]+$/, '$1'), k = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\'));
+    return t === '/' || k < 0 || /^[a-z]:[\\/]?$/i.test(t) ? null : k === 0 ? '/' : /^[a-z]:$/i.test(t.slice(0, k)) ? t.slice(0, k + 1) : t.slice(0, k);
+  }
+  /** Hides tokens, api keys and passwords in a log. */
+  const redact = s => s.replace(/(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])|((?:api_?key|token|password|pw)"?\s*[=:]\s*"?)[^\s",&;]+/gi, (_, k) => k ? k + '***' : '********');
+  const ip = s => { s = (s || '').replace(/^::ffff:/, ''); return /^[^:]+:\d+$/.test(s) ? s.split(':')[0] : s; };
+  const DAYS = {Sunday: 'So', Monday: 'Mo', Tuesday: 'Di', Wednesday: 'Mi', Thursday: 'Do', Friday: 'Fr', Saturday: 'Sa'}, MIN = 6e8; // ticks
+  function trigger(t) {
+    const m = Math.floor((t.TimeOfDayTicks || 0) / MIN), at = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), iv = Math.floor((t.IntervalTicks || 0) / MIN);
+    return {DailyTrigger: 'Täglich um ' + at, WeeklyTrigger: `Wöchentlich ${DAYS[t.DayOfWeek] || '?'} ${at}`, StartupTrigger: 'Beim Start', IntervalTrigger: iv && iv % 60 === 0 ? `Alle ${iv / 60} Std.` : `Alle ${iv} Min.`}[t.Type] || t.Type;
+  }
+  /** Next run of a task in ms, 0 when unknown. `last` = end of the run before. */
+  function nextRun(triggers, now, last) {
+    const l = triggers.map(t => {
+      if (t.Type === 'IntervalTrigger') return last + t.IntervalTicks / 1e4;
+      if (!/^(Daily|Weekly)Trigger$/.test(t.Type)) return NaN;
+      for (let i = 0; i < 8; i++) { const d = new Date(now); d.setDate(d.getDate() + i); d.setHours(0, Math.floor((t.TimeOfDayTicks || 0) / MIN), 0, 0); if (d > now && (t.Type === 'DailyTrigger' || Object.keys(DAYS)[d.getDay()] === t.DayOfWeek)) return +d; }
+      return NaN;
+    }).filter(x => x > 0);
+    return l.length ? Math.min(...l) : 0;
+  }
+  const WHY = {ContainerNotSupported: 'Container', VideoCodecNotSupported: 'Video-Codec', AudioCodecNotSupported: 'Audio-Codec', SubtitleCodecNotSupported: 'Untertitel', ContainerBitrateExceedsLimit: 'Bitrate', VideoBitrateNotSupported: 'Bitrate', AudioBitrateNotSupported: 'Bitrate', VideoProfileNotSupported: 'Video-Profil', VideoLevelNotSupported: 'Video-Profil', AudioChannelsNotSupported: 'Audio-Kanäle', DirectPlayError: 'Wiedergabefehler'};
+  function transcode(t) {
+    if (!t || !t.VideoCodec && !t.AudioCodec) return '';
+    const c = (direct, codec) => direct ? 'direkt' : (codec || '?').toUpperCase(), r = [].concat(t.TranscodeReasons || []).map(x => WHY[x] || x), hw = t.HardwareAccelerationType;
+    return `Transcodierung: Video ${c(t.IsVideoDirect, t.VideoCodec)} · Audio ${c(t.IsAudioDirect, t.AudioCodec)}` + (t.Bitrate ? ` · ${(t.Bitrate / 1e6).toFixed(1).replace('.', ',')} Mbit/s` : '') + (hw && hw !== 'none' ? ' · ' + hw.toUpperCase() : '') + (r.length ? '\nGrund: ' + r.join(', ') : '');
+  }
+  const activity = (f, e) => { const t = e.Type || ''; return f === 'Fehler' ? /^(Error|Critical|Fatal|Warning)$/.test(e.Severity) || /Failed|Locked/.test(t) : f === 'Anmeldungen' ? /^(Authentication|Session)|Locked/.test(t) : f === 'Wiedergabe' ? t.includes('Playback') : true; };
+  return {alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
