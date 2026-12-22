@@ -1,0 +1,29 @@
+name: Mac and iPhone app
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/apple.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh desktop/apple/build.sh
+      - name: Start the Mac app once
+        run: |
+          "desktop/dist/Fire Free.app/Contents/MacOS/FireFree" & pid=$!
+          sleep 12
+          kill -0 $pid
+          screencapture -x desktop/dist/start.png || true
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FireFree-Apple
+          path: |
+            desktop/dist/*.zip
+            desktop/dist/*.ipa
+            desktop/dist/start.png
