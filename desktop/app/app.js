@@ -10,7 +10,7 @@ const ICONS = {play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', next:
   search: 'M10 3a7 7 0 1 0 4.2 12.6L19.6 21 21 19.6l-5.4-5.4A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z', full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   shuffle: 'M16 4l5 4-5 4V9h-2l-7 9H3v-2h3l7-9h3zM3 6h4l3 3-1.500 2L6 8H3zM16 12l5 4-5 4v-3h-3l-2.500-2.500 1.500-2L14 15h2z', heart: 'M12 21C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 12 19 15 12 21z', check: 'M9 19l-6-6 2-2 4 4L19 5l2 2z',
   back10: 'M11 5V1L5 6l6 5V7a6 6 0 1 1-6 6H3a8 8 0 1 0 8-8z', fwd10: 'M13 5V1l6 5-6 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z', fwd: 'M9 4l8 8-8 8-2-2 6-6-6-6z',
-  minus: 'M4 11h16v2H4z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 10.500h2V17h-2zM11 7h2v2h-2z',
+  gear: 'M10 2h4l.6 2.700 1.900.8 2.400-1.500 2.800 2.800-1.500 2.400.8 1.900L22 10v4l-2.700.6-.8 1.900 1.500 2.400-2.800 2.800-2.400-1.500-1.900.8L14 22h-4l-.6-2.700-1.900-.8-2.400 1.500-2.800-2.800 1.500-2.400-.8-1.900L2 14v-4l2.700-.6.8-1.900L4 5.100l2.800-2.800 2.400 1.500 1.900-.8zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', minus: 'M4 11h16v2H4z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 10.500h2V17h-2zM11 7h2v2h-2z',
   min: 'M6 11.500h12v1H6z', max: 'M6 6h12v12H6zM7 7v10h10V7z', close: 'M6.700 6l5.300 5.300L17.300 6l.7.7-5.300 5.300 5.300 5.300-.7.7-5.300-5.300L6.700 18l-.7-.7 5.300-5.300L6 6.700z'};
 function svg(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -24,11 +24,16 @@ let toastT;
 function toast(s) { const t = document.getElementById('toast'); t.textContent = s; t.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, 5000); }
 
 // ------------------------------------------------------------------ server
-const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size
+const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
-const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="0.1.0"` + (S.token ? `, Token="${S.token}"` : '');
+const VERSION = '0.2.0', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
+
+// settings, kept on this device; `opt` reads one, `put` stores one
+const DEFAULTS = {quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true};
+const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
+const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); };
 
 async function api(path, {method = 'GET', body, server = S.server} = {}) {
   const r = await fetch(server + path, {method, headers: {Authorization: auth(), ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body)});
@@ -167,6 +172,27 @@ const pages = {
     return [box, out];
   },
 
+  settings() {
+    const line = (title, note, control) => h('label', {className: 'set'}, h('span', {}, title, note && h('small', {}, note)), control);
+    const select = (value, list, onchange) => { const s = h('select', {onchange: () => onchange(s.value)}, ...list.map(([v, t]) => h('option', {value: v}, t))); s.value = value; return s; };
+    const choice = (k, title, list, note) => line(title, note, select(opt(k), list, v => put(k, typeof DEFAULTS[k] === 'number' ? +v : v)));
+    const toggle = (k, title, note) => { const c = h('input', {type: 'checkbox', className: 'switch', checked: opt(k), onchange: () => put(k, c.checked)}); return line(title, note, c); };
+    const part = (title, ...lines) => h('section', {className: 'part'}, h('h2', {}, title), h('div', {}, ...lines));
+    const langs = first => [['', first], ['de', 'Deutsch'], ['en', 'Englisch'], ['ja', 'Japanisch'], ['fr', 'Französisch'], ['es', 'Spanisch'], ['it', 'Italienisch'], ['tr', 'Türkisch'], ['ar', 'Arabisch']];
+    return [h('div', {className: 'settings'}, h('h1', {}, 'Einstellungen'),
+      part('Video', choice('quality', 'Qualität', [[0, 'Original'], [1080, 'Bis 1080p'], [720, 'Bis 720p'], [480, 'Bis 480p']], 'Kleiner hilft bei langsamer Verbindung, der Server rechnet dann um'),
+        choice('audio', 'Audiosprache', langs('Wie am Server eingestellt')),
+        choice('subs', 'Untertitel', [['', 'Wie am Server eingestellt'], ['forced', 'Nur erzwungene'], ['always', 'Immer'], ['off', 'Aus']]),
+        choice('subLang', 'Untertitelsprache', langs('Egal'), 'Gilt für „Nur erzwungene“ und „Immer“'),
+        toggle('autoplay', 'Nächste Folge automatisch', 'Am Ende einer Folge startet die nächste von allein'),
+        choice('intro', 'Intro überspringen', [['button', 'Knopf zeigen'], ['auto', 'Automatisch'], ['off', 'Aus']])),
+      part('Musik', toggle('similar', 'Danach ähnliche Titel', 'Nach der Warteschlange läuft ein passender Mix weiter'),
+        line('Einschlaftimer', 'Hält Musik und Video nach dieser Zeit an', select(sleep.min, [[0, 'Aus'], [15, '15 Minuten'], [30, '30 Minuten'], [45, '45 Minuten'], [60, '1 Stunde'], [90, '1½ Stunden']], v => sleep(+v)))),
+      part('Darstellung', h('div', {className: 'set'}, h('span', {}, 'Größe'), ...sizer()), toggle('slides', 'Großes Bild wechselt', 'Die Startseite zeigt alle neun Sekunden einen anderen Titel')),
+      part('Konto', h('div', {className: 'set'}, h('span', {}, S.name || '', h('small', {}, S.server.replace(/^https?:\/\//, ''))), h('button', {className: 'pill', onclick: logout}, 'Abmelden'))),
+      h('small', {}, 'Fire Free für ' + DEVICE + ' · Version ' + VERSION))];
+  },
+
   async item(id) {
     const i = await api(`/Items/${id}?userId=${S.user}`), u = i.UserData || {};
     const fav = liked(i), seen = flag(i, 'Gesehen', 'check', !!u.Played, '/UserPlayedItems');
@@ -223,7 +249,7 @@ function slides(list) {
   box.append(dots); show(0);
   const t = setInterval(() => {
     if (!box.isConnected) return clearInterval(t);
-    if (!document.hidden && !Video.v && scrollY < 200 && !box.matches(':focus-within') && !box.querySelector('.head:hover,.dots:hover') && !matchMedia('(prefers-reduced-motion:reduce)').matches && made[(n + 1) % list.length].firstChild.complete) show((n + 1) % list.length);
+    if (opt('slides') && !document.hidden && !Video.v && scrollY < 200 && !box.matches(':focus-within') && !box.querySelector('.head:hover,.dots:hover') && !matchMedia('(prefers-reduced-motion:reduce)').matches && made[(n + 1) % list.length].firstChild.complete) show((n + 1) % list.length);
   }, 9000);
   return box;
 }
@@ -272,9 +298,17 @@ function size(step) {
   document.querySelectorAll('output.size').forEach(o => { o.value = S.size + ' %'; });
 }
 size(0);
-function me(out) {
+const sizer = () => [icon('minus', 'Kleiner', () => size(-1)), h('output', {className: 'size', value: S.size + ' %'}), icon('plus', 'Größer', () => size(1))];
+/** Pauses everything after that many minutes, 0 = off. */
+function sleep(min) {
+  clearTimeout(sleep.t); sleep.min = min;
+  if (min) sleep.t = setTimeout(() => { sleep.min = 0; Music.pause(); if (Video.v) Video.v.pause(); }, min * 60000);
+}
+sleep.min = 0;
+async function logout() { await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; pages.ix = scoped = null; Music.pause(); save(); route(); }
+function me() {
   const menu = h('div', {id: 'me', popover: 'auto'}, h('b', {}, S.name || ''), h('small', {}, S.server.replace(/^https?:\/\//, '')),
-    h('div', {className: 'sizes'}, h('span', {}, 'Größe'), icon('minus', 'Kleiner', () => size(-1)), h('output', {className: 'size', value: S.size + ' %'}), icon('plus', 'Größer', () => size(1))), h('button', {className: 'pill', onclick: () => { menu.hidePopover(); out(); }}, 'Abmelden'));
+    h('div', {className: 'sizes'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'pill', onclick: () => { menu.hidePopover(); logout(); }}, 'Abmelden'));
   const face = h('button', {className: 'round face', title: 'Profil', ariaLabel: 'Profil', popoverTargetElement: menu}, h('span', {}, (S.name || '?')[0].toUpperCase()), h('img', {alt: '', onerror() { this.remove(); }, src: `${S.server}/UserImage?userId=${S.user}`}));
   return [face, menu];
 }
@@ -294,7 +328,8 @@ async function route() {
   Music.open(false);
   const signed = !!(S.server && S.token);
   top.replaceChildren(h('a', {className: 'logo', href: '#/home'}, 'fire free'), ...(signed ? [h('nav', {}, ...TABS.map(([t, u]) => h('a', {href: u, ariaCurrent: (location.hash || '#/home').startsWith(u) ? 'page' : null}, t))),
-    h('a', {className: 'round', href: '#/search', title: 'Suche', ariaLabel: 'Suche'}, svg('search')), ...me(async () => { await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; pages.ix = scoped = null; Music.pause(); save(); route(); })] : []));
+    h('a', {className: 'round', href: '#/search', title: 'Suche', ariaLabel: 'Suche'}, svg('search')),
+    h('a', {className: 'round', href: '#/settings', title: 'Einstellungen', ariaLabel: 'Einstellungen'}, svg('gear')), ...me()] : []));
   if (!signed) { page.replaceChildren(login()); return; }
   const old = page.dataset.at === location.hash ? scrollY : 0;
   if (!old) page.replaceChildren(h('div', {className: 'spin'}));

@@ -23,4 +23,7 @@ const me = L.m3u8('#EXTM3U\n#EXT-X-MAP:URI="hls1/main/-1.mp4?ApiKey=q"\n#EXTINF:
 assert.deepStrictEqual([me.init, me.segs.length, me.segs[1].start, me.duration], ['http://h/videos/1/hls1/main/-1.mp4', 2, 6, 9.5]);
 assert.strictEqual(L.time(3725), '1:02:05'); assert.strictEqual(L.time(65.9), '1:05');
 for (const [i, o] of Object.entries({'192.0.2.5:8096': 'http://192.0.2.5:8096', 'https://a.example/jelly/': 'https://a.example/jelly', 'http://a.example/web/index.html': 'http://a.example', ' ': '', 'http://': ''})) assert.strictEqual(L.server(i), o);
+const st = [{Type: 'Audio', Index: 1, Language: 'ger', IsDefault: true}, {Type: 'Audio', Index: 2, Language: 'eng'}, {Type: 'Subtitle', Index: 3, Language: 'ger', IsForced: true}, {Type: 'Subtitle', Index: 4, Language: 'eng'}, {Type: 'Subtitle', Index: 5, Language: 'deu'}];
+const tr = (audio, subs, subLang) => Object.values(L.tracks(st, {audio, subs, subLang}, 1, 4)).join();
+assert.deepStrictEqual([tr('', '', ''), tr('en', '', ''), tr('ja', 'off', ''), tr('', 'forced', ''), tr('en', 'forced', ''), tr('', 'always', 'de'), tr('en', 'always', 'fr')], ['1,4', '2,4', '1,-1', '1,3', '2,-1', '1,5', '2,-1']);
 console.log('logic ok');

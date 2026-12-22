@@ -89,16 +89,19 @@ class Hls {
 
 // ------------------------------------------------------------------ what this machine can play
 const broken = new Set(); // codecs this machine claims to know but shows no picture for
+const maxRate = () => ({1080: 12e6, 720: 5e6, 480: 2e6}[opt('quality')] || 120e6);
 function deviceProfile(plain) {
   const video = ['h264'];
   if (!plain && !broken.has('hevc') && canMse('hvc1.2.4.L153.B0')) video.push('hevc');
   if (!plain && !broken.has('av1') && canMse('av01.0.12M.10')) video.push('av1');
+  const wide = {1080: 1920, 720: 1280, 480: 854}[opt('quality')], rate = maxRate();
   const no = (Property, Value) => ({Condition: 'EqualsAny', Property, Value, IsRequired: false});
   return {
-    MaxStreamingBitrate: 120e6, MaxStaticBitrate: 120e6,
+    MaxStreamingBitrate: rate, MaxStaticBitrate: rate,
     DirectPlayProfiles: [{Type: 'Video', Container: 'mp4,m4v', VideoCodec: video.join(','), AudioCodec: 'aac,mp3,opus,flac'}],
     TranscodingProfiles: [{Type: 'Video', Protocol: 'hls', Container: 'mp4', Context: 'Streaming', VideoCodec: video.join(','), AudioCodec: 'aac', MaxAudioChannels: '6', MinSegments: 1, BreakOnNonKeyFrames: false}],
     CodecProfiles: [
+      ...(wide ? [{Type: 'Video', Conditions: [{Condition: 'LessThanEqual', Property: 'Width', Value: String(wide), IsRequired: false}]}] : []),
       {Type: 'Video', Codec: 'h264', Conditions: [no('VideoProfile', 'high|main|baseline|constrained baseline'), no('VideoRangeType', 'SDR')]},
       {Type: 'VideoAudio', Conditions: [{Condition: 'Equals', Property: 'IsSecondaryAudio', Value: 'false', IsRequired: false}]}, // a browser plays only the first track of a file
       {Type: 'Video', Codec: 'hevc,av1', Conditions: [{Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '10', IsRequired: false}, no('VideoRangeType', 'SDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus')]}],
@@ -120,11 +123,15 @@ const Video = {
     this.build(item);
     const v = this.v;
     try {
-      const info = await api(`/Items/${item.Id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile(plain), StartTimeTicks: Math.round(at * TICKS), MaxStreamingBitrate: 120e6,
+      const info = await api(`/Items/${item.Id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile(plain), StartTimeTicks: Math.round(at * TICKS), MaxStreamingBitrate: maxRate(),
         AudioStreamIndex: audio, SubtitleStreamIndex: sub, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true}});
       if (this.run !== run) return;
       const src = info.MediaSources && info.MediaSources[0];
       if (!src) throw new Error(info.ErrorCode || 'Keine Quelle');
+      if (audio == null && sub == null) { // the languages from the settings
+        const w = Logic.tracks(src.MediaStreams, {audio: opt('audio'), subs: opt('subs'), subLang: opt('subLang')}, src.DefaultAudioStreamIndex, src.DefaultSubtitleStreamIndex ?? -1);
+        if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) return this.play(item, at, w.audio, w.sub, plain);
+      }
       this.src = src; this.session = info.PlaySessionId; this.audio = audio ?? src.DefaultAudioStreamIndex; this.sub = sub ?? src.DefaultSubtitleStreamIndex ?? -1;
       this.method = src.TranscodingUrl ? 'Transcode' : 'DirectPlay';
       this.tracks();
@@ -205,7 +212,7 @@ const Video = {
     v.onplay = v.onpause = () => { setIcon(this.playB, v.paused ? 'play' : 'pause', v.paused ? 'Abspielen' : 'Pause'); this.wake(); if (this.timer) post('/Sessions/Playing/Progress', this.state()); };
     v.onwaiting = v.onseeking = () => { this.wait.hidden = false; }; v.onplaying = v.onseeked = v.oncanplay = () => { this.wait.hidden = true; };
     v.ontimeupdate = () => this.time();
-    v.onended = () => this.following ? this.playNext() : this.close();
+    v.onended = () => this.following && opt('autoplay') ? this.playNext() : this.close();
     this.box.onpointermove = () => this.wake();
     this.wake();
   },
@@ -216,7 +223,9 @@ const Video = {
     this.now.textContent = Logic.time(t); this.len.textContent = '-' + Logic.time(d - t);
     const p = (this.parts || []).find(s => t >= s.StartTicks / TICKS && t < s.EndTicks / TICKS - 1), b = this.skip;
     const next = this.following && (p ? p.Type === 'Outro' : d > 300 && d - t < 40);
-    b.hidden = !next && !(p && p.Type === 'Intro');
+    const intro = p && p.Type === 'Intro' && opt('intro');
+    if (intro === 'auto' && this.skipped !== p) { this.skipped = p; v.currentTime = p.EndTicks / TICKS; } // once: whoever goes back wants to see it
+    b.hidden = !next && (!intro || intro === 'off');
     if (!b.hidden) { b.textContent = next ? 'Nächste Folge' : 'Intro überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
   },
 
@@ -258,6 +267,7 @@ const Music = {
 
   go(i) {
     this.report('Stopped');
+    if (i > 0 && i >= this.list.length && opt('similar')) return this.more();
     if (i < 0 || i >= this.list.length) { this.a.pause(); return; }
     this.pos = i;
     const t = this.t = this.list[i], a = this.a;
@@ -275,6 +285,15 @@ const Music = {
       navigator.mediaSession.metadata = new MediaMetadata({title: t.Name, artist: (t.Artists || []).join(', '), album: t.Album || '', artwork: cover(t) ? [{src: cover(t, 512), sizes: '512x512'}] : []});
       for (const [k, f] of Object.entries({play: () => a.play(), pause: () => a.pause(), nexttrack: () => this.go(this.pos + 1), previoustrack: () => this.back()})) navigator.mediaSession.setActionHandler(k, f);
     }
+  },
+
+  /** The queue is over: goes on with songs like the last one. */
+  async more() {
+    this.a.pause();
+    const list = this.list, seen = new Set(list.map(t => t.Id)), r = await api(`/Items/${this.t.Id}/InstantMix?userId=${S.user}&limit=60`).catch(() => null);
+    const add = (r && r.Items || []).filter(t => !seen.has(t.Id));
+    if (this.list !== list || !add.length) return;
+    this.list = [...list, ...add]; this.go(list.length);
   },
 
   back() { this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },

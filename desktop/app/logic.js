@@ -122,6 +122,21 @@ const Logic = (() => {
     if (!s) return '';
     try { const u = new URL(/^https?:\/\//i.test(s) ? s : 'http://' + s); return (u.origin + u.pathname).replace(/\/(web\/?.*)?$/, ''); } catch { return ''; }
   }
-  return {key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server};
+  const CODES = {de: 'deu ger', en: 'eng', ja: 'jpn', fr: 'fra fre', es: 'spa', it: 'ita', tr: 'tur', ar: 'ara'};
+  const speaks = (s, lang) => { const l = String(s.Language || '').toLowerCase().split('-')[0]; return l === lang || (CODES[lang] || '').split(' ').includes(l); };
+  /** Audio and subtitle track for the settings; '' keeps what the server chose. */
+  function tracks(streams, want, audio, sub) {
+    const of = type => streams.filter(s => s.Type === type), best = l => l.find(s => s.IsDefault) || l[0];
+    const a = want.audio && best(of('Audio').filter(s => speaks(s, want.audio)));
+    if (a) audio = a.Index;
+    if (!want.subs) return {audio, sub};
+    if (want.subs === 'off') return {audio, sub: -1};
+    const heard = of('Audio').find(s => s.Index === audio) || {}, forced = want.subs === 'forced';
+    let l = of('Subtitle').filter(s => !!s.IsForced === forced);
+    if (want.subLang) l = l.filter(s => speaks(s, want.subLang));
+    else if (forced) l = l.filter(s => s.Language === heard.Language);
+    return {audio, sub: l.length ? best(l).Index : -1};
+  }
+  return {key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
