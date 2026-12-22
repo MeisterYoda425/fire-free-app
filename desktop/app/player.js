@@ -166,7 +166,7 @@ const Video = {
     if (this.run !== run) return;
     this.following = eps && eps.Items[1] || null;
     this.parts = seg && seg.Items || [];
-    this.nextB.hidden = !this.following; this.full = full; this.epsB.hidden = !it.SeriesId;
+    this.nextB.hidden = !this.following; this.full = full; this.ahead(); this.epsB.hidden = !it.SeriesId;
     const c = full && full.Chapters || []; this.chapB.hidden = c.length < 2;
   },
 
@@ -282,20 +282,29 @@ const Video = {
     const draw = m => { const c = this.want % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); };
     const have = this.sheets.get(sheet);
     if (have && have.width) return draw(have);
-    cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
-    clearTimeout(this.peekT); // a sheet can be 17 MB: only where the mouse rests
-    this.peekT = setTimeout(async () => {
-      if (this.sheets.has(sheet)) return;
-      this.sheets.set(sheet, {});
-      try {
-        const r = await fetch(`${S.server}/Videos/${this.item.Id}/Trickplay/${w}/${sheet}.jpg?mediaSourceId=${tp[0]}`, {headers: {Authorization: auth()}});
-        if (!r.ok) throw 0;
-        const m = await createImageBitmap(await r.blob(), {resizeWidth: 256 * i.TileWidth, resizeQuality: 'low'});
-        if (this.v !== v) return m.close();
-        this.sheets.set(sheet, m);
-        if (Math.floor(this.want / per) === sheet && !this.shot.hidden) draw(m);
-      } catch { setTimeout(() => this.sheets.delete(sheet), 5000); }
-    }, 120);
+    cv.hidden = true; // no empty box while the sheet is on its way
+    clearTimeout(this.peekT); // a sheet can be 20 MB: only where the mouse rests
+    this.peekT = setTimeout(async () => { const m = await this.sheet(tp, sheet); if (m && this.v === v && Math.floor(this.want / per) === sheet && !this.shot.hidden) { cv.hidden = false; draw(m); } }, 120);
+  },
+  /** One sheet of preview pictures, made small; undefined if it cannot be had. */
+  async sheet([source, sizes], n) {
+    const [w, i] = Object.entries(sizes).sort((a, b) => a[0] - b[0])[0], v = this.v, all = this.sheets;
+    if (!all.has(n)) all.set(n, (async () => {
+      const r = await fetch(`${S.server}/Videos/${this.item.Id}/Trickplay/${w}/${n}.jpg?mediaSourceId=${source}`, {headers: {Authorization: auth()}});
+      if (!r.ok) throw 0;
+      const m = await createImageBitmap(await r.blob(), {resizeWidth: 256 * i.TileWidth, resizeQuality: 'low'});
+      if (this.v !== v) { m.close(); return; }
+      all.set(n, m); return m;
+    })());
+    try { return await all.get(n); } catch { setTimeout(() => all.get(n) instanceof Promise && all.delete(n), 5000); }
+  },
+  /** All sheets of the film, from the current place outwards, one after the other. */
+  async ahead() {
+    const tp = Object.entries((this.full || {}).Trickplay || {})[0], v = this.v;
+    if (!tp) return;
+    await new Promise(r => setTimeout(r, 4000)); // the film itself first
+    const i = Object.entries(tp[1]).sort((a, b) => a[0] - b[0])[0][1], per = i.TileWidth * i.TileHeight, at = Math.floor(v.currentTime * 1000 / i.Interval / per);
+    for (const n of [...Array(Math.ceil(i.ThumbnailCount / per)).keys()].sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) { if (this.v !== v) return; await this.sheet(tp, n); }
   },
 
   /** Stops the stream and tells the server where it ended. */
