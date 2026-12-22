@@ -2,6 +2,9 @@
 // Music, audiobooks and radio: two players take turns, so the next song is ready before the last one ends (no gap, or faded over)
 const BANDS = [60, 230, 910, 3600, 14000], EQ = {Aus: [0, 0, 0, 0, 0], Bass: [6, 4, 0, 0, 0], Höhen: [0, 0, 0, 3, 6], Stimme: [-3, 0, 4, 3, 0], Rock: [4, 2, -2, 2, 4], Leise: [5, 2, 0, 2, 4]};
 const by = t => (t.Artists || []).join(', ') || t.AlbumArtist || '';
+/** Bookmarks of an audio book, in seconds; kept on this device. */
+const marks = t => (S.marks || {})[t.Id] || [];
+const chapterAt = (t, sec) => { const c = (t.Chapters || []).filter(x => x.StartPositionTicks / TICKS <= sec); return c.length ? c.at(-1).Name || 'Kapitel ' + c.length : 'Lesezeichen'; };
 const isBook = t => t.Type === 'AudioBook', RATES = [.75, 1, 1.25, 1.5, 1.75, 2];
 
 const Music = {
@@ -194,13 +197,14 @@ const Music = {
     this.rows = lines.map(l => h(synced ? 'button' : 'p', {dir: 'auto', className: 'lyric', onclick: synced ? () => { this.a.currentTime = Math.max(0, l.at - this.off / 1000); } : null}, ...(l.cues.length ? words(l) : [l.text || '♪'])));
     this.cur = -1;
     const link = (id, text) => id ? h('a', {href: '#/item/' + id, onclick: () => this.open(false)}, text) : text, art = cover(t, 900);
-    const views = t.url ? [] : book ? ['Kapitel'] : ['Liedtext', 'Als Nächstes', 'Visualizer'], empty = !book && this.lines && !lines.length;
+    const views = t.url ? [] : book ? ['Kapitel', 'Lesezeichen'] : ['Liedtext', 'Als Nächstes', 'Visualizer'], empty = !book && this.lines && !lines.length;
     let view = views.includes(this.view) ? this.view : views[0];
     if (view === 'Liedtext' && empty && !this.view) view = 'Als Nächstes'; // nothing to read: show what comes, unless the text was asked for
     const old = box.querySelector('.glow'), glow = old && old.dataset.of === art ? old : h('div', {className: 'glow'}, art && img(cover(t, 200)));
     if (glow !== old) { glow.dataset.of = art; this.art = img(art); this.art.loading = 'eager'; } // the same cover stays when only the tab changes
     const side = view === 'Liedtext' ? h('div', {className: 'lyrics' + (synced ? ' synced' : '')}, ...(this.rows.length ? this.rows : [h('p', {className: 'mute'}, this.lines ? 'Kein Liedtext vorhanden.' : 'Liedtext wird geladen')]))
       : view === 'Visualizer' ? visual()
+      : view === 'Lesezeichen' ? h('div', {className: 'queue'}, ...(marks(t).length ? marks(t).map(m => h('div', {className: 'track'}, h('button', {className: 'hit', onclick: () => { this.a.currentTime = m; }}, h('span', {className: 'tt'}, h('b', {}, chapterAt(t, m)), h('small', {}, Logic.time(m)))), icon('close', 'Lesezeichen löschen', () => { S.marks[t.Id] = marks(t).filter(x => x !== m); save(); this.drawNow(); }))) : [h('small', {}, 'Noch keine Lesezeichen.')]))
       : view === 'Kapitel' ? h('div', {className: 'queue'}, ...(t.Chapters || []).map((c, k) => h('button', {className: 'track hit', onclick: () => { this.a.currentTime = c.StartPositionTicks / TICKS; }}, h('span', {className: 'n'}, k + 1), h('span', {className: 'tt'}, h('b', {}, c.Name || 'Kapitel ' + (k + 1))), h('span', {className: 'time'}, Logic.time(c.StartPositionTicks / TICKS)))))
       : view && h('div', {className: 'queue'}, ...this.list.slice(this.pos + 1, this.pos + 60).map((x, k) => this.queued(x, this.pos + 1 + k)), h('small', {}, S.repeat ? 'Danach: von vorn' : opt('similar') ? 'Danach: ähnliche Titel' : 'Danach: Ende'));
     box.className = view ? '' : 'alone';
@@ -209,7 +213,7 @@ const Music = {
         h('div', {className: 'what'}, h('div', {}, h('h2', {}, t.Name), h('p', {}, ...(t.ArtistItems && t.ArtistItems.length ? t.ArtistItems.flatMap((x, k) => [k ? ', ' : '', link(x.Id, x.Name)]) : [by(t)]), t.Album && ' · ', t.Album && link(t.AlbumId, t.Album))), !t.url && liked(t), icon('more', 'Mehr', () => this.menu())),
         !t.url && h('div', {className: 'pos'}, u.bar, u.now, u.len), h('div', {className: 'keys'}, ...u.keys), h('div', {className: 'loud'}, svg('quiet'), u.vol, svg('loud'))),
       view && h('div', {className: 'side'}, h('div', {className: 'head'}, ...views.map(v => pill(v, () => { this.view = v; this.drawNow(); }, v === view)), h('span', {className: 'grow'}),
-        view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), side)].filter(Boolean));
+        view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Lesezeichen' && pill('Hier setzen', () => { const m = Math.floor(this.a.currentTime); if (marks(t).some(x => Math.abs(x - m) < 3)) return toast('Hier ist schon eins.'); S.marks = {...S.marks, [t.Id]: [...marks(t), m].sort((a, b) => a - b)}; save(); this.drawNow(); }, null, 'plus'), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), side)].filter(Boolean));
     if (box.querySelector('.queue')) box.querySelector('.queue').scrollTop = top;
     this.time();
   },

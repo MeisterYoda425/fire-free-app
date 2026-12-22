@@ -34,7 +34,7 @@ const VERSION = '0.3.0', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
-const DEFAULTS = {quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
+const DEFAULTS = {quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
 const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); };
 
@@ -251,6 +251,8 @@ const pages = {
         S.pin && h('button', {className: 'set', onclick: () => Kids.change()}, h('span', {}, 'PIN ändern'), svg('fwd')),
         toggle('spoiler', 'Spoilerschutz', 'Ungesehene Folgen: unscharfes Bild, keine Beschreibung')),
       part('Darstellung', h('div', {className: 'set'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'set', onclick: rowPanel}, h('span', {}, 'Reihen der Startseite', h('small', {}, 'Ein- und ausschalten, sortieren')), svg('fwd')),
+        h('button', {className: 'set', onclick: tmdbKey}, h('span', {}, 'TMDB-Schlüssel', h('small', {}, 'Für die Reihen Top 10 Filme und Serien')), svg('fwd')),
+        toggle('clip', 'Trailer im Hintergrund', 'Spielt auf der Seite eines Titels seinen Trailer, wenn der Server einen hat'), toggle('clipSound', 'Trailer mit Ton'),
         toggle('theme', 'Titelmusik', 'Spielt auf der Seite eines Films oder einer Serie leise deren Musik, wenn es sie gibt'), toggle('slides', 'Großes Bild wechselt', 'Die Startseite zeigt alle neun Sekunden einen anderen Titel')),
       part('Konto', h('div', {className: 'set'}, h('span', {}, S.name || '', h('small', {}, S.server.replace(/^https?:\/\//, ''))), h('button', {className: 'pill', onclick: logout}, 'Abmelden')),
         h('button', {className: 'set', onclick: quick}, h('span', {}, 'Quick Connect', h('small', {}, 'Ein anderes Gerät mit seinem Code anmelden')), svg('fwd')),
@@ -277,7 +279,7 @@ const pages = {
         c.length > 0 && h('section', {}, h('h2', {}, 'Kapitel'), ...c.map((x, k) => h('button', {className: 'track hit', onclick: () => go(x.StartPositionTicks / TICKS)}, h('span', {className: 'n'}, k + 1), h('span', {className: 'tt'}, h('b', {}, x.Name || 'Kapitel ' + (k + 1))), h('span', {className: 'time'}, Logic.time(x.StartPositionTicks / TICKS)))))];
     }
     if (!(await Kids.filter([i])).length) return [h('div', {className: 'empty'}, h('h2', {}, 'Dieser Titel ist gesperrt'), h('p', {className: 'mute'}, 'Er passt nicht zur eingestellten Altersfreigabe.'))];
-    if (/^(Movie|Series)$/.test(i.Type)) Theme.play(i);
+    if (/^(Movie|Series)$/.test(i.Type)) { clip(i); if (!(opt('clip') && opt('clipSound') && i.LocalTrailerCount)) Theme.play(i); }
     if (i.Type === 'Series') {
       const [eps, next, like] = await Promise.all([api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=false${FIELDS}`).then(r => r.Items), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0]), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
       const now = next || eps.find(e => !e.UserData.Played) || eps[0], box = h('div', {className: 'episodes'}), seasons = [...new Set(eps.map(e => e.SeasonId))], tabs = h('div', {className: 'head'});

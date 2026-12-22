@@ -13,22 +13,24 @@ const Kids = {
     return list.filter(i => Logic.allowed(this.max, i, ages && ages.get(i.SeriesId)));
   },
   // shortcut: the PIN lies readable in this app's storage; it stops children, not someone with developer tools
-  pin(title, run) { enter(title, {type: 'password', hint: '4 Ziffern', max: 4, yes: 'Weiter', check: t => !/^\d{4}$/.test(t) ? 'Die PIN hat genau 4 Ziffern.' : S.pin && t !== S.pin ? 'Das ist nicht die richtige PIN.' : ''}, run); },
+  pin(title, run, fresh = !S.pin) { enter(title, {type: 'password', hint: '4 Ziffern', max: 4, yes: 'Weiter', check: t => !/^\d{4}$/.test(t) ? 'Die PIN hat genau 4 Ziffern.' : !fresh && t !== S.pin ? 'Das ist nicht die richtige PIN.' : ''}, run); },
   set(v) {
-    const go = () => { put('age', v); pages.ix = null; route(); };
+    const go = () => { S.top = {}; put('age', v); pages.ix = null; route(); };
     if (v > this.max && S.pin) return this.pin('PIN eingeben', go);
     if (v < 99 && !S.pin) return this.pin('Neue PIN festlegen', t => { S.pin = t; go(); });
     go();
   },
-  change() { this.pin(S.pin ? 'Bisherige PIN' : 'Neue PIN festlegen', t => { if (!S.pin) { S.pin = t; save(); return toast('Die PIN ist gespeichert.'); } S.pin = ''; this.pin('Neue PIN festlegen', n => { S.pin = n; save(); toast('Die PIN ist geändert.'); }); S.pin = t; }); },
+  change() { this.pin('Bisherige PIN', () => this.pin('Neue PIN festlegen', t => { S.pin = t; save(); toast('Die PIN ist geändert.'); }, true)); },
 };
 
 // ------------------------------------------------------------------ rows of the start page
+/** Today's list, if it is already here. */
+const topIds = kind => { const c = (S.top || {})[kind]; return c && Date.now() - c.at < 864e5 ? c.ids : null; };
 /** What the world watches this week and you have: TMDB with the key stored on the server, as on the phone. */
 async function top10(kind) {
-  const mine = await items(`includeItemTypes=${kind === 'movie' ? 'Movie' : 'Series'}&collapseBoxSetItems=false&fields=ProviderIds`), by = new Map(mine.map(i => [String((i.ProviderIds || {}).Tmdb || ''), i])), c = (S.top || {})[kind];
+  const mine = await items(`includeItemTypes=${kind === 'movie' ? 'Movie' : 'Series'}&collapseBoxSetItems=false&fields=ProviderIds`), by = new Map(mine.map(i => [String((i.ProviderIds || {}).Tmdb || ''), i]));
   by.delete('');
-  let ids = c && Date.now() - c.at < 864e5 ? c.ids : null;
+  let ids = topIds(kind);
   if (!ids) {
     const key = ((await api(`/DisplayPreferences/firefree?userId=${S.user}&client=firefree`)).CustomPrefs || {}).tmdbKey;
     if (!key) return [];
@@ -106,16 +108,34 @@ const Theme = {
   },
   stop() { this.at = ''; if (this.a) { this.a.pause(); this.a = null; } },
 };
+/** Trailer behind the title, once the page has been open for a moment. */
+async function clip(i) {
+  const at = location.hash, l = opt('clip') && i.LocalTrailerCount ? await api(`/Items/${i.Id}/LocalTrailers?userId=${S.user}`).catch(() => []) : [];
+  if (!l[0]) return;
+  await new Promise(r => setTimeout(r, 1500));
+  const box = document.querySelector('#page .hero');
+  if (location.hash !== at || !box || Video.v || scrollY > 200) return;
+  const v = h('video', {muted: !opt('clipSound') || !Music.a.paused, volume: S.volume ?? 1, playsInline: true, onended() { this.remove(); }, onerror() { this.remove(); }, onplaying() { this.classList.add('on'); }, src: `${S.server}/Videos/${l[0].Id}/stream?static=true&mediaSourceId=${l[0].Id}`});
+  box.firstChild.after(v); v.play().catch(() => v.remove());
+  const t = setInterval(() => { if (!v.isConnected || Video.v) { v.pause(); v.remove(); clearInterval(t); } }, 500);
+}
+/** The key lies on the server (display preferences), so all devices of this user share it. */
+const tmdbKey = () => enter('TMDB-Schlüssel', {note: 'Für die Top 10 der Woche. Den kostenlosen Schlüssel gibt es bei themoviedb.org unter Einstellungen, API. Er liegt auf deinem Server und gilt für alle deine Geräte. Leer lassen löscht ihn.', type: 'password', max: 400, empty: true}, async k => {
+  const path = `/DisplayPreferences/firefree?userId=${S.user}&client=firefree`, d = await api(path).catch(() => null);
+  if (!d) return failed();
+  d.CustomPrefs = {...d.CustomPrefs, tmdbKey: k.trim()};
+  if (await change('POST', path, 'Gespeichert', d)) { S.top = {}; save(); }
+});
 async function surprise(type) {
-  const l = await items(`includeItemTypes=${type}&filters=IsUnplayed&sortBy=Random&limit=1`).catch(() => null);
+  const l = await items(`includeItemTypes=${type}&filters=IsUnplayed&sortBy=Random&limit=200`).catch(() => null); // many: child mode takes some out
   l && l.length ? open(l[0]) : toast(l ? 'Du hast schon alles gesehen.' : 'Der Server antwortet nicht.');
 }
 
 Object.assign(pages, {
   async home() {
     const get = async k => { const [title, shape, load, min] = ROWS[k], r = await load().catch(() => []), l = r.list || r; return l.length >= min ? row(r.title || title, l, shape) : null; };
-    const keys = rowOrder().filter(rowOn), slow = k => /^top/.test(k), hole = {};
-    const [pool, ...rows] = await Promise.all([Promise.all([items('includeItemTypes=Movie&' + newest), items('includeItemTypes=Series&' + newest)]), ...keys.map(k => slow(k) && !(S.top || {})[k === 'topMovie' ? 'movie' : 'tv'] ? hole[k] = h('div') : get(k))]);
+    const keys = rowOrder().filter(rowOn), late = k => /^top/.test(k) && !topIds(k === 'topMovie' ? 'movie' : 'tv'), hole = {};
+    const [pool, ...rows] = await Promise.all([Promise.all([items('includeItemTypes=Movie&' + newest), items('includeItemTypes=Series&' + newest)]), ...keys.map(k => late(k) ? hole[k] = h('div') : get(k))]);
     for (const k in hole) get(k).then(e => e ? hole[k].replaceWith(e) : hole[k].remove()); // the internet may be slow: the page does not wait for it
     const top = pool.flat().filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7);
     return [top.length && slides(top), Logic.season(new Date()) && h('a', {className: 'yearly', href: '#/year'}, h('b', {}, 'Dein Jahr'), h('small', {}, 'Was du gehört und gesehen hast')), ...rows];
