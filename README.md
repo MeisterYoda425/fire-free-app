@@ -90,7 +90,7 @@ Fire Free Player ist in reinem Java mit Android-Views gebaut, ohne Gradle und oh
 | **Fire TV** | [`fire-free-player-tv.apk`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/fire-free-player-tv.apk) |
 | **Android-Handy** (mit Android Auto) | [`fire-free-player-phone.apk`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/fire-free-player-phone.apk) |
 | **Beides in einer Datei** | [`fire-free-player.apk`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/fire-free-player.apk) |
-| **Windows** | [`FireFree-Windows.zip`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-Windows.zip) |
+| **Windows** | [`FireFree-Setup.exe`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-Setup.exe) |
 | **Mac** (ab macOS 13) | [`FireFree-Mac.zip`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-Mac.zip) |
 | **iPhone** (ab iOS 17.1) | [`FireFree-iPhone.ipa`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-iPhone.ipa) |
 
@@ -98,7 +98,7 @@ Fire Free Player ist in reinem Java mit Android-Views gebaut, ohne Gradle und oh
 
 - **Handy:** APK öffnen und „Installation aus unbekannten Quellen“ erlauben.
 - **Fire TV:** Mit der App *Downloader* die APK-Adresse öffnen oder per ADB: `adb install -r fire-free-player-tv.apk`.
-- **Windows:** ZIP entpacken und `FireFree.exe` starten. Meldet sich Windows SmartScreen, auf „Weitere Informationen“ und „Trotzdem ausführen“ gehen.
+- **Windows:** `FireFree-Setup.exe` starten. Die App kommt ins Startmenü, meldet neue Versionen selbst und lässt sich über „Installierte Apps“ wieder entfernen. Ohne Installation geht es mit `FireFree-Windows.zip` aus dem Release. Meldet sich Windows SmartScreen, auf „Weitere Informationen“ und „Trotzdem ausführen“ gehen.
 - **Mac:** ZIP entpacken und `Fire Free` in den Ordner *Programme* ziehen. Beim ersten Öffnen blockiert macOS die App, weil sie nicht bei Apple registriert ist: *Systemeinstellungen › Datenschutz & Sicherheit › Dennoch öffnen*.
 - **iPhone:** Apple erlaubt keine direkte Installation. Mit [Sideloadly](https://sideloadly.io) am PC oder Mac und einer Apple-ID die `.ipa` auf das angeschlossene iPhone laden, dann am iPhone unter *Einstellungen › Allgemein › VPN & Geräteverwaltung* der Apple-ID vertrauen und unter *Datenschutz & Sicherheit* den Entwicklermodus einschalten. Mit kostenloser Apple-ID läuft die App 7 Tage und muss dann erneut geladen werden. Diese Version ist noch wenig getestet.
 
@@ -106,7 +106,7 @@ Danach die Adresse deines Jellyfin-Servers eingeben und per Quick Connect anmeld
 
 Die Prüfsumme steht in `SHA256SUMS` im selben Release.
 
-**Updates:** Ab 0.4.1 schaut die App einmal am Tag hier nach einer neuen Version. Gibt es eine, erscheint „Update verfügbar“ in den Einstellungen. Die App prüft Prüfsumme und Signatur, und Android fragt vor der Installation nach. Von Hand geht es über „Nach Updates suchen“.
+**Updates:** Ab 0.4.1 schaut die App einmal am Tag hier nach einer neuen Version. Gibt es eine, erscheint „Update verfügbar“ in den Einstellungen. Die App prüft Prüfsumme und Signatur, und Android fragt vor der Installation nach. Von Hand geht es über „Nach Updates suchen“. Windows und Mac machen es ab 0.4.4 genauso und installieren das Update selbst. Auf iPhone und iPad erlaubt Apple das nicht: Dort meldet die App die neue Version, geladen wird sie wieder mit Sideloadly.
 
 ## Selbst bauen
 

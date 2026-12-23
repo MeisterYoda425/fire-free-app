@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")"; OUT=../dist; ID=de.firefree.desktop; mkdir -p "$OUT"
 node ../test.js
+VER=$(sed -n "s/.*VERSION = '\([0-9.]*\)'.*/\1/p" ../app/app.js)
 
 plist() { # target file, extra keys
   cat > "$1" <<P
@@ -11,7 +12,7 @@ plist() { # target file, extra keys
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Fire Free</string><key>CFBundleDisplayName</key><string>Fire Free</string>
 <key>CFBundleIdentifier</key><string>$ID</string><key>CFBundleExecutable</key><string>FireFree</string>
-<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleVersion</key><string>1</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$VER</string><key>CFBundleVersion</key><string>$VER</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>NSLocalNetworkUsageDescription</key><string>Fire Free verbindet sich mit deinem Jellyfin-Server im Heimnetz.</string>
 $2

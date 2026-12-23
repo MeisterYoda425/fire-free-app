@@ -19,6 +19,11 @@ jobs:
           kill -0 $pid
           screencapture -x desktop/dist/start.png || true
           kill $pid
+      - name: Update a copy from the latest release
+        run: |
+          mkdir t && cp -R "desktop/dist/Fire Free.app" t/ && touch "t/Fire Free.app/Contents/old"
+          "t/Fire Free.app/Contents/MacOS/FireFree" --update
+          test ! -e "t/Fire Free.app/Contents/old" && codesign --verify "t/Fire Free.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

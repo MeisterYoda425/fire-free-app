@@ -15,13 +15,13 @@ Selbst geschrieben, ohne fremde Bibliotheken. Die Oberfläche in `app/` ist auf 
 
 Ergebnisse landen in `dist/`.
 
-- **Windows:** `FireFree-Windows.zip` entpacken und `FireFree.exe` starten. Die Datei ist nicht signiert, SmartScreen fragt deshalb beim ersten Start nach.
+- **Windows:** `FireFree-Setup.exe` starten (installiert ohne Administratorrechte, mit Startmenü und Deinstallation) oder `FireFree-Windows.zip` entpacken. Neue Versionen holen sich Windows und Mac von GitHub und prüfen sie gegen `SHA256SUMS`. Die Datei ist nicht signiert, SmartScreen fragt deshalb beim ersten Start nach.
 - **Mac:** ab macOS 13. Die App ist nicht bei Apple beglaubigt: beim ersten Start in den Systemeinstellungen unter „Datenschutz & Sicherheit“ erlauben.
 - **iPhone, iPad:** ab iOS 17.1. Die `.ipa` ist unsigniert und muss mit einer Apple-ID signiert werden (Xcode, AltStore oder Sideloadly).
 
 ## Datenschutz
 
-Die Anmeldung bleibt auf dem Gerät, das Zugangszeichen steht nie in einer Adresse. Ohne dein Zutun spricht die App mit deinem Jellyfin-Server und, falls dort ein TMDB-Schlüssel hinterlegt ist, für die Top 10 mit themoviedb.org. Dabei werden die TMDB-Nummern deiner Titel abgefragt. Weitere Dienste nutzt sie nur, wenn du die Funktion öffnest:
+Die Anmeldung bleibt auf dem Gerät, das Zugangszeichen steht nie in einer Adresse. Ohne dein Zutun spricht die App mit deinem Jellyfin-Server und, falls dort ein TMDB-Schlüssel hinterlegt ist, für die Top 10 mit themoviedb.org. Dabei werden die TMDB-Nummern deiner Titel abgefragt. Einmal am Tag fragt sie bei GitHub nach einer neuen Version, das lässt sich in den Einstellungen abschalten. Weitere Dienste nutzt sie nur, wenn du die Funktion öffnest:
 
 - **Liedtext übersetzen:** Die Liedzeilen gehen an Google Übersetzer, mit eigenem Schlüssel stattdessen an Google Gemini.
 - **Radio:** Die Senderliste kommt von radio-browser.info, der Ton direkt vom Sender.

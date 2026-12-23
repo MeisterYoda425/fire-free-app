@@ -1,4 +1,4 @@
-﻿# Builds dist\FireFree\FireFree.exe and dist\FireFree-Windows.zip. Needs the Visual Studio Build Tools (csc) and the NuGet package Microsoft.Web.WebView2.
+﻿# Builds dist\FireFree-Windows.zip and the installer dist\FireFree-Setup.exe. Needs the Visual Studio Build Tools (csc) and the NuGet package Microsoft.Web.WebView2.
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot; $root = Split-Path $here; $out = Join-Path $root 'dist\FireFree'
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
@@ -14,7 +14,14 @@ $dll = 'Core', 'WinForms' | ForEach-Object { Join-Path $net.FullName "Microsoft.
 Copy-Item $dll $out
 Copy-Item (Join-Path $sdk.FullName 'runtimes\win-x64\native\WebView2Loader.dll') $out
 Copy-Item (Join-Path $root 'app') $out -Recurse
-& $csc -nologo -target:winexe -platform:x64 -optimize+ -utf8output "-out:$out\FireFree.exe" "-win32icon:$here\icon.ico" "-win32manifest:$here\app.manifest" ($dll | ForEach-Object { "-r:$_" }) -r:System.Windows.Forms.dll -r:System.Drawing.dll "$here\FireFree.cs"
+$v = [regex]::Match((Get-Content (Join-Path $root 'app\app.js') -Raw), "VERSION = '([\d.]+)'").Groups[1].Value
+$ver = Join-Path $env:TEMP 'firefree-version.cs'
+"[assembly: System.Reflection.AssemblyVersion(`"$v.0`")][assembly: System.Reflection.AssemblyTitle(`"Fire Free`")][assembly: System.Reflection.AssemblyProduct(`"Fire Free`")]" | Set-Content $ver -Encoding utf8
+& $csc -nologo -target:winexe -platform:x64 -optimize+ -utf8output "-out:$out\FireFree.exe" "-win32icon:$here\icon.ico" "-win32manifest:$here\app.manifest" ($dll | ForEach-Object { "-r:$_" }) -r:System.Windows.Forms.dll -r:System.Drawing.dll "$here\FireFree.cs" $ver
 if ($LASTEXITCODE) { throw 'Kompilieren fehlgeschlagen.' }
 Compress-Archive $out (Join-Path $root 'dist\FireFree-Windows.zip') -Force
-"OK: $out\FireFree.exe"
+$zip = Join-Path $root 'dist\FireFree-Windows.zip'
+& $csc -nologo -target:winexe -platform:x64 -optimize+ -utf8output "-out:$root\dist\FireFree-Setup.exe" "-win32icon:$here\icon.ico" "-win32manifest:$here\app.manifest" "-resource:$zip,app.zip" -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -r:Microsoft.CSharp.dll "$here\Setup.cs" $ver
+if ($LASTEXITCODE) { throw 'Installer nicht kompiliert.' }
+Remove-Item $out -Recurse -Force # only the packages stay, so nobody starts this copy by mistake
+"OK: FireFree-Setup.exe, FireFree-Windows.zip $v"

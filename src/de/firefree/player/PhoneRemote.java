@@ -380,10 +380,10 @@ final class PhoneRemote extends Screen {
         ok.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         PhoneLogin.tap(ok, () -> key("Select"));
         f.addView(ok, new FrameLayout.LayoutParams(Ui.dp(84), Ui.dp(84), Gravity.CENTER));
-        View back = PhoneRows.roundButton(a, IconView.BACK, 0xFF2A2A2C);
+        View back = pill("Zurück"); // an arrow would look like "left"
         back.setContentDescription("Zurück am Fernseher");
         PhoneLogin.tap(back, () -> key("Back"));
-        f.addView(back, new FrameLayout.LayoutParams(Ui.dp(52), Ui.dp(52), Gravity.BOTTOM | Gravity.START));
+        f.addView(back, new FrameLayout.LayoutParams(Ui.dp(84), Ui.dp(44), Gravity.BOTTOM | Gravity.START));
         return f;
     }
 
@@ -460,7 +460,7 @@ final class PhoneRemote extends Screen {
         final Runnable rep = new Runnable() {
             @Override public void run() {
                 if (destroyed) return;
-                command("/Sessions/" + sessionId + "/Command/" + command, null);
+                if (pending.get() == 0) command("/Sessions/" + sessionId + "/Command/" + command, null); // slow network: no steps after letting go
                 ui.postDelayed(this, 220);
             }
         };
@@ -485,7 +485,7 @@ final class PhoneRemote extends Screen {
     @Override boolean handleKey(KeyEvent e) {
         int k = e.getKeyCode();
         if (k != KeyEvent.KEYCODE_VOLUME_UP && k != KeyEvent.KEYCODE_VOLUME_DOWN || gone) return false;
-        if (e.getAction() == KeyEvent.ACTION_DOWN) command("/Sessions/" + sessionId + "/Command/" + (k == KeyEvent.KEYCODE_VOLUME_UP ? "VolumeUp" : "VolumeDown"), null);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && (e.getRepeatCount() == 0 || pending.get() == 0)) command("/Sessions/" + sessionId + "/Command/" + (k == KeyEvent.KEYCODE_VOLUME_UP ? "VolumeUp" : "VolumeDown"), null);
         return true;
     }
 
@@ -639,7 +639,7 @@ final class PhoneRemote extends Screen {
         btnSub.setVisibility(GONE);
         if (!video) return;
         final String id = it.id, src = np.optString("MediaSourceId", null);
-        cmd.execute(() -> {
+        io.execute(() -> {
             try {
                 Playback pb = new Playback(jf);
                 Playback.Trick t = pb.info(id).trick;
@@ -679,15 +679,17 @@ final class PhoneRemote extends Screen {
     }
 
     // ------------------------------------------------------------------ commands
+    private final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
     private boolean live = true; // false = nothing is playing on the device: no commands
     private void command(String path, String body) {
         if (!live && !path.contains("/Command/")) return; // volume and arrows also work while nothing runs
+        pending.incrementAndGet();
         cmd.execute(() -> {
             try { jf.http("POST", path, body, 6000); }
             catch (Exception e) {
                 long now = SystemClock.elapsedRealtime();
                 if (now - lastErrToast > 4000) { lastErrToast = now; ui.post(() -> { if (!destroyed) PhoneTrackMenu.say(a, "Befehl fehlgeschlagen"); }); }
-            }
+            } finally { pending.decrementAndGet(); }
         });
     }
 

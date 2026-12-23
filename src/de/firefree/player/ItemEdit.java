@@ -108,7 +108,7 @@ final class ItemEdit {
             try (InputStream in = p.a.getContentResolver().openInputStream(u)) {
                 byte[] b = Jf.readAll(in);
                 String mime = p.a.getContentResolver().getType(u);
-                if (mime == null || !mime.matches("image/(jpeg|png|webp|gif)") || b.length > 20 << 20) { p.ui.post(() -> PhoneTrackMenu.say(p.a, "Bitte ein JPG, PNG oder WebP bis 20 MB wählen")); return; }
+                if (mime == null || !mime.matches("image/(jpeg|png|webp|gif)") || b.length > 10 << 20) { p.ui.post(() -> PhoneTrackMenu.say(p.a, "Bitte ein JPG, PNG oder WebP bis 10 MB wählen")); return; }
                 p.act("POST", "/Items/" + p.arg + "/Images/" + type, "data:" + mime + ";base64," + Base64.encodeToString(b, Base64.NO_WRAP), "Bild gespeichert", () -> done(p, p.arg));
             } catch (Exception e) { p.ui.post(() -> PhoneTrackMenu.say(p.a, "Bild nicht lesbar")); }
         });

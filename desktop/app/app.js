@@ -30,11 +30,11 @@ function toast(s) { const t = document.getElementById('toast'); t.textContent = 
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.3.1', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.4.4', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
-const DEFAULTS = {quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
+const DEFAULTS = {updates: true, quality: 0, audio: '', subs: '', subLang: '', autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
 const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); };
 
@@ -257,7 +257,7 @@ const pages = {
       part('Konto', h('div', {className: 'set'}, h('span', {}, S.name || '', h('small', {}, S.server.replace(/^https?:\/\//, ''))), h('button', {className: 'pill', onclick: logout}, 'Abmelden')),
         h('button', {className: 'set', onclick: quick}, h('span', {}, 'Quick Connect', h('small', {}, 'Ein anderes Gerät mit seinem Code anmelden')), svg('fwd')),
         admin && h('a', {className: 'set', href: '#/admin'}, h('span', {}, 'Server verwalten', h('small', {}, 'Bibliotheken, Benutzer, Plugins, Aufgaben')), svg('fwd'))),
-      h('small', {}, 'Fire Free für ' + DEVICE + ' · Version ' + VERSION))];
+      part('App', toggle('updates', 'Automatisch nach Updates suchen', 'Einmal am Tag bei GitHub'), h('button', {className: 'set', onclick: () => Update.check(true)}, h('span', {}, 'Jetzt nach Updates suchen', h('small', {}, 'Fire Free für ' + DEVICE + ' · Version ' + VERSION)), svg('fwd'))))];
   },
 
   async item(id) {
@@ -409,6 +409,36 @@ if (shell) {
     e.preventDefault(); shell.postMessage(e.detail === 2 ? 'max' : e.clientY < 5 ? 'top' : 'move');
   });
 }
+/** New versions from GitHub. Windows and Mac fetch, check and install them in their shell; on the iPhone only the signing program can. */
+const Update = {
+  page: 'https://github.com/MeisterYoda425/fire-free-app/releases/latest',
+  mac: DEVICE === 'Mac' && ((window.webkit || {}).messageHandlers || {}).update,
+  async check(asked) {
+    if (!asked && (!opt('updates') || Date.now() - (S.updateAt || 0) < 864e5)) return;
+    try {
+      const r = await fetch('https://api.github.com/repos/MeisterYoda425/fire-free-app/releases/latest', {signal: AbortSignal.timeout(10000)});
+      if (!r.ok) throw r.status;
+      const {tag_name: tag = '', assets = []} = await r.json(), v = tag.replace(/^v/, ''), file = {Windows: 'FireFree-Setup.exe', Mac: 'FireFree-Mac.zip'}[DEVICE] || 'FireFree-iPhone.ipa';
+      S.updateAt = Date.now(); save();
+      if (!Logic.newer(VERSION, v) || !assets.some(a => a.name === file)) { if (asked) toast('Fire Free ist aktuell.'); return; }
+      if (Video.on) return; // never over a film; tomorrow again
+      if (shell || this.mac) ask(`Version ${v} ist da`, 'Fire Free lädt das Update, startet kurz neu und ist dann aktuell. Deine Anmeldung bleibt.', 'Jetzt aktualisieren', () => this.run());
+      else ask(`Version ${v} ist da`, 'Auf dem iPhone und iPad muss die neue Datei wie beim ersten Mal mit deinem Signierprogramm installiert werden.', 'Zu GitHub', () => window.open(this.page, '_blank'));
+    } catch { if (asked) toast('GitHub ist gerade nicht erreichbar.'); }
+  },
+  run() {
+    this.note = h('p', {role: 'status'}, 'Wird geladen …'); this.bar = h('progress', {max: 100});
+    this.box = panel('Update', this.note, this.bar);
+    shell ? shell.postMessage('update') : this.mac.postMessage('');
+  },
+  /** From the shell: percent, or "!" and what went wrong. */
+  say(m) {
+    if (!this.box) return;
+    if (m[0] === '!') { this.bar.remove(); this.note.textContent = 'Das hat nicht geklappt: ' + m.slice(1); return; }
+    this.bar.value = +m; if (+m >= 100) this.note.textContent = 'Wird installiert, Fire Free startet gleich neu …';
+  },
+};
+if (shell) shell.addEventListener('message', e => Update.say(String(e.data)));
 let turn = 0;
 async function route() {
   const page = document.getElementById('page'), top = document.getElementById('top'), g = ++turn, [, name = 'home', ...arg] = location.hash.split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });

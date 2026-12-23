@@ -2,7 +2,10 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -68,10 +71,33 @@ sealed class Window : Form {
     /** The page draws the window buttons and reports where the mouse went down. */
     void Page(string what) {
         if (what == "close") Close();
+        else if (what == "update") Renew();
         else if (what == "min") WindowState = FormWindowState.Minimized;
         else if (what == "max") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
         else if (what == "move" || what == "top") { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)(what == "top" ? 12 : 2), IntPtr.Zero); }
     }
+
+    /** Fetches the newest installer from GitHub, checks it against SHA256SUMS and lets it replace this version. */
+    async void Renew() {
+        const string from = "https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/", name = "FireFree-Setup.exe";
+        if (renewing) return;
+        renewing = true;
+        try {
+            string file = Path.Combine(Path.GetTempPath(), name), sums, hash;
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            using (var w = new WebClient()) sums = await w.DownloadStringTaskAsync(from + "SHA256SUMS");
+            using (var w = new WebClient()) {
+                int last = -1;
+                w.DownloadProgressChanged += (s, e) => { if (e.ProgressPercentage != last) web.CoreWebView2.PostWebMessageAsString("" + (last = e.ProgressPercentage)); };
+                await w.DownloadFileTaskAsync(from + name, file);
+            }
+            using (var sha = SHA256.Create()) using (var f = File.OpenRead(file)) hash = BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "");
+            if (!Regex.IsMatch(sums, "^" + hash + @"\s+\*?" + Regex.Escape(name) + @"\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline)) throw new Exception("Die Prüfsumme stimmt nicht.");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/S /open") {UseShellExecute = false, WorkingDirectory = Path.GetTempPath()});
+            Close();
+        } catch (Exception x) { renewing = false; web.CoreWebView2.PostWebMessageAsString("!" + x.Message); }
+    }
+    bool renewing;
 
     async System.Threading.Tasks.Task Start() {
         // the sign-in lives here, never next to the exe (that folder may be synced or shared)
