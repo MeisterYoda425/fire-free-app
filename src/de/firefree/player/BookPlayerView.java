@@ -157,8 +157,8 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         bl.topMargin = Ui.dp(Dim.S1);
         info.addView(bar, bl);
         LinearLayout times = new LinearLayout(a);
-        tcur = Ui.text(a, "0:00", Dim.T_META, 0xFFC8C8D0, Ui.REGULAR);
-        tleft = Ui.text(a, "0:00", Dim.T_META, 0xFFC8C8D0, Ui.REGULAR);
+        tcur = Ui.text(a, "0:00", Dim.T_META, 0xFFD0D0D6, Ui.REGULAR);
+        tleft = Ui.text(a, "0:00", Dim.T_META, 0xFFD0D0D6, Ui.REGULAR);
         tleft.setGravity(Gravity.END);
         times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(tleft, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -364,7 +364,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         tabChap.setText(chs.size() > 1 ? "Kapitel (" + chs.size() + ")" : "Kapitel");
         if (marksTab) {
             if (marks.isEmpty()) {
-                TextView e = Ui.text(act, "Noch kein Lesezeichen. Mit „Lesezeichen“ links setzt du eins an der aktuellen Stelle.", Dim.T_BODY + 2, 0xFFC8C8D0, Ui.REGULAR);
+                TextView e = Ui.text(act, "Noch kein Lesezeichen. Mit „Lesezeichen“ links setzt du eins an der aktuellen Stelle.", Dim.T_BODY + 2, 0xFFD0D0D6, Ui.REGULAR);
                 e.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1), Ui.dp(Dim.S1H), 0);
                 listBox.addView(e, new LinearLayout.LayoutParams(-1, -2));
             }
@@ -385,7 +385,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         n.setSingleLine(true);
         n.setEllipsize(android.text.TextUtils.TruncateAt.END);
         r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
-        r.addView(Ui.text(act, AudioLogic.clock(c.bookMs), Dim.T_META + 1, 0xFFC8C8D0, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        r.addView(Ui.text(act, AudioLogic.clock(c.bookMs), Dim.T_META + 1, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         Press.click(r, 1f, .97f, () -> jumpTo(ap, c.bookMs));
         r.setOnFocusChangeListener((v, f) -> paintRow(v, i == curCh));
         chViews.add(r);
@@ -400,7 +400,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         n.setSingleLine(true);
         n.setEllipsize(android.text.TextUtils.TruncateAt.END);
         r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
-        r.addView(Ui.text(act, AudioLogic.clock(m.bookMs), Dim.T_META + 1, 0xFFC8C8D0, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        r.addView(Ui.text(act, AudioLogic.clock(m.bookMs), Dim.T_META + 1, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         Press.click(r, 1f, .97f, () -> jumpTo(ap, m.bookMs));
         r.setOnFocusChangeListener((v, f) -> paintRow(v, false));
         LinearLayout wrap = new LinearLayout(act);

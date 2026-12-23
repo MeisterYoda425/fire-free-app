@@ -465,7 +465,7 @@ final class PhoneGrid extends Screen {
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStrokeWidth(Ui.dp(1.5f));
-            p.setColor(0xFFE4E4E8);
+            p.setColor(0xFFF0F0F2);
             setBackground(Ui.oval(Ui.CARD, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
             setContentDescription("Ansicht wechseln");
         }

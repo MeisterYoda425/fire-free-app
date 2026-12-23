@@ -590,7 +590,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
         tl.topMargin = Ui.dp(Dim.S0);
         wi.addView(t, tl);
-        wi.addView(MusicUi.text(act, it.artist == null ? "" : it.artist, Dim.T_LEAD, 0xFFD6D6DC, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        wi.addView(MusicUi.text(act, it.artist == null ? "" : it.artist, Dim.T_LEAD, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         TextView m = MusicUi.text(act, AudioLogic.albumLine(it.year, al.optInt("ChildCount"), al.optLong("RunTimeTicks") / Lyrics.MS), Dim.T_META, 0xFF9A9AA2, Ui.REGULAR);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);
         ml.topMargin = Ui.dp(Dim.S0);

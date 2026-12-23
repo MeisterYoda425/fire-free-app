@@ -160,7 +160,7 @@ final class AdminForm {
         if (v == null) return;
         boolean b = f.type.equals("b");
         v.setText(show(f));
-        v.setTextColor(b && Boolean.TRUE.equals(work.get(f.key)) ? 0xFF6FE0A0 : Ui.INK3);
+        v.setTextColor(b && Boolean.TRUE.equals(work.get(f.key)) ? 0xFF1ED760 : Ui.INK3);
         if (!AdminLogic.changed(orig, java.util.Collections.singletonMap(f.key, work.get(f.key))).isEmpty()) v.setTextColor(0xFFFFB454); // changed, not saved yet
         paintSave();
     }
@@ -218,7 +218,7 @@ final class AdminForm {
                 pickMany(f); // stays open for the next one
             }).checked(on));
         }
-        rows.add(new Overlays.Row("Fertig", null, null).color(0xFF6FE0A0));
+        rows.add(new Overlays.Row("Fertig", null, null).color(0xFF1ED760));
         p.a.showOverlay(PhoneRows.sheet(p.a, f.label, rows));
     }
 

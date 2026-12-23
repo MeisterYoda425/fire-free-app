@@ -113,28 +113,75 @@ const Remote = {
       this.show(s.Id);
     }]));
   },
-  async choose() {
+  async choose(all) {
     const l = await this.devices().catch(() => null);
     if (!l) return failed();
+    if (l.length === 1 && !all) return this.show(l[0].Id);
     menu('Fernbedienung', l.length ? '' : 'Gerade ist kein anderes Gerät erreichbar.', l.map(s => [`${s.DeviceName} · ${s.NowPlayingItem ? s.NowPlayingItem.Name : 'es läuft nichts'}`, () => this.show(s.Id)]));
   },
   show(id) {
     const send = (path, body) => change('POST', `/Sessions/${id}/${path}`, null, body), cmd = (Name, Arguments = {}) => send('Command', {Name, Arguments});
-    const name = h('p'), pos = h('span', {className: 'time'}), playB = icon('pause', 'Abspielen oder Pause', () => send('Playing/PlayPause')), vol = h('input', {type: 'range', min: 0, max: 100, value: 50, ariaLabel: 'Lautstärke', onchange: () => cmd('SetVolume', {Volume: vol.value}), oninput: () => fillBar(vol)});
-    let run = 0, held = false;
-    const bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { held = true; fillBar(bar); }, onchange: () => { held = false; send(`Playing/Seek?seekPositionTicks=${Math.round(bar.value * run)}`); }});
-    const step = s => send(`Playing/Seek?seekPositionTicks=${Math.max(0, Math.round(bar.value * run + s * TICKS))}`);
-    const d = panel('Fernbedienung', name, h('div', {className: 'line'}, pos, bar), h('div', {className: 'head center'}, icon('prev', 'Zurück', () => send('Playing/PreviousTrack')), icon('back10', '10 Sekunden zurück', () => step(-10)), playB, icon('fwd10', '30 Sekunden vor', () => step(30)), icon('next', 'Weiter', () => send('Playing/NextTrack'))),
-      h('div', {className: 'line'}, 'Lautstärke', vol), h('div', {className: 'head'}, pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
-    const look = async () => {
-      if (!d.isConnected) return clearInterval(t);
-      const s = (await api('/Sessions?controllableByUserId=' + S.user).catch(() => [])).find(x => x.Id === id), n = s && s.NowPlayingItem, p = s && s.PlayState || {};
-      name.textContent = !s ? 'Das Gerät ist nicht mehr erreichbar.' : `${s.DeviceName} · ${n ? (n.SeriesName ? n.SeriesName + ' – ' : '') + n.Name : 'es läuft nichts'}`;
-      run = n && n.RunTimeTicks || 0; setIcon(playB, p.IsPaused ? 'play' : 'pause');
-      if (!held) { bar.value = run ? (p.PositionTicks || 0) / run : 0; fillBar(bar); }
-      pos.textContent = run ? Logic.time((p.PositionTicks || 0) / TICKS) + ' / ' + Logic.time(run / TICKS) : '';
-      if (p.VolumeLevel != null && document.activeElement !== vol) { vol.value = p.VolumeLevel; fillBar(vol); }
+    // what the device does, guessed between two reports; right after a click its old report does not count
+    let at = 0, since = 0, run = 0, paused = true, item = null, mine = 0, held = false, tick = 0;
+    const now = () => performance.now(), pos = () => Math.min(run, at + (paused ? 0 : (now() - since) / 1000)), set = x => { at = Math.max(0, Math.min(run, x)); since = now(); mine = now() + 2500; draw(); };
+    let later, louder, fr = null;
+    const still = h('canvas', {width: 512, hidden: true});
+    const seek = x => { set(x); clearTimeout(later); later = setTimeout(() => send('Playing/Seek?seekPositionTicks=' + Math.round(at * TICKS)), 250); }; // several quick clicks are one jump
+    const toggle = () => { if (!item) return; const to = !paused; set(pos()); paused = to; draw(); send('Playing/' + (to ? 'Pause' : 'Unpause')); };
+    const art = h('div', {className: 'pic'}), name = h('h3'), sub = h('p'), t0 = h('span', {className: 'time'}), t1 = h('span', {className: 'time'}), go = icon('play', 'Abspielen oder Pause', toggle), tracks = h('div', {className: 'line'});
+    go.classList.add('go');
+    const bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { held = true; fillBar(bar); t0.textContent = Logic.time(bar.value * run); if (fr) fr.at(still, bar.value * run); }, onchange: () => { held = false; if (fr) setTimeout(() => { if (!held && fr) { fr.rest(); still.hidden = true; } }, 1500); seek(bar.value * run); }});
+    const vol = h('input', {type: 'range', min: 0, max: 100, value: 50, ariaLabel: 'Lautstärke', oninput: () => { fillBar(vol); mine = now() + 2500; clearTimeout(louder); louder = setTimeout(() => cmd('SetVolume', {Volume: vol.value}), 150); }});
+    const keys = h('div', {className: 'keys'}, icon('prev', 'Zurück', () => send('Playing/PreviousTrack')), icon('back10', '10 Sekunden zurück', () => seek(pos() - 10)), go, icon('fwd10', '10 Sekunden vor', () => seek(pos() + 10)), icon('next', 'Weiter', () => send('Playing/NextTrack')));
+    const d = panel('Fernbedienung', art, name, sub, h('div', {className: 'line'}, t0, bar, t1), keys, h('div', {className: 'line center'}, icon('quiet', 'Leiser', () => cmd('VolumeDown')), vol, h('span', {className: 'mute'}, 'Lautstärke'), icon('loud', 'Lauter', () => cmd('VolumeUp'))), tracks,
+      h('div', {className: 'head'}, pill('Anderes Gerät', async () => { d.close(); this.choose(true); }), pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
+    d.classList.add('remote');
+    d.onkeydown = e => {
+      const f = {' ': toggle, ArrowLeft: () => seek(pos() - 10), ArrowRight: () => seek(pos() + 10), ArrowUp: () => cmd('VolumeUp'), ArrowDown: () => cmd('VolumeDown')}[e.key];
+      if (!f || !item || /INPUT|SELECT/.test(e.target.tagName)) return;
+      e.preventDefault(); e.stopPropagation(); f();
     };
-    const t = setInterval(look, 2000); look(); fillBar(vol); fillBar(bar);
+    const draw = () => {
+      setIcon(go, paused ? 'play' : 'pause');
+      if (held) return;
+      bar.value = run ? pos() / run : 0; fillBar(bar);
+      t0.textContent = run ? Logic.time(pos()) : ''; t1.textContent = run ? Logic.time(run) : '';
+    };
+    const pick = (label, kind, command, cur, none) => {
+      const l = (item.MediaStreams || []).filter(x => x.Type === kind);
+      return l.length > (none ? 0 : 1) && h('select', {ariaLabel: label, title: label, onchange() { mine = now() + 2500; cmd(command, {Index: this.value}); }}, none && h('option', {value: -1}, 'Ohne Untertitel'), ...l.map(x => h('option', {value: x.Index, selected: x.Index === cur}, x.DisplayTitle || x.Language || label)));
+    };
+    const look = async () => {
+      const l = await api('/Sessions?controllableByUserId=' + S.user).catch(() => null);
+      if (!d.isConnected) return;
+      const s = l && l.find(x => x.Id === id), n = s && s.NowPlayingItem || null, p = s && s.PlayState || {}, key = n && [n.Id, p.AudioStreamIndex, p.SubtitleStreamIndex].join();
+      if (!l) { sub.textContent = 'Der Server antwortet gerade nicht.'; return; }
+      const other = (n && n.Id) !== (item && item.Id);
+      item = n;
+      if (other || !d.dataset.on) {
+        d.dataset.on = 1; mine = 0;
+        art.replaceChildren(...n ? [img(n.Type === 'Audio' ? cover(n, 400) : n.BackdropImageTags && n.BackdropImageTags.length ? pic(n.Id, 'Backdrop', n.BackdropImageTags[0], 800) : pic(n.Id, 'Primary', (n.ImageTags || {}).Primary, 800))] : []);
+        if (fr) fr.close();
+        fr = null; still.hidden = true; art.append(still);
+        if (n && n.Type !== 'Audio') api(`/Items/${n.Id}?userId=${S.user}`).then(x => { if (item && item.Id === n.Id && d.isConnected) { fr = frames(n.Id, x.Trickplay); if (fr) fr.all(pos); } }).catch(() => {});
+        art.hidden = !n; art.classList.toggle('square', !!n && n.Type === 'Audio');
+        for (const b of [...keys.children, bar]) b.disabled = !n;
+      }
+      name.textContent = !s ? 'Nicht mehr erreichbar' : n ? n.Name : 'Es läuft nichts';
+      sub.textContent = [n && (n.SeriesName ? `${n.SeriesName} · S${n.ParentIndexNumber} E${n.IndexNumber}` : (n.Artists || []).join(', ')), s && s.DeviceName].filter(Boolean).join(' · ');
+      run = n && n.RunTimeTicks / TICKS || 0;
+      if (key !== tracks.dataset.key && now() > mine) { tracks.dataset.key = key; tracks.replaceChildren(...(n ? [pick('Tonspur', 'Audio', 'SetAudioStreamIndex', p.AudioStreamIndex), pick('Untertitel', 'Subtitle', 'SetSubtitleStreamIndex', p.SubtitleStreamIndex, true)] : []).filter(Boolean)); }
+      if (now() > mine) {
+        const x = (p.PositionTicks || 0) / TICKS;
+        if (paused !== !!p.IsPaused || paused || x !== tick || other) { const age = (Date.now() - Date.parse(s.LastPlaybackCheckIn)) / 1000; at = x + (!p.IsPaused && age > 0 && age < 15 ? age : 0); since = now(); } // the same report again is old news: keep counting
+        tick = x; paused = !n || !!p.IsPaused;
+        vol.hidden = p.VolumeLevel == null;
+        if (p.VolumeLevel != null && document.activeElement !== vol) { vol.value = p.VolumeLevel; fillBar(vol); }
+      }
+      draw();
+    };
+    const a = setInterval(look, 1500), b = setInterval(draw, 250);
+    d.addEventListener('close', () => { clearInterval(a); clearInterval(b); if (fr) fr.close(); });
+    look(); fillBar(vol); draw();
   },
 };

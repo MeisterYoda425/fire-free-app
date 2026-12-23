@@ -56,7 +56,7 @@ import java.util.zip.ZipFile;
 public final class BookReader extends Activity {
     static void open(Context c, String id) { c.startActivity(new Intent(c, BookReader.class).putExtra("id", id)); }
 
-    private static final int PAPER = 0xFF121214, INK = 0xFFE8E8EC, ACCENT = 0xFF8AB4FF;
+    private static final int PAPER = 0xFF121214, INK = 0xFFF0F0F2, ACCENT = 0xFF8AB4FF;
     private static final String CSS = "<meta charset=\"utf-8\"><style>html,body{background:#121214!important;color:#E8E8EC!important}"
             + "*{color:inherit!important;background-color:transparent!important}body{line-height:1.6;margin:0;padding:16px 18px 40px;overflow-wrap:anywhere}"
             + "a,a *{color:#8AB4FF!important}img,svg,video{max-width:100%!important;height:auto!important}</style>";

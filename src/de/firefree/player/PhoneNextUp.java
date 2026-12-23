@@ -42,7 +42,8 @@ final class PhoneNextUp {
     }
 
     /**
-     * Merge: one entry per series (an episode of a series that is being watched wins over the series' next-up), movies by id,
+     * Merge: one entry per series, the newer one wins (a half-watched episode left behind loses to the next-up of a series
+     * watched further since; on the same date the half-watched one wins), movies by id,
      * no id twice; newest date first, unknown dates last (stable); at most `limit`.
      */
     static List<Cand> merge(List<Cand> resume, List<Cand> next, int limit) {
@@ -56,7 +57,8 @@ final class PhoneNextUp {
             String k = c.seriesId != null ? "s:" + c.seriesId : "i:" + c.id;
             Cand old = best.get(k);
             if (old == null) { best.put(k, c); order.add(c); continue; }
-            boolean take = c.resume && !old.resume || c.resume == old.resume && c.date.compareTo(old.date) > 0;
+            int cmp = c.date.compareTo(old.date);
+            boolean take = cmp > 0 || cmp == 0 && c.resume && !old.resume;
             if (take) { best.put(k, c); order.set(order.indexOf(old), c); }
         }
         List<Cand> out = new ArrayList<>(order);
@@ -161,10 +163,12 @@ final class PhoneNextUp {
         next.add(c("n3", "C", "", false));                              // next of C, never dated: last
         next.add(c("n2b", "B", "2026-12-01T10:00:00Z", false));         // second next-up of B: dropped
         next.add(c("m1", null, "", false));                             // same id again: dropped
+        resume.add(c("v1", "V", "2026-12-10T15:51:00Z", true));        // V: an old half-watched episode ...
+        next.add(c("v9", "V", "2026-12-16T21:00:00Z", false));          // ... but watched further since: its next-up wins
         List<Cand> m = merge(resume, next, 16);
         StringBuilder ids = new StringBuilder();
         for (Cand x : m) ids.append(x.id).append(' ');
-        assert ids.toString().equals("n2 e1 m1 n3 ") : ids;
+        assert ids.toString().equals("v9 n2 e1 m1 n3 ") : ids;
 
         assert merge(resume, next, 2).size() == 2;
         List<Cand> fresh = new ArrayList<>();
@@ -174,7 +178,7 @@ final class PhoneNextUp {
         assert add.size() == 1 && add.get(0).id.equals("f2") : add.size();
         assert merge(new ArrayList<>(), new ArrayList<>(), 16).isEmpty();
         List<Cand> only = merge(new ArrayList<>(), next, 16); // no resume: the dated next-up of B beats the older duplicate
-        assert only.get(0).id.equals("n2") : only.get(0).id;
+        assert only.get(1).id.equals("n2") && only.size() == 5 : only.get(1).id; // v9 n2 n1 n3 m1, n2b dropped
         System.out.println("PhoneNextUp OK");
     }
 }

@@ -72,7 +72,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private Playback pb;
     private FrameLayout root, nextCard;
     private SurfaceView surface;
-    private TextView subText, status, nextHead, nextSub;
+    private TextView subText, status, nextHead, nextSub, creditsBtn;
+    private LinearLayout nextBox;
+    private boolean creditsSel; // next-episode card: "Abspann ansehen" is selected instead of "Nächste Folge"
     private PlayerOsd osd;
 
     private VideoEngine eng; // ExoPlayer (default) or MediaPlayer, see VideoEngine
@@ -103,6 +105,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private int skipIdx = -1, lastCount = -1;
     // settings: "Nächste Folge automatisch" (pref_autoplay_next) and "Intro überspringen" (pref_skip_intro: 0 button, 1 automatic, 2 off)
     private boolean autoNext = true;
+    private int autoRun; // episodes that started by themselves since the last key press or touch
+
+    /** Does the next episode start by itself? Not after STILL_THERE of them without a sign of life: then the card asks. */
+    private boolean autoNow() { return autoNext && autoRun < PlayerLogic.STILL_THERE; }
     private int skipMode;
     private long autoSkipped; // bit per segment index: skipped automatically once (seeking back into it does not bounce again)
     private boolean nextDismissed, inPip, brightAuto;
@@ -260,24 +266,33 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         root.addView(osd.view, new FrameLayout.LayoutParams(-1, -1));
 
         nextCard = new FrameLayout(this);
-        nextCard.setBackground(Ui.box(Ui.CARD, 12, 0x14FFFFFF, 1));
         nextCard.setVisibility(View.GONE);
-        LinearLayout nl = new LinearLayout(this);
+        LinearLayout nl = nextBox = new LinearLayout(this);
         nl.setOrientation(LinearLayout.VERTICAL);
         nl.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(12));
-        nextHead = Ui.text(this, "", 14, 0xFFFFFFFF, Ui.BOLD);
-        nextSub = Ui.text(this, "", 12, 0xFF7C7C86, Ui.MEDIUM);
+        nextHead = Ui.text(this, "", 14, 0xFF000000, Ui.BOLD);
+        nextSub = Ui.text(this, "", 12, 0xFF55555E, Ui.MEDIUM);
         nextSub.setSingleLine(true);
         nextSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nl.addView(nextHead, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams lsn = new LinearLayout.LayoutParams(Ui.dp(260), -2);
         lsn.topMargin = Ui.dp(3);
         nl.addView(nextSub, lsn);
-        nextCard.addView(nl);
+        creditsBtn = Ui.text(this, "Abspann ansehen", 14, 0xFFFFFFFF, Ui.BOLD);
+        creditsBtn.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(16), Ui.dp(10));
+        LinearLayout both = new LinearLayout(this);
+        both.setOrientation(LinearLayout.VERTICAL);
+        both.setGravity(Gravity.END);
+        LinearLayout.LayoutParams lcb = new LinearLayout.LayoutParams(-2, -2);
+        lcb.bottomMargin = Ui.dp(8);
+        both.addView(creditsBtn, lcb);
+        both.addView(nl, new LinearLayout.LayoutParams(-2, -2));
+        nextCard.addView(both);
+        selectCredits(false);
         FrameLayout.LayoutParams lc = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         lc.setMargins(0, 0, Ui.dp(PlayerOsd.SIDE), Ui.dp(96));
         lcNext = lc;
-        if (touch) nextCard.setOnClickListener(v -> userNext()); // tap = start the next episode now
+        if (touch) { nextBox.setOnClickListener(v -> userNext()); creditsBtn.setOnClickListener(v -> watchCredits()); } // tap = start the next episode now
         root.addView(nextCard, lc);
 
         skipBtn = Ui.text(this, "", 15, 0xFF000000, Ui.BOLD); // white pill like a focused button: on the TV, OK presses it
@@ -610,8 +625,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     @Override public boolean skipIfVisible() {
         if (skipIdx >= 0) { skip(); return true; }
-        if (next != null && !autoNext && nextCard.getVisibility() == View.VISIBLE) { userNext(); return true; }
-        return false;
+        return nextIfVisible();
     }
 
     @Override public boolean commitScrub() {
@@ -645,9 +659,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (info.trick != null && pb != null) {
             ensureTrick();
             trick.request(t, (b, p) -> osd.previewPicture(b));
-        } else if (ch != null && ch.tag != null && pb != null) {
+        }
+        if ((info.trick == null || !trick.any()) && ch != null && ch.tag != null && pb != null) { // also until the first sheet is here
             final String url = pb.chapterImage(itemId, ch, 320);
-            Img.get(this, url, () -> osd.previewShown(), b -> osd.previewPicture(b));
+            Img.get(this, url, () -> osd.previewShown() && (trick == null || !trick.any()), b -> osd.previewPicture(b));
         }
     }
 
@@ -1421,16 +1436,37 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     /** The user wants the next episode now (next button, card tap, OK on the card). */
     private void userNext() { if (next != null && !ended) onEnded(true); }
 
+    /** OK while the next-episode card shows starts it. Not when paused (OK resumes) or while scrubbing (OK confirms the position). */
+    private boolean nextIfVisible() {
+        if (next == null || paused || pendingMs >= 0 || nextCard.getVisibility() != View.VISIBLE) return false;
+        if (creditsSel) watchCredits(); else userNext();
+        return true;
+    }
+
+    /** The selected one of the two is white, like every focused button. */
+    private void selectCredits(boolean on) {
+        creditsSel = on;
+        creditsBtn.setBackground(Ui.box(on ? 0xFFFFFFFF : Ui.CARD, 12, 0, 0));
+        creditsBtn.setTextColor(on ? 0xFF000000 : 0xFFFFFFFF);
+        nextBox.setBackground(Ui.box(on ? Ui.CARD : 0xFFFFFFFF, 12, 0, 0));
+        nextHead.setTextColor(on ? 0xFFFFFFFF : 0xFF000000);
+        nextSub.setTextColor(on ? 0xFFB0B0B0 : 0xFF55555E);
+    }
+
+    /** The credits run on; the next episode starts at the real end. */
+    private void watchCredits() { nextDismissed = true; nextCard.setVisibility(View.GONE); }
+
     /** `user`: asked for by the user (next button, card tap/OK); otherwise the file ran out and "Nächste Folge automatisch" decides. */
     private void onEnded(boolean user) {
         if (ended) return;
         ended = true;
         final long dur = durMs(), pos = posMs();
-        // skipped by hand early (minute 3): the real position, so the episode is not marked as watched; near the end (credits) = watched
-        stopReportAt(dur > 0 && !(user && pos < dur * 9 / 10) ? dur : pos);
+        // skipped by hand early (minute 3): the real position, so the episode is not marked as watched; near the end (credits, card on screen) = watched
+        stopReportAt(dur > 0 && !(user && pos < dur * 9 / 10 && nextCard.getVisibility() != View.VISIBLE) ? dur : pos);
         Jf.Item n = next;
         if (n == null) { leave(); return; }
-        if (!user && (!autoNext || sleepEnd)) { leave(); return; } // autoplay off / sleep timer "end of episode": nothing switches by itself
+        if (!user && (!autoNow() || sleepEnd)) { leave(); return; } // autoplay off / nobody there / sleep timer "end of episode": nothing switches by itself
+        if (!user) autoRun++;
         reset(n.id, 0);
     }
 
@@ -1475,7 +1511,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 updateSubtitle(pos);
                 if (osd.isShown()) osd.update(pendingMs >= 0 ? pendingMs : pos, dur, speed);
                 updateSkip(pos);
-                updateNext(PlayerLogic.nextRemaining(pos, dur, outroMs));
+                updateNext(PlayerLogic.nextRemaining(pos, dur, autoNow() ? outroMs : -1), PlayerLogic.nextWindow(dur, outroMs, autoNow()));
                 updateSleep(pos, dur);
                 if (osd.isShown()) osd.setBuffered(plan != null && plan.direct && !plan.local ? bufferedF : 0f);
                 if (infoOn && ++infoTick % 4 == 0) updateInfo();
@@ -1501,15 +1537,18 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         else { subText.setText(cues.get(i).text); subText.setVisibility(View.VISIBLE); }
     }
 
-    private void updateNext(long remaining) {
-        if (autoNext && !sleepEnd && outroMs > 0 && next != null && !nextDismissed && !ended && remaining <= 0 && !paused) { onEnded(); return; } // credits: the card ran out
-        int s = next == null || osd.panelOpen() || ended || nextDismissed || inPip || sleepEnd || episodesOpen() ? 0 : PlayerLogic.nextCountdown(remaining, true);
+    private void updateNext(long remaining, long window) {
+        if (autoNow() && !sleepEnd && outroMs > 0 && next != null && !nextDismissed && !ended && remaining <= 0 && !paused && pendingMs < 0) { if (creditsSel && nextCard.getVisibility() == View.VISIBLE) watchCredits(); else onEnded(); return; } // credits: the card ran out
+        int s = next == null || osd.panelOpen() || ended || nextDismissed || inPip || sleepEnd || episodesOpen() ? 0 : PlayerLogic.nextCountdown(remaining, window);
         if (s == 0) { lastCount = -1; if (nextCard.getVisibility() == View.VISIBLE) nextCard.setVisibility(View.GONE); return; }
         if (s == lastCount) return; // text changes once a second, not on every 250 ms tick
         if (lastCount < 0) nextSub.setText(next.episodeLabel(":") + " - " + next.name);
         lastCount = s;
-        nextHead.setText(autoNext ? "Nächste Folge in " + s + " s" : "Nächste Folge"); // autoplay off: no countdown, nothing switches by itself
+        nextHead.setText(autoNow() ? "Nächste Folge in " + s + " s" : autoNext ? "Schaust du noch?" : "Nächste Folge"); // autoplay off: no countdown, nothing switches by itself
         if (nextCard.getVisibility() != View.VISIBLE) {
+            selectCredits(false);
+            creditsBtn.setVisibility(outroMs > 0 ? View.VISIBLE : View.GONE);
+            nextCard.setTranslationY(osd.isShown() ? -Ui.dp(OSD_LIFT) : 0);
             nextCard.setAlpha(0f);
             nextCard.setVisibility(View.VISIBLE);
             nextCard.animate().alpha(1f).setDuration(160).start();
@@ -1596,11 +1635,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void applySpeed() {
         VideoEngine m = eng;
         if (m == null || !prepared || paused) return; // a speed other than 0 would start a paused player
-        try { m.setSpeed(speed, keepPitch()); } catch (Exception e) { Log.w(TAG, "speed: " + e); }
+        // voices keep their pitch, whatever the music player is set to
+        try { m.setSpeed(speed, true); } catch (Exception e) { Log.w(TAG, "speed: " + e); }
     }
-
-    /** "Tonhöhe beibehalten": pref_pitch_follow false (default) = the pitch stays; shared with the music player. */
-    private boolean keepPitch() { return !prefFlag(AudioPlayer.PITCH_FOLLOW, false); }
 
     private boolean prefFlag(String k, boolean def) {
         Object v = jf.prefs.getAll().get(k);
@@ -1669,6 +1706,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     @Override public void osdVisible(boolean shown) {
         subText.animate().translationY(shown ? -Ui.dp(OSD_LIFT) : 0).setDuration(160).start();
         skipBtn.animate().translationY(shown ? -Ui.dp(OSD_LIFT) : 0).setDuration(160).start();
+        nextCard.animate().translationY(shown ? -Ui.dp(OSD_LIFT) : 0).setDuration(160).start();
         if (shown) osd.update(pendingMs >= 0 ? pendingMs : posMs(), durMs(), speed);
     }
 
@@ -1709,12 +1747,6 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 if (f == speed) sel = rows.size();
                 rows.add(PlayerOsd.Row.item(label, null, f == speed, () -> { speed = f; applySpeed(); }));
             }
-            rows.add(PlayerOsd.Row.sep());
-            boolean keep = keepPitch(); // the check mark is drawn when the panel opens: selecting closes it
-            rows.add(PlayerOsd.Row.item("Tonhöhe beibehalten", keep ? "An" : "Aus", keep, () -> {
-                jf.prefs.edit().putBoolean(AudioPlayer.PITCH_FOLLOW, keep).apply(); // toggles: keep -> follow
-                if (speed != 1f) applySpeed();
-            }));
         } else {
             head = "Qualität";
             if (plan.local) rows.add(PlayerOsd.Row.item("Heruntergeladene Datei", null, true, null));
@@ -1748,7 +1780,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             String codec = s.codec == null ? "" : s.codec.toUpperCase(Locale.ROOT);
             if (!codec.isEmpty()) small = small.isEmpty() ? codec : small + " · " + codec;
             String label = PlayerLogic.langName(s.lang);
-            if (s.title != null && !s.title.isEmpty() && !s.title.equalsIgnoreCase(label) && s.title.length() < 28) label += " · " + s.title;
+            if (s.title != null && !s.title.isEmpty() && !s.title.equalsIgnoreCase(label) && s.title.length() < 48) label += " · " + s.title;
             a.add(PlayerOsd.Row.item(label, small, s.index == cur, () -> selectAudio(s)));
         }
         if (a.isEmpty()) a.add(PlayerOsd.Row.item("Originalton", null, true, null));
@@ -2226,7 +2258,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (osd.panelOpen() && lastMenu == PlayerOsd.SUBSTYLE) { lastMenu = PlayerOsd.AV; avMenu(); } // back from "Darstellung" returns to "Audio & Untertitel"
         else if (osd.panelOpen()) osd.closePanel();
         else if (osd.isShown()) osd.hide();
-        else if (nextCard.getVisibility() == View.VISIBLE && outroMs > 0) { nextDismissed = true; nextCard.setVisibility(View.GONE); } // watch the credits
+        else if (nextCard.getVisibility() == View.VISIBLE && outroMs > 0) watchCredits();
         else leave();
     }
 
@@ -2237,7 +2269,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     // ---- keys
+    @Override public void onUserInteraction() { autoRun = 0; } // any key or touch
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        autoRun = 0; // onUserInteraction only comes with super.dispatchKeyEvent
         if (pauseView != null && pauseView.getVisibility() == View.VISIBLE && e.getAction() == KeyEvent.ACTION_DOWN
                 && e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_UP && e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN
                 && e.getKeyCode() != KeyEvent.KEYCODE_BACK && e.getKeyCode() != KeyEvent.KEYCODE_ESCAPE) { // Back goes straight through (TV-59)
@@ -2290,8 +2325,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             back();
             return true;
         }
-        // autoplay off: OK on the visible next-episode card starts it (with autoplay on, OK keeps pausing; the card counts down by itself)
-        if (ok && next != null && !autoNext && !osd.isShown() && nextCard.getVisibility() == View.VISIBLE) { userNext(); return true; }
+        if (ok && !osd.isShown() && nextIfVisible()) return true;
+        if (!osd.isShown() && nextCard.getVisibility() == View.VISIBLE && creditsBtn.getVisibility() == View.VISIBLE
+                && k == (creditsSel ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP)) { selectCredits(!creditsSel); return true; }
         if (!osd.isShown()) {
             if (k == KeyEvent.KEYCODE_DPAD_LEFT) scrubKey(-1, e.getRepeatCount());
             else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) scrubKey(1, e.getRepeatCount());

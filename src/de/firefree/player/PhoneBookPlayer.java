@@ -94,8 +94,8 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         sl.topMargin = Ui.dp(P.S1);
         col.addView(seek, sl);
         LinearLayout times = new LinearLayout(a);
-        tcur = Ui.text(a, "0:00", P.T_META, 0xFFB6B6BE, Ui.REGULAR);
-        tleft = Ui.text(a, "0:00", P.T_META, 0xFFB6B6BE, Ui.REGULAR);
+        tcur = Ui.text(a, "0:00", P.T_META, 0xFFB0B0B0, Ui.REGULAR);
+        tleft = Ui.text(a, "0:00", P.T_META, 0xFFB0B0B0, Ui.REGULAR);
         tleft.setGravity(Gravity.END);
         times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(tleft, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -160,10 +160,10 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
                 new int[]{0xFF000000, 0xFF000000, 0xFF000000, 0x00000000}));
         addView(bar, bp);
         Ico down = new Ico(a, Ico.DOWN, 26);
-        down.setColor(0xFFE8E8EC);
+        down.setColor(0xFFF0F0F2);
         PhoneNowPlaying.tap(down, this::closeNow);
         bar.addView(down, new LinearLayout.LayoutParams(Ui.dp(48), -1));
-        TextView tt = Ui.text(a, "Hörbuch", 13, 0xFFE8E8EC, Ui.MEDIUM);
+        TextView tt = Ui.text(a, "Hörbuch", 13, 0xFFF0F0F2, Ui.MEDIUM);
         tt.setGravity(Gravity.CENTER);
         bar.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         bar.addView(new View(a), new LinearLayout.LayoutParams(Ui.dp(48), 1));
@@ -330,7 +330,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
     private View markRow(BookPlayerLogic.Mark m) {
         LinearLayout r = row(m.label, m.bookMs);
         PhoneNowIcon x = new PhoneNowIcon(a, PhoneNowIcon.CLOSE, 18);
-        x.setColor(0xFFB6B6BE);
+        x.setColor(0xFFB0B0B0);
         x.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
         PhoneNowPlaying.tap(x, () -> { // no deleting by a stray tap: ask first
             List<Overlays.Row> ask = new ArrayList<>();
@@ -340,7 +340,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
                 BookPlayerView.saveMarks(jf, bookId, l);
                 marks = l;
                 buildList();
-            }).color(0xFFFF6B63));
+            }).color(0xFFFF6B6B));
             ask.add(new Overlays.Row("Abbrechen", null, null));
             a.showOverlay(PhoneRows.sheet(a, "\u201e" + m.label + "\u201c löschen?", ask));
         });
@@ -382,7 +382,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
             s.row(PhoneNowIcon.TIMER, min + " Minuten", min == def && ap.sleepMode() == 0 ? "Standard" : null, () -> { ap.sleepIn(min); PhoneTrackMenu.say(a, "Pausiert in " + min + " Minuten"); })
                     .checked(min == def && ap.sleepMode() == 0);
         s.row(PhoneNowIcon.TIMER, "Ende der Datei", null, () -> { ap.sleepAtEndOfTrack(); PhoneTrackMenu.say(a, "Pausiert am Ende der Datei"); }).checked(ap.sleepMode() == 2);
-        if (ap.sleepMode() != 0) s.row(PhoneNowIcon.CLOSE, "Timer ausschalten", null, () -> { ap.cancelSleep(); PhoneTrackMenu.say(a, "Einschlaftimer aus"); }).color(0xFFFF5A5F).iconColor(0xFFFF5A5F);
+        if (ap.sleepMode() != 0) s.row(PhoneNowIcon.CLOSE, "Timer ausschalten", null, () -> { ap.cancelSleep(); PhoneTrackMenu.say(a, "Einschlaftimer aus"); }).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
         s.show();
     }
 

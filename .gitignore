@@ -4,3 +4,4 @@ build/
 *.jks
 libs/*.jar
 libs/compile/
+*.keystore.pass

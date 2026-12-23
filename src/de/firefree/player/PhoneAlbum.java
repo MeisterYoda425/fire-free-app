@@ -150,7 +150,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         tl.topMargin = Ui.dp(4);
         hd.addView(title, tl);
         if (kind == ALBUM && it.artist != null && !it.artist.isEmpty()) {
-            TextView who = MusicUi.text(a, it.artist, 16, 0xFFD6D6DC, Ui.REGULAR);
+            TextView who = MusicUi.text(a, it.artist, 16, 0xFFD0D0D6, Ui.REGULAR);
             who.setGravity(Gravity.CENTER);
             hd.addView(who, new LinearLayout.LayoutParams(-1, -2));
         }

@@ -141,7 +141,7 @@ final class PhoneSearch extends Screen {
             if (over != lastOver) { lastOver = over; page.setPadding(0, 0, 0, over); }
         };
         getViewTreeObserver().addOnGlobalLayoutListener(layoutWatch);
-        SearchIndex.Net.ensure(jf, false);
+        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0) { query(); runLocal(); } }));
         showGenres();
     }
 
@@ -156,7 +156,7 @@ final class PhoneSearch extends Screen {
         MicView(Context c) { super(c); }
         @Override protected void onDraw(android.graphics.Canvas c) {
             float w = getWidth(), h = getHeight(), u = Ui.dp(1), cx = w / 2;
-            p.setColor(on ? 0xFFFF5A5A : Ui.INK3);
+            p.setColor(on ? 0xFFFF6B6B : Ui.INK3);
             p.setStyle(android.graphics.Paint.Style.FILL);
             c.drawRoundRect(cx - 3.5f * u, h / 2 - 9 * u, cx + 3.5f * u, h / 2 + 2 * u, 3.5f * u, 3.5f * u, p);
             p.setStyle(android.graphics.Paint.Style.STROKE);
@@ -579,7 +579,7 @@ final class PhoneSearch extends Screen {
                     pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
                     pics.add(img);
                 } else {
-                    TextView in = Ui.text(a, initials(name), P.T_ROW, 0xFFD8D8DC, Ui.BOLD);
+                    TextView in = Ui.text(a, initials(name), P.T_ROW, 0xFFD0D0D6, Ui.BOLD);
                     in.setGravity(Gravity.CENTER);
                     in.setBackground(Ui.oval(0xFF34363E, 0, 0));
                     pf.addView(in, new FrameLayout.LayoutParams(-1, -1));

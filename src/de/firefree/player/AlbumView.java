@@ -101,7 +101,7 @@ final class AlbumView extends FrameLayout {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
         tl.topMargin = Ui.dp(Dim.S0);
         heroBox.addView(title, tl);
-        who = MusicUi.text(a, kind == ALBUM && it.artist != null ? it.artist : "", Dim.T_LEAD, 0xFFD6D6DC, Ui.REGULAR);
+        who = MusicUi.text(a, kind == ALBUM && it.artist != null ? it.artist : "", Dim.T_LEAD, 0xFFD0D0D6, Ui.REGULAR);
         heroBox.addView(who, new LinearLayout.LayoutParams(-1, -2));
         meta = MusicUi.text(a, kind == ALBUM ? AudioLogic.albumLine(it.year, item.optInt("ChildCount"), item.optLong("RunTimeTicks") / Lyrics.MS) : "", Dim.T_META, 0xFF9A9AA2, Ui.REGULAR);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);

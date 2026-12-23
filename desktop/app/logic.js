@@ -183,6 +183,13 @@ const Logic = (() => {
     return {list: l, pos: from === pos ? to : pos + (from < pos && to >= pos ? -1 : from > pos && to <= pos ? 1 : 0)};
   }
   /** Splits a line at its word times; every character lands in exactly one part. */
+  /** Gemini's answers (by number in `uniq`) for every line; a few missing ones stay as sung, null when more than a fifth is missing. */
+  const fill = (lines, uniq, got) => {
+    const m = new Map(got.filter(x => x && uniq[x.n] !== undefined && String(x.t || '').trim()).map(x => [uniq[x.n], String(x.t)]));
+    return m.size * 5 < uniq.length * 4 ? null : lines.map(l => m.get(l) ?? l);
+  };
+  /** How much of a word is sung at this moment, 0 to 1. */
+  const sung = (at, start, end) => at <= start ? 0 : at >= end ? 1 : (at - start) / (end - start);
   function cues(text, list) {
     const c = list.filter(x => x.Start != null && x.Position < text.length).sort((a, b) => a.Position - b.Position);
     return c.map((x, i) => ({text: text.slice(i ? x.Position : 0, i + 1 < c.length ? c[i + 1].Position : text.length), start: x.Start, end: x.End ?? (c[i + 1] || x).Start}));
@@ -269,6 +276,6 @@ const Logic = (() => {
     return `Transcodierung: Video ${c(t.IsVideoDirect, t.VideoCodec)} · Audio ${c(t.IsAudioDirect, t.AudioCodec)}` + (t.Bitrate ? ` · ${(t.Bitrate / 1e6).toFixed(1).replace('.', ',')} Mbit/s` : '') + (hw && hw !== 'none' ? ' · ' + hw.toUpperCase() : '') + (r.length ? '\nGrund: ' + r.join(', ') : '');
   }
   const activity = (f, e) => { const t = e.Type || ''; return f === 'Fehler' ? /^(Error|Critical|Fatal|Warning)$/.test(e.Severity) || /Failed|Locked/.test(t) : f === 'Anmeldungen' ? /^(Authentication|Session)|Locked/.test(t) : f === 'Wiedergabe' ? t.includes('Playback') : true; };
-  return {alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, journey, MOODS};
+  return {fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

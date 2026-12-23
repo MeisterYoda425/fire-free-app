@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Local, spelling-forgiving music search: an index of all songs, albums, artists and playlists (name, album, artist, type).
+ * Local, spelling-forgiving search: an index of all songs, albums, artists and playlists (name, album, artist, type) and of films and series.
  * The scoring is plain Strings (JVM self-test in main()); the network/disk/Android side lives in {@link Net}.
  * Words are folded one by one with AudioLogic.fold ("Don't" -> "dont", "Beyoncé" -> "beyonce").
  */
@@ -15,13 +15,14 @@ final class SearchIndex {
         final String id, name, album, artist, type, json;
         final int plays;
         final String[] nw, aw, alw;
-        final String nameFold;
+        final String nameFold, nj, aj; // nj/aj: name and artist as one search word ("Spider-Man" -> "spiderman")
 
         E(String id, String name, String album, String artist, String type, int plays, String json) {
             this.id = id; this.name = name == null ? "" : name; this.album = album == null ? "" : album; this.artist = artist == null ? "" : artist;
             this.type = type; this.plays = plays; this.json = json;
             nw = words(this.name); aw = words(this.artist); alw = words(this.album);
             nameFold = AudioLogic.fold(this.name);
+            nj = key(this.name); aj = key(this.artist);
         }
     }
 
@@ -29,10 +30,15 @@ final class SearchIndex {
 
     void add(E e) { all.add(e); }
 
+    /** Folded for searching: ß = ss and ä/ae, ö/oe, ü/ue are the same (both sides go through here). */
+    static String key(String s) {
+        return AudioLogic.fold((s == null ? "" : s).replace("ß", "ss")).replace("ae", "a").replace("oe", "o").replace("ue", "u");
+    }
+
     static String[] words(String s) {
         List<String> l = new ArrayList<>();
         for (String p : (s == null ? "" : s).split("[^\\p{L}\\p{N}'’\\p{M}]+")) {
-            String f = AudioLogic.fold(p);
+            String f = key(p);
             if (!f.isEmpty()) l.add(f);
         }
         return l.toArray(new String[0]);
@@ -55,7 +61,7 @@ final class SearchIndex {
         return Math.min(p[b.length()], cap + 1);
     }
 
-    /** How well one query word fits one of the words: exact 100, prefix 80, inside 50, typo 40/30 (1/2 edits; 1 from 4 letters, 2 from 8). 0 = no. */
+    /** How well one query word fits one of the words: exact 100, prefix 80, inside 50, typo 40/30 (1/2 edits; 1 from 4 letters, 2 from 8), typo in a word still being typed 20. 0 = no. */
     static int wordQ(String q, String[] ws) {
         int best = 0, cap = q.length() >= 8 ? 2 : q.length() >= 4 ? 1 : 0;
         for (String w : ws) {
@@ -63,7 +69,7 @@ final class SearchIndex {
             if (w.equals(q)) return 100;
             else if (w.startsWith(q)) s = 80;
             else if (q.length() >= 3 && w.contains(q)) s = 50;
-            else if (cap > 0 && w.length() >= 3) { int d = dist(q, w, cap); s = d <= cap ? 50 - 10 * d : 0; }
+            else if (cap > 0 && w.length() >= 3) { int d = dist(q, w, cap); s = d <= cap ? 50 - 10 * d : q.length() >= 5 && w.length() > q.length() && dist(q, w.substring(0, q.length()), 1) <= 1 ? 20 : 0; }
             else s = 0;
             if (s > best) best = s;
         }
@@ -71,34 +77,69 @@ final class SearchIndex {
     }
 
     /** 0 = no hit; else higher is better. Every query word must fit; name beats artist beats album; exact/prefix beat typos; plays break ties. */
-    static int score(String[] qw, E e) {
+    static int score(String[] qw, E e) { return score(qw, e, 0); }
+
+    /** `miss`: how many query words may fit nowhere. */
+    private static int score(String[] qw, E e, int miss) {
         if (qw.length == 0) return 0;
+        String qf = String.join("", qw);
         int sum = 0;
         for (String q : qw) {
             int s = Math.max(wordQ(q, e.nw) * 10, Math.max(wordQ(q, e.aw) * 7, wordQ(q, e.alw) * 5));
-            if (s == 0) return 0;
+            if (s == 0 && --miss < 0) return joined(qf, e);
             sum += s;
         }
         int sc = sum / qw.length;
-        String qf = String.join("", qw);
-        if (e.nameFold.equals(qf)) sc += 600;
-        else if (e.nameFold.startsWith(qf)) sc += 200;
+        if (e.nj.equals(qf)) sc += 600;
+        else if (e.nj.startsWith(qf)) sc += 200;
         return sc + Math.min(e.plays, 50);
     }
 
-    /** Best hits of one type (null = every type), best first. */
+    /** Words written together or apart ("spiderman" for "Spider-Man", "acdc" for "AC/DC"). */
+    private static int joined(String qf, E e) {
+        if (qf.length() < 4) return 0;
+        int s = e.nj.equals(qf) ? 1500 : e.nj.startsWith(qf) ? 950 : e.aj.equals(qf) ? 700 : qf.length() >= 6 && e.nj.contains(qf) ? 480 : 0;
+        return s == 0 ? 0 : s + Math.min(e.plays, 50);
+    }
+
+    static boolean video(String type) { return "Movie".equals(type) || "Series".equals(type); }
+
+    /** Ids of the films and series that fit, best first. Mere typo matches are left out when something fits much better. */
+    List<String> films(String query, int limit) {
+        List<String> ids = new ArrayList<>();
+        String[] qw = words(query);
+        int best = 0;
+        for (E e : search(query, VIDEO, limit * 2)) { // an original title is a second entry with the same id
+            int s = score(qw, e, qw.length);
+            if (best == 0) best = s;
+            if (s * 2 >= best && !ids.contains(e.id) && ids.size() < limit) ids.add(e.id);
+        }
+        return ids;
+    }
+
+    static final String VIDEO = "video";
+
+    /** Best hits of one type (null = all music, VIDEO = films and series), best first. If nothing fits all of three or more words, one may be wrong. */
     List<E> search(String query, String type, int limit) {
         String[] qw = words(query);
         final List<int[]> hit = new ArrayList<>();
-        for (int i = 0; i < all.size(); i++) {
+        for (int miss = 0; miss <= (qw.length >= 3 ? 1 : 0) && hit.isEmpty(); miss++) for (int i = 0; i < all.size(); i++) {
             E e = all.get(i);
-            if (type != null && !type.equals(e.type)) continue;
-            int s = score(qw, e);
+            if (type == null || type == VIDEO ? video(e.type) != (type == VIDEO) : !type.equals(e.type)) continue;
+            int s = score(qw, e, miss);
             if (s > 0) hit.add(new int[] {i, s});
         }
         Collections.sort(hit, (x, y) -> x[1] != y[1] ? y[1] - x[1] : x[0] - y[0]);
         List<E> out = new ArrayList<>();
         for (int i = 0; i < hit.size() && i < limit; i++) out.add(all.get(hit.get(i)[0]));
+        return out;
+    }
+
+    /** "X von Y": songs called like `title` by an artist whose name contains `artist`. */
+    List<E> titleBy(String title, String artist, int limit) {
+        List<E> out = new ArrayList<>();
+        String a = AudioLogic.fold(artist);
+        for (E e : search(title, "Audio", 200)) if (out.size() < limit && AudioLogic.fold(e.artist).contains(a)) out.add(e);
         return out;
     }
 
@@ -132,6 +173,14 @@ final class SearchIndex {
         private static volatile boolean busy;
         static final long MAX_AGE = 6L * 3600_000L;
 
+        private static volatile Runnable waiting;
+
+        /** Like ensure; `ready` runs once (background thread) when the very first index arrives, so a search typed before it can be repeated. */
+        static void ensure(Jf jf, Runnable ready) {
+            waiting = CUR == null ? ready : null;
+            ensure(jf, false);
+        }
+
         static boolean ready() { return CUR != null && !CUR.all.isEmpty(); }
 
         /** Loads the stored index at once and asks the server again when it is older than 6 h (force = pull-to-refresh). Background thread, returns at once. */
@@ -140,10 +189,13 @@ final class SearchIndex {
             busy = true;
             Thread t = new Thread(() -> {
                 try {
-                    final String key = DataCache.key(jf.user(), "searchindex", "v1");
+                    final String key = DataCache.key(jf.user(), "searchindex", "v2");
                     DataCache.of(jf.ctx.getFilesDir()).swr(key, "searchindex", force ? 0 : MAX_AGE, () -> build(jf), new DataCache.Sink() {
                         @Override public void data(String json, boolean cached) {
-                            try { CUR = parse(json); loaded = System.currentTimeMillis(); } catch (Exception ignored) {}
+                            try { CUR = parse(json); loaded = System.currentTimeMillis(); } catch (Exception ignored) { return; }
+                            Runnable r = waiting;
+                            waiting = null;
+                            if (r != null) r.run();
                         }
                         @Override public void fail(boolean hadCache) {}
                     });
@@ -154,7 +206,7 @@ final class SearchIndex {
             t.start();
         }
 
-        private static final String[] KEEP = {"Id", "Name", "Type", "Album", "AlbumId", "AlbumArtist", "AlbumPrimaryImageTag", "ImageTags", "RunTimeTicks", "ChildCount", "ProductionYear"};
+        private static final String[] KEEP = {"Id", "Name", "Type", "Album", "AlbumId", "AlbumArtist", "AlbumPrimaryImageTag", "ImageTags", "RunTimeTicks", "ChildCount", "ProductionYear", "OriginalTitle"};
 
         private static void page(Jf jf, String path, org.json.JSONArray out) throws Exception {
             int total = Integer.MAX_VALUE;
@@ -194,6 +246,7 @@ final class SearchIndex {
             }
             page(jf, "/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName" + jf.musicScope() + MusicApi.ART, out);
             try { page(jf, "/Items?" + u + "&IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName" + MusicApi.ART, out); } catch (Exception ignored) {}
+            try { page(jf, "/Items?" + u + "&IncludeItemTypes=Movie,Series&Recursive=true&CollapseBoxSetItems=false&SortBy=SortName&Fields=OriginalTitle&EnableImages=false", out); } catch (Exception ignored) {}
             return out.toString();
         }
 
@@ -202,7 +255,8 @@ final class SearchIndex {
             org.json.JSONArray a = new org.json.JSONArray(json);
             for (int i = 0; i < a.length(); i++) {
                 org.json.JSONObject o = a.getJSONObject(i);
-                String type = o.optString("Type");
+                String type = o.optString("Type"), orig = o.isNull("OriginalTitle") ? "" : o.optString("OriginalTitle");
+                if (video(type) && !orig.isEmpty() && !orig.equals(o.optString("Name"))) ix.add(new E(o.optString("Id"), orig, "", "", type, 0, ""));
                 org.json.JSONArray ar = o.optJSONArray("Artists");
                 String artist = "Audio".equals(type) && ar != null && ar.length() > 0 ? ar.optString(0) : o.optString("AlbumArtist", "");
                 org.json.JSONObject ud = o.optJSONObject("UserData");
@@ -305,6 +359,18 @@ final class SearchIndex {
         assert dist("linkn", "linkin", 2) == 1 && dist("teh", "the", 2) == 1 && dist("abc", "xyz", 2) == 3;
         assert ix.match("queen", "Don't stop me now", "").id.equals("1") && ix.match("", "numb", "").id.equals("5") && ix.match("x", "nothing", "") == null;
         assert ix.match("", "x", "Stop - Spice Girls").id.equals("6") : "file name 'title - artist'";
+        // films and series: typos, original title, joined words, umlauts, one wrong word; they never turn up among the music
+        String[][] f = {{"v1", "Star Trek - Raumschiff Voyager"}, {"v1", "Star Trek: Voyager"}, {"v2", "Spider-Man: No Way Home"}, {"v3", "Interstellar"},
+                {"v4", "Raumschiff Enterprise - Das nächste Jahrhundert"}, {"v5", "Die Straße"}, {"v6", "Stop"}, {"v7", "Star Wars"}};
+        for (String[] v : f) ix.add(new E(v[0], v[1], "", "", "Movie", 0, ""));
+        ix.add(new E("8", "Thunderstruck", "", "AC/DC", "Audio", 0, "{}"));
+        String[][] q = {{"Voyger", "v1"}, {"raumschif voyager", "v1"}, {"star trek voyager", "v1"}, {"spiderman", "v2"}, {"spider man", "v2"}, {"Interstelar", "v3"}, {"intrest", "v3"},
+                {"naechste jahrhundert", "v4"}, {"strasse", "v5"}, {"star wars", "v7"}, {"star trek voyager serie", "v1"}};
+        for (String[] t : q) assert !ix.films(t[0], 5).isEmpty() && ix.films(t[0], 5).get(0).equals(t[1]) : t[0] + " " + ix.films(t[0], 5);
+        assert ix.films("star trek", 5).size() == 1 && ix.films("zzzz", 5).isEmpty() && ix.films("", 5).isEmpty();
+        assert ix.search("stop", null, 9).stream().noneMatch(e -> video(e.type)) && ix.match("", "Stop", "").id.equals("6") : "films stay out of the music";
+        assert ix.search("acdc", "Audio", 5).get(0).id.equals("8") : "joined artist";
+        assert ix.titleBy("bohemian rhapsody", "queen", 5).get(0).id.equals("7") && ix.titleBy("bohemian rhapsody", "beyonce", 5).isEmpty() : "song by artist";
         System.out.println("SearchIndex OK");
     }
 }

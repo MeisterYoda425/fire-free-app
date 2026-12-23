@@ -92,11 +92,14 @@ jar -u -0 -M -f build\base.apk @dexes
 & "$bt\zipalign.exe" -f 4 build\base.apk build\aligned.apk
 
 # Own key (not the launcher's), created on first build; fixed so later builds install as updates.
+# Its password is random and lies next to it in player.keystore.pass: never commit either file, keep a copy of both.
 if (-not (Test-Path player.keystore)) {
+    [IO.File]::WriteAllText("$PSScriptRoot\player.keystore.pass", [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N"))
     keytool -genkeypair -keystore player.keystore -alias firefreeplayer -keyalg RSA -keysize 2048 -validity 10000 `
-        -storepass android -keypass android -dname "CN=Fire Free Player" | Out-Null
+        -storepass:file player.keystore.pass -dname "CN=Fire Free Player" | Out-Null
 }
-& "$bt\apksigner.bat" sign --ks player.keystore --ks-pass pass:android --out $apk build\aligned.apk
+$ksPass = if (Test-Path player.keystore.pass) { "file:player.keystore.pass" } else { "pass:android" } # a key made before 22.12.2026
+& "$bt\apksigner.bat" sign --ks player.keystore --ks-pass $ksPass --out $apk build\aligned.apk
 if ($LASTEXITCODE) { throw "apksigner failed" }
 Write-Host "OK: $PSScriptRoot\$apk"
 $first = $false

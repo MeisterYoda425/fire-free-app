@@ -19,7 +19,7 @@ import android.widget.TextView;
 final class MusicUi {
     private MusicUi() {}
 
-    static final int INK2 = 0xFFB0B0B8, INK3 = 0xFF7C7C86, PILL = 0x8C141416, PILL_LINE = 0x14FFFFFF;
+    static final int INK2 = 0xFFB0B0B0, INK3 = 0xFF7C7C86, PILL = 0x8C141416, PILL_LINE = 0x14FFFFFF;
 
     static TextView text(Context c, CharSequence s, float sizeDp, int color, int weight) {
         TextView t = Ui.text(c, s, sizeDp, color, weight);

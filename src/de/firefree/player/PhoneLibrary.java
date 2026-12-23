@@ -474,7 +474,7 @@ final class PhoneLibrary extends Screen {
 
         void bindDownloads() {
             reset();
-            width(64);
+            width(filter == F_VIEWS ? 96 : 64);
             cover.setVisibility(GONE);
             tile.setBackground(Ui.box(0xFF1E6B45, 6, 0, 0));
             PhoneNowIcon d = new PhoneNowIcon(a, PhoneNowIcon.CHECK, 24);
@@ -488,7 +488,7 @@ final class PhoneLibrary extends Screen {
         /** "Keine Verbindung" with a tap to try again. */
         void bindRetry() {
             reset();
-            width(64);
+            width(filter == F_VIEWS ? 96 : 64);
             cover.setVisibility(GONE);
             tile.setBackground(Glass.panel(6));
             TextView t = Ui.text(a, "↻", 24, Ui.TEXT, Ui.BOLD);

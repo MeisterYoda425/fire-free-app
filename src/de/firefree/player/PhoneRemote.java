@@ -146,7 +146,8 @@ final class PhoneRemote extends Screen {
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-rem-poll"); t.setDaemon(true); return t; });
     private final ExecutorService cmd = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-rem-cmd"); t.setDaemon(true); return t; });
     private final AtomicBoolean polling = new AtomicBoolean();
-    private final RoundImage cover;
+    private final RoundImage cover, still; // still: preview picture over the cover while the bar is dragged
+    private Trickplay trick;
     private final FrameLayout coverBox;
     private final TextView title, sub, state, tCur, tEnd, btnAudio, btnSub;
     private final SeekBar seek;
@@ -178,13 +179,13 @@ final class PhoneRemote extends Screen {
         LinearLayout top = new LinearLayout(a);
         top.setGravity(Gravity.CENTER_VERTICAL);
         Ico back = new Ico(a, Ico.DOWN, 26);
-        back.setColor(0xFFE8E8EC);
+        back.setColor(0xFFF0F0F2);
         PhoneLogin.tap(back, a::back);
         top.addView(back, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout tt = new LinearLayout(a);
         tt.setOrientation(LinearLayout.VERTICAL);
         tt.setGravity(Gravity.CENTER);
-        TextView h1 = MusicUi.text(a, "Fernbedienung", 13, 0xFFE8E8EC, Ui.MEDIUM);
+        TextView h1 = MusicUi.text(a, "Fernbedienung", 13, 0xFFF0F0F2, Ui.MEDIUM);
         h1.setGravity(Gravity.CENTER);
         TextView h2 = MusicUi.text(a, deviceName, 11, 0x80FFFFFF, Ui.REGULAR);
         h2.setGravity(Gravity.CENTER);
@@ -197,12 +198,15 @@ final class PhoneRemote extends Screen {
         coverBox = new FrameLayout(a);
         cover = new RoundImage(a, Ui.dp(14));
         coverBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        still = new RoundImage(a, Ui.dp(14));
+        still.setVisibility(GONE);
+        coverBox.addView(still, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, 0, 1f);
         cl.topMargin = Ui.dp(12);
         cl.bottomMargin = Ui.dp(14);
         col.addView(coverBox, cl);
 
-        title = MusicUi.text(a, starting ? "Wird gestartet …" : "", 24, 0xFFF4F4F6, Ui.BOLD);
+        title = MusicUi.text(a, starting ? "Wird gestartet …" : "", 24, 0xFFF0F0F2, Ui.BOLD);
         col.addView(title, new LinearLayout.LayoutParams(-1, -2));
         sub = MusicUi.text(a, "", 15, 0xB8FFFFFF, Ui.REGULAR);
         col.addView(sub, new LinearLayout.LayoutParams(-1, -2));
@@ -288,7 +292,7 @@ final class PhoneRemote extends Screen {
         LinearLayout vol = new LinearLayout(a);
         vol.setGravity(Gravity.CENTER_VERTICAL);
         Ico sp = Ico.osd(a, Ico.VOLUME, 22);
-        sp.setColor(0xFFB0B0B8);
+        sp.setColor(0xFFB0B0B0);
         vol.addView(sp, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
         TextView vl = MusicUi.text(a, "Lautstärke", 13, Ui.INK3, Ui.MEDIUM);
         LinearLayout.LayoutParams vll = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -314,8 +318,16 @@ final class PhoneRemote extends Screen {
         btnSub.setVisibility(GONE);
 
         seek.listener = new SeekBar.Listener() {
-            @Override public void scrub(float f) { tCur.setText(PlayerLogic.fmt((long) (f * durMs))); }
-            @Override public void commit(float f) { if (durMs > 0) seekTo((long) (f * durMs)); }
+            @Override public void scrub(float f) {
+                long ms = (long) (f * durMs);
+                tCur.setText(PlayerLogic.fmt(ms));
+                ui.removeCallbacks(hideStill);
+                ui.postDelayed(hideStill, 1500);
+                if (trick != null) trick.request(ms, (b, p) -> { if (!seek.scrubbing()) return; still.set(b, false); still.setVisibility(VISIBLE); });
+            }
+            @Override public void commit(float f) {
+                if (durMs > 0) seekTo((long) (f * durMs));
+            }
         };
     }
 
@@ -377,6 +389,7 @@ final class PhoneRemote extends Screen {
 
     @Override void destroy() {
         destroyed = true;
+        if (trick != null) trick.close();
         ui.removeCallbacksAndMessages(null);
         io.shutdown();
         cmd.shutdown();
@@ -467,6 +480,8 @@ final class PhoneRemote extends Screen {
         state.setText(deviceName + " · " + (paused ? "Pausiert" : "Wiedergabe"));
     }
 
+    private final Runnable hideStill = new Runnable() { @Override public void run() { if (seek.scrubbing()) ui.postDelayed(this, 1500); else still.setVisibility(GONE); } }; // also after a cancelled drag
+
     private void enable(boolean on) {
         live = on;
         for (View v : needs) { v.setAlpha(on ? 1f : .35f); v.setEnabled(on); }
@@ -490,12 +505,26 @@ final class PhoneRemote extends Screen {
         if (video) { lp.width = -1; lp.height = Math.round(w * 9f / 16f); lp.gravity = Gravity.CENTER; Img.into(cover, Jf.landscape(it, 900)); }
         else { int sz = Math.min(w, coverBox.getHeight() > 0 ? coverBox.getHeight() : w); lp.width = sz; lp.height = sz; lp.gravity = Gravity.CENTER; Img.into(cover, Jf.poster(it, 900)); }
         cover.setLayoutParams(lp);
+        still.setLayoutParams(new FrameLayout.LayoutParams(lp));
+        still.setVisibility(GONE);
+        if (trick != null) { trick.close(); trick = null; }
         audioTracks.clear();
         subTracks.clear();
         btnAudio.setVisibility(GONE);
         btnSub.setVisibility(GONE);
         if (!video) return;
-        final String id = it.id;
+        final String id = it.id, src = np.optString("MediaSourceId", null);
+        cmd.execute(() -> {
+            try {
+                Playback pb = new Playback(jf);
+                Playback.Trick t = pb.info(id).trick;
+                if (t != null) ui.post(() -> {
+                    if (destroyed || !id.equals(curId)) return;
+                    trick = new Trickplay(a, pb, id, src, t);
+                    trick.prefetch(baseMs);
+                });
+            } catch (Exception ignored) {} // no preview pictures then
+        });
         io.execute(() -> {
             try {
                 JSONArray st = np.optJSONArray("MediaStreams");

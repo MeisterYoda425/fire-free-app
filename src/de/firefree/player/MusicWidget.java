@@ -62,7 +62,7 @@ public final class MusicWidget extends AppWidgetProvider {
         Canvas cv = new Canvas(out);
         Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
         RectF r = new RectF(0, 0, n, n);
-        if (src == null) { pt.setColor(0xFF2A2A2E); cv.drawRoundRect(r, 24, 24, pt); }
+        if (src == null) { pt.setColor(0xFF2A2A2C); cv.drawRoundRect(r, 24, 24, pt); }
         else {
             int s = Math.min(src.getWidth(), src.getHeight());
             android.graphics.Rect from = new android.graphics.Rect((src.getWidth() - s) / 2, (src.getHeight() - s) / 2, (src.getWidth() + s) / 2, (src.getHeight() + s) / 2);

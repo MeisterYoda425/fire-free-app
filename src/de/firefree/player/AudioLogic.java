@@ -20,6 +20,8 @@ final class AudioLogic {
         private final Random rnd;
         /** Smart shuffle: artist and album of an item (null = plain Fisher-Yates). */
         java.util.function.Function<T, String> artistOf, albumOf;
+        /** Shuffle: heard not long ago = plays after all the others (null = no memory). */
+        java.util.function.Predicate<T> heard;
 
         Queue(Random rnd) { this.rnd = rnd; }
 
@@ -67,6 +69,12 @@ final class AudioLogic {
             if (artistOf != null) {
                 final List<T> it = items;
                 rest = smartShuffle(rest, i -> key(artistOf, it.get(i)), i -> key(albumOf, it.get(i)), key(artistOf, items.get(first)), rnd);
+            }
+            if (heard != null) {
+                final List<T> it = items;
+                java.util.Map<Boolean, List<Integer>> half = rest.stream().collect(java.util.stream.Collectors.partitioningBy(i -> heard.test(it.get(i))));
+                rest = half.get(false);
+                rest.addAll(half.get(true));
             }
             order[0] = first;
             for (int i = 0; i < rest.size(); i++) order[i + 1] = rest.get(i);
@@ -453,7 +461,47 @@ final class AudioLogic {
     /** A stream "completed" more than 5 s before the known length: the connection dropped, the track is not finished. */
     static boolean earlyEnd(long posMs, long runMs) { return runMs > 15_000 && posMs >= 0 && runMs - posMs > 5_000; }
 
+    /**
+     * Clock of the lyrics: runs on between two readings of the player (every 120 ms, steps of 20-50 ms), but never ahead of a
+     * player that does not move yet (loading, sound still starting), and waits instead of stepping back up to BACK_MS.
+     */
+    static final class SmoothClock {
+        static final long READ_MS = 120, BACK_MS = 2000;
+        private long anchor = -1, at, readAt, real = -1, shown = -1;
+        private boolean moving;
+
+        /** Seek or another song: the next value counts as it is. */
+        void reset() { anchor = real = shown = -1; moving = false; }
+
+        boolean due(long now) { return anchor < 0 || !moving || now - readAt >= READ_MS; }
+
+        /** pos: the player's position, only used when due(now). */
+        long at(long now, long pos, boolean playing, float speed) {
+            if (due(now) || !playing) {
+                long est = moving ? anchor + (long) ((now - at) * speed) : pos, d = pos - est;
+                moving = playing && real >= 0 && pos > real;
+                anchor = !moving || Math.abs(d) > 300 ? pos : est + d / 4; // drift correction spread over the next readings
+                real = pos;
+                at = readAt = now;
+            }
+            long v = moving ? anchor + (long) ((now - at) * speed) : anchor;
+            return shown = v < shown && shown - v < BACK_MS ? shown : v;
+        }
+    }
+
     public static void main(String[] x) {
+        SmoothClock sc = new SmoothClock();
+        long last = 0, pos = 0;
+        for (long t = 0; t < 4000; t += 16) { // the sound starts after 700 ms and stalls from 2000 to 2600
+            pos = t < 700 ? 0 : t < 2000 ? t - 700 : t < 2600 ? 1300 : t - 1300;
+            long v = sc.at(t, pos / 40 * 40, true, 1f);
+            assert v >= last && v <= pos + SmoothClock.READ_MS + 40 && v >= pos - 200 : t + ": " + v + " / " + pos;
+            assert t >= 700 || v == 0;
+            last = v;
+        }
+        sc.reset();
+        assert sc.at(4000, 1500, true, 1f) == 1500 : "seek back";
+        assert sc.at(4016, 90_000, false, 1f) == 90_000 && sc.at(4032, 10_000, false, 1f) == 10_000 : "far jumps are real";
         assert earlyEnd(12 * 60_000L, 45 * 60_000L) && !earlyEnd(44 * 60_000L + 58_000L, 45 * 60_000L) && !earlyEnd(0, 0) && !earlyEnd(1000, 10_000);
         { byte[] f = new byte[1024]; float[] o = new float[40]; bands(f, o); for (float lv : o) assert lv == 0; f[2] = 100; f[3] = 100; bands(f, o); assert o[0] > .5f && o[39] == 0; }
         assert fold("Don't Stöp!").equals("dontstop");
@@ -565,6 +613,12 @@ final class AudioLogic {
             String prev = "A";
             for (int i : up) { String a = songs.get(i).split("\\|")[0]; assert !a.equals(prev) : "seed " + seed + " " + up; prev = a; }
         }
+        // songs heard not long ago come after the others, none is lost
+        Queue<String> hq = new Queue<>(new Random(5));
+        hq.heard = t -> t.compareTo("d") < 0;
+        hq.set(java.util.Arrays.asList("a", "b", "c", "d", "e", "f"), 0, true);
+        assert hq.inOrder().get(0).equals("a") && new java.util.HashSet<>(hq.inOrder().subList(1, 4)).equals(new java.util.HashSet<>(java.util.Arrays.asList("d", "e", "f")))
+                && hq.inOrder().size() == 6 : hq.inOrder();
         // one artist dominates: still ends, still a permutation
         for (int seed = 0; seed < 50; seed++) {
             List<String> songs = new ArrayList<>();

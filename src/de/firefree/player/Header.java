@@ -229,7 +229,7 @@ final class Header extends FrameLayout {
         if (t.getWidth() == 0) return;
         float x = t.getLeft() + pill.getLeft(), w = t.getWidth();
         pillBg.setVisibility(VISIBLE);
-        if (slide != null) slide.cancel();
+        if (slide != null) { slide.removeAllListeners(); slide.cancel(); } // fast presses: go on from where the pill is now, no snap to the old target
         if (!animate || pillX < 0) { applyBg(x, w); return; }
         final float x0 = pillX, w0 = pillW;
         slide = android.animation.ValueAnimator.ofFloat(0f, 1f).setDuration(180);
@@ -273,13 +273,18 @@ final class Header extends FrameLayout {
     }
 
     private void paint() {
+        boolean bar = !Focus.kb; // D-pad: the active tab is white only while the focus is in the tab bar, else one white thing too many
+        for (TextView t : tabs) bar |= t.isFocused();
+        if (bar != barLit) { barLit = bar; pillBg.setBackground(Ui.box(bar ? 0xFFFFFFFF : 0x33FFFFFF, (Dim.CTRL - 6) / 2f, 0, 0)); }
         for (int i = 0; i < tabs.size(); i++) {
             TextView t = tabs.get(i);
             boolean on = i == active, f = t.isFocused() && Focus.kb;
             t.setBackground(!on && f ? Ui.box(0x38FFFFFF, (Dim.CTRL - 6) / 2f, 0, 0) : null);
-            t.setTextColor(on ? 0xFF000000 : f ? 0xFFFFFFFF : 0xCCFFFFFF);
+            t.setTextColor(on ? (bar ? 0xFF000000 : 0xFFFFFFFF) : f ? 0xFFFFFFFF : 0xCCFFFFFF);
         }
     }
+
+    private boolean barLit = true; // pillBg starts white (constructor)
 
     /** Re-paints after the keyboard look switched on. */
     void refresh() { paint(); }

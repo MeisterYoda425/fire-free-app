@@ -9,7 +9,7 @@ import android.view.View;
 
 /** Wordmark "fire free" (heavy, tight tracking) with the orange play arrow as superscript. Same design as brand/player-logo.py. */
 final class Logo extends View {
-    static final int ORANGE = 0xFFFF6A2B, WHITE = 0xFFF4F4F6;
+    static final int ORANGE = 0xFFFF6A2B, WHITE = 0xFFF0F0F2;
     static final String TEXT = "fire free";
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG), arrow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path tri = new Path();

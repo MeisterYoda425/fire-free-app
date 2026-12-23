@@ -29,7 +29,7 @@ final class Trickplay {
     private final String itemId, sourceId;
     private final Playback.Trick t;
     private final File dir, root; // null without a context: memory cache only
-    private final int per, sheets;
+    private final int per, sheets, small; // small: 1/small of the server's picture size is kept
     private final Handler ui = new Handler(android.os.Looper.getMainLooper());
     private final ExecutorService ex = Executors.newSingleThreadExecutor();
     private final ExecutorService bg = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
@@ -40,7 +40,7 @@ final class Trickplay {
     private final boolean[] have; // sheet is in memory or on disk
     private final LinkedHashMap<Integer, byte[]> tiles = new LinkedHashMap<>(8, .75f, true);
     private long tileBytes;
-    private final LruCache<Integer, Bitmap> thumbs = new LruCache<>(64);
+    private final LruCache<Integer, Bitmap> thumbs = new LruCache<>(128);
     private BitmapRegionDecoder dec; // for decTile only (worker thread)
     private int decTile = -1;
     private volatile int want = -1, gen, nearSheet = -1;
@@ -52,6 +52,7 @@ final class Trickplay {
     Trickplay(Context ctx, Playback pb, String itemId, String sourceId, Playback.Trick t) {
         this.pb = pb; this.itemId = itemId; this.sourceId = sourceId; this.t = t;
         per = t.tileW * t.tileH;
+        small = ImgLogic.shrink(t.width);
         sheets = ImgLogic.sheets(t.count, t.tileW, t.tileH);
         locks = new Object[sheets]; have = new boolean[sheets];
         for (int i = 0; i < sheets; i++) locks[i] = new Object();
@@ -108,7 +109,7 @@ final class Trickplay {
     private byte[] local(int s) {
         synchronized (tiles) { byte[] b = tiles.get(s); if (b != null) return b; }
         if (dir == null) return null;
-        File f = new File(dir, ImgLogic.sheetFile(sourceId, t.width, s));
+        File f = new File(dir, ImgLogic.sheetFile(sourceId, t.width / small, s));
         if (!f.isFile()) return null;
         try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
             byte[] b = Jf.readAll(in);
@@ -123,12 +124,29 @@ final class Trickplay {
         synchronized (locks[s]) {
             byte[] b = local(s);
             if (b != null) return b;
-            b = pb.trickTile(itemId, sourceId, t.width, s);
+            b = shrink(pb.trickTile(itemId, sourceId, t.width, s));
             remember(s, b);
             store(s, b);
             return b;
         }
     }
+
+    /** Some servers keep 1280 px pictures: sheets of 12800 px and 20 MB, seconds to cut one picture out of. Made small once, here. */
+    private byte[] shrink(byte[] b) throws Exception {
+        if (small == 1) return b;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inPreferredConfig = Bitmap.Config.RGB_565;
+        o.inSampleSize = small;
+        Bitmap x = BitmapFactory.decodeByteArray(b, 0, b.length, o);
+        if (x == null) throw new Exception("sheet not readable");
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(1 << 20);
+        x.compress(Bitmap.CompressFormat.JPEG, 82, out);
+        x.recycle();
+        return out.toByteArray();
+    }
+
+    /** Is any picture there yet? */
+    boolean any() { for (boolean h : have) if (h) return true; return false; }
 
     private void remember(int s, byte[] b) {
         synchronized (tiles) {
@@ -149,7 +167,7 @@ final class Trickplay {
         if (dir == null) return;
         try {
             dir.mkdirs();
-            File f = new File(dir, ImgLogic.sheetFile(sourceId, t.width, s)), tmp = new File(f.getPath() + ".tmp");
+            File f = new File(dir, ImgLogic.sheetFile(sourceId, t.width / small, s)), tmp = new File(f.getPath() + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(b); }
             if (!tmp.renameTo(f)) tmp.delete();
             trim();
@@ -185,8 +203,8 @@ final class Trickplay {
                 dec = BitmapRegionDecoder.newInstance(bytes, 0, bytes.length, false);
                 decTile = c[0];
             }
-            int w = t.width, h = t.height;
-            Rect r = new Rect(c[1] * w, c[2] * h, c[1] * w + w, c[2] * h + h);
+            float w = (float) t.width / small, h = (float) t.height / small;
+            Rect r = new Rect((int) Math.ceil(c[1] * w), (int) Math.ceil(c[2] * h), (int) (c[1] * w + w), (int) (c[2] * h + h));
             r.intersect(0, 0, dec.getWidth(), dec.getHeight());
             if (r.isEmpty()) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();

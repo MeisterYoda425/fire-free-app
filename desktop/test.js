@@ -29,6 +29,8 @@ assert.deepStrictEqual([tr('', '', ''), tr('en', '', ''), tr('ja', 'off', ''), t
 // ---- music
 assert.deepStrictEqual([L.gain({NormalizationGain: -6}, 'track').toFixed(3), L.gain({NormalizationGain: 3}, 'track'), L.gain({}, 'album'), L.gain({NormalizationGain: -6, AlbumNormalizationGain: -20}, 'album').toFixed(1), L.gain({NormalizationGain: -6}, ''), L.gain({NormalizationGain: -90}, 'track')], ['0.501', 1, 1, '0.1', 1, .05]);
 for (let from = 0; from < 5; from++) for (let to = 0; to < 5; to++) for (let pos = 0; pos < 5; pos++) { const r = L.move([...'abcde'], pos, from, to); assert.strictEqual(r.list[r.pos], 'abcde'[pos]); assert.strictEqual(r.list[to], 'abcde'[from]); }
+{ const u = ['a', 'b', 'c', 'd', 'e'], g = ['1', '2', '3', '4'].map((t, n) => ({n, t})); assert.deepEqual(L.fill(['a', 'b', 'a', 'c', 'd', 'e'], u, g), ['1', '2', '1', '3', '4', 'e']); assert.equal(L.fill(u, u, g.slice(1)), null); }
+assert.deepEqual([L.sung(4, 5, 7), L.sung(6, 5, 7), L.sung(7, 5, 7), L.sung(5.1, 5, 5)], [0, .5, 1, 1]);
 const cu = L.cues('Hallo du da', [{Position: 6, Start: 5}, {Position: 0, Start: 1, End: 4}, {Position: 9, Start: 8}, {Position: 40, Start: 9}]);
 assert.deepStrictEqual(cu, [{text: 'Hallo ', start: 1, end: 4}, {text: 'du ', start: 5, end: 8}, {text: 'da', start: 8, end: 8}]);
 const pool = Array.from({length: 60}, (_, i) => ({Id: 't' + i, Artists: ['a' + i % 8], Genres: [['Ambient', 'Pop', 'Rock'][i % 3]], RunTimeTicks: 4 * 6e8})), way = L.journey([...pool, pool[0], {Id: 'x', RunTimeTicks: 1e7}], 'Party', .85, 60, () => .5);

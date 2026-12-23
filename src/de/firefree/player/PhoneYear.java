@@ -75,7 +75,7 @@ final class PhoneYear extends Screen {
         int y = YearLogic.showYear(Calendar.getInstance());
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(big ? 20 : 16), 0, Ui.dp(big ? 20 : 16), 0);
+        row.setPadding(Ui.dp(big ? 20 : 16), Ui.dp(big ? 20 : 14), Ui.dp(big ? 20 : 16), Ui.dp(big ? 20 : 14));
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xFF3A1708, 0xFF161616});
         g.setCornerRadius(Ui.dp(P.R_PANEL));
         g.setStroke(Math.max(1, Ui.dp(1) / 2), 0xFF2A2A2C);

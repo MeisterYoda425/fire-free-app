@@ -82,6 +82,9 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private Lyrics lyrics;
     private TextView speedPill, snack;
     private LinearLayout lyrOff;
+    private boolean offEdit; // the offset pill shows only while adjusting (··· › Liedtext-Versatz), then hides itself
+    private final Runnable hideOff = () -> { offEdit = false; lyrOff.setVisibility(GONE); };
+    private Lyrics trans; // the translation on screen, or null (lyrics keeps the original)
     private TextView lyrOffText;
     /** Lyrics offset of the playing track (ms, + = text earlier), pref "lyr_off_<id>". */
     private long lyricOffsetMs;
@@ -167,13 +170,13 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         tp.leftMargin = tp.rightMargin = Ui.dp(8);
         addView(topBar, tp);
         Ico down = new Ico(a, Ico.DOWN, 26);
-        down.setColor(0xFFE8E8EC);
+        down.setColor(0xFFF0F0F2);
         tap(down, this::closeNow);
         topBar.addView(down, new LinearLayout.LayoutParams(Ui.dp(48), -1));
         LinearLayout tt = new LinearLayout(a);
         tt.setOrientation(LinearLayout.VERTICAL);
         tt.setGravity(Gravity.CENTER);
-        topTitle = Ui.text(a, "Läuft gerade", 13, 0xFFE8E8EC, Ui.MEDIUM);
+        topTitle = Ui.text(a, "Läuft gerade", 13, 0xFFF0F0F2, Ui.MEDIUM);
         topTitle.setGravity(Gravity.CENTER);
         topTitle.setSingleLine(true);
         topSub = MusicUi.text(a, "", 11, 0x80FFFFFF, Ui.REGULAR);
@@ -215,7 +218,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleTx = new LinearLayout(a);
         titleTx.setOrientation(LinearLayout.VERTICAL);
-        title = MusicUi.text(a, "", 26, 0xFFF4F4F6, Ui.BOLD);
+        title = MusicUi.text(a, "", 26, 0xFFF0F0F2, Ui.BOLD);
         title.setLetterSpacing(-.01f);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE); // long titles scroll through instead of "I Don't Want To B…"
         title.setMarqueeRepeatLimit(-1);
@@ -400,7 +403,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
 
     private View menuButton() {
         PhoneNowIcon d = new PhoneNowIcon(a, PhoneNowIcon.DOTS, 22);
-        d.setColor(0xFFE8E8EC);
+        d.setColor(0xFFF0F0F2);
         tap(d, this::showMenu);
         return d;
     }
@@ -715,6 +718,8 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         lyrics = null;
         lyr.set(null);
         lyricsFor = t.id();
+        trans = null;
+        hideOff.run();
         lyrMsg.setText("");
         if (book || ext) return;
         lyrMsg.setText("Lädt …");
@@ -729,7 +734,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
                 lyr.set(l);
                 lyrMsg.setText(l != null ? "" : none ? "Kein Liedtext vorhanden." : "Liedtext ohne Zeitangaben.");
                 lyrMsg.setVisibility(l != null || mode != M_LYR ? GONE : VISIBLE);
-                lyrOff.setVisibility(l != null && mode == M_LYR ? VISIBLE : GONE);
+                lyrOff.setVisibility(l != null && mode == M_LYR && offEdit ? VISIBLE : GONE);
                 tick(true);
                 if (l != null) words(id, l);
             });
@@ -751,7 +756,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             } catch (Exception e) { wordFails++; }
             if (none) NO_WORDS.add(id);
             final Lyrics f = w;
-            if (f != null) ui.post(() -> { if (!destroyed && id.equals(lyricsFor) && lyrics == base) { lyrics = f; lyr.swap(f); tick(true); } });
+            if (f != null) ui.post(() -> { if (!destroyed && id.equals(lyricsFor) && lyrics == base) { lyrics = f; if (trans == null) { lyr.swap(f); tick(true); } } });
         });
     }
 
@@ -849,7 +854,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             View p = m == M_LYR ? lyr : m == M_VIZ ? viz : m == M_Q ? qScroll : infoScroll;
             p.setVisibility(VISIBLE);
             if (m == M_LYR) lyrMsg.setVisibility(lyrics == null ? VISIBLE : GONE);
-            lyrOff.setVisibility(m == M_LYR && lyrics != null ? VISIBLE : GONE);
+            lyrOff.setVisibility(m == M_LYR && lyrics != null && offEdit ? VISIBLE : GONE);
             if (m == M_VIZ) {
                 boolean off = jf.prefs.getInt("vizStyle", 0) == 2;
                 viz.setVisibility(off ? GONE : VISIBLE);
@@ -1059,7 +1064,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
         r.setBackground(current ? Ui.box(0x1FFFFFFF, 12, 0, 0) : null);
-        r.addView(MusicUi.text(a, name, 15, current ? 0xFFFFFFFF : 0xFFE0E0E4, current ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(MusicUi.text(a, name, 15, current ? 0xFFFFFFFF : 0xFFF0F0F2, current ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1f));
         r.addView(Ui.text(a, time, 13, 0x80FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         tap(r, go);
         return r;
@@ -1098,7 +1103,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             LinearLayout line = new LinearLayout(a);
             line.setOrientation(LinearLayout.HORIZONTAL);
             TextView k = Ui.text(a, r[0], 15, 0x80FFFFFF, Ui.REGULAR);
-            TextView v = Ui.text(a, r[1], 15, 0xFFF2F2F4, Ui.MEDIUM);
+            TextView v = Ui.text(a, r[1], 15, 0xFFF0F0F2, Ui.MEDIUM);
             line.addView(k, new LinearLayout.LayoutParams(Ui.dp(110), -2));
             LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(0, -2, 1f);
             vl.leftMargin = Ui.dp(8);
@@ -1120,6 +1125,10 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             if (!live) s.row(PhoneNowIcon.SPEED, book ? "Hörbuch-Tempo" : "Wiedergabetempo", AudioPanels.speedText(ap.speed()), () -> AudioPanels.phoneSpeed(a, ap));
             s.row(PhoneNowIcon.EQ, "Klang", ap.fx != null && ap.fx.supported() && ap.fx.on() ? "Equalizer an" : null, () -> AudioPanels.phoneSound(a, ap));
             s.row(PhoneNowIcon.TIMER, "Einschlaftimer", sleepSmall(), this::showSleep);
+            if (lyrics != null) {
+                s.row(PhoneNowIcon.LYRICS, trans == null ? "Liedtext übersetzen" : "Originaltext zeigen", null, () -> { setMode(M_LYR); translate(); });
+                s.row(PhoneNowIcon.LYRICS, "Liedtext-Versatz", lyricOffsetMs == 0 ? null : offText(), () -> { setMode(M_LYR); editOffset(); });
+            }
         });
     }
 
@@ -1156,7 +1165,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
                     .checked(min == def && ap.sleepMode() == 0);
         }
         if (!live) s.row(PhoneNowIcon.TIMER, book ? "Ende der Datei" : "Ende des Titels", null, () -> { ap.sleepAtEndOfTrack(); PhoneTrackMenu.say(a, "Pausiert am Ende " + (book ? "der Datei" : "des Titels")); }).checked(ap.sleepMode() == 2);
-        if (ap.sleepMode() != 0) s.row(PhoneNowIcon.CLOSE, "Timer ausschalten", null, () -> { ap.cancelSleep(); PhoneTrackMenu.say(a, "Einschlaftimer aus"); }).color(0xFFFF5A5F).iconColor(0xFFFF5A5F);
+        if (ap.sleepMode() != 0) s.row(PhoneNowIcon.CLOSE, "Timer ausschalten", null, () -> { ap.cancelSleep(); PhoneTrackMenu.say(a, "Einschlaftimer aus"); }).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
         s.show();
     }
 
@@ -1235,7 +1244,47 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         return p;
     }
 
+    /** Toggles between the original and a translation into the phone's language (Lyrics.translated). */
+    private void translate() {
+        if (lyrics == null) return;
+        if (trans != null) { trans = null; lyr.set(lyrics); tick(true); return; }
+        final String id = lyricsFor;
+        final Lyrics base = lyrics;
+        final AudioPlayer.Track now = ap.current();
+        final String song = now == null || !id.equals(now.id()) ? "" : "„" + now.title + "“" + (now.artist == null || now.artist.isEmpty() ? "" : " von " + now.artist);
+        PhoneTrackMenu.say(a, "Wird übersetzt …");
+        io.execute(() -> {
+            Lyrics t = null;
+            String err;
+            try {
+                t = base.translated(java.util.Locale.getDefault().getLanguage(), Lyrics.geminiKey(jf.prefs), song);
+                err = t == null ? "Der Liedtext ist schon in deiner Sprache." : null;
+            } catch (Exception e) { err = "Übersetzen gerade nicht möglich."; }
+            final Lyrics f = t;
+            final String msg = err;
+            ui.post(() -> {
+                if (destroyed || !id.equals(lyricsFor)) return;
+                if (f == null) { PhoneTrackMenu.say(a, msg); return; }
+                if (Lyrics.geminiNote != null) PhoneTrackMenu.say(a, Lyrics.geminiNote + ", übersetzt mit Google");
+                trans = f;
+                lyr.set(f);
+                tick(true);
+            });
+        });
+    }
+
+    private String offText() { return (lyricOffsetMs > 0 ? "+" : "−") + String.format(Locale.GERMAN, "%.1f s", Math.abs(lyricOffsetMs) / 1000f); }
+
+    /** Shows the − / + pill over the lyrics for a few seconds; every tap on it keeps it open. */
+    private void editOffset() {
+        offEdit = true;
+        lyrOff.setVisibility(VISIBLE);
+        ui.removeCallbacks(hideOff);
+        ui.postDelayed(hideOff, 5000);
+    }
+
     private void shiftLyrics(long d) {
+        if (offEdit) editOffset();
         if (trackId.isEmpty()) return;
         lyricOffsetMs = Math.max(-10_000, Math.min(10_000, lyricOffsetMs + d));
         if (lyricOffsetMs == 0) jf.prefs.edit().remove("lyr_off_" + trackId).apply();
@@ -1248,7 +1297,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private void paintOffset() {
         if (lyrOffText == null) return;
         if (lyrReset != null) lyrReset.setVisibility(lyricOffsetMs == 0 ? GONE : VISIBLE);
-        lyrOffText.setText(lyricOffsetMs == 0 ? "Versatz" : (lyricOffsetMs > 0 ? "+" : "−") + String.format(Locale.GERMAN, "%.1f s", Math.abs(lyricOffsetMs) / 1000f));
+        lyrOffText.setText(lyricOffsetMs == 0 ? "Versatz" : offText());
     }
 
     // ------------------------------------------------------------------ swipe down closes

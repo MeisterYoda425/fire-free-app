@@ -354,6 +354,7 @@ final class PlayerOsd {
             preview.setAlpha(0f);
             preview.animate().alpha(1f).setDuration(120).start();
         }
+        info.setAlpha(0f); // the preview stands where the title is
         track.scrubbing = true;
         float f = Math.max(0f, Math.min(1f, (float) posMs / durMs));
         if (!track.dragging) { track.frac = f; }
@@ -375,6 +376,7 @@ final class PlayerOsd {
     }
 
     void hidePreview() {
+        info.setAlpha(1f);
         track.scrubbing = false;
         track.invalidate();
         if (preview.getVisibility() != View.VISIBLE) return;
@@ -550,7 +552,10 @@ final class PlayerOsd {
             cv.addView(col.scroll, new LinearLayout.LayoutParams(-1, -2));
             int sel = selected[ci];
             col.sel = sel >= 0 && sel < col.rows.size() && !col.rows.get(sel).separator ? sel : next(col, -1, 1);
-            LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(Ui.dp(lists.size() > 1 ? Dim.OSD_PANEL_W - Dim.S4 : Dim.OSD_PANEL_W), -2);
+            list2.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); // as wide as the longest line, up to an equal share of the screen
+            int room = (view.getWidth() - 2 * Math.max(Ui.dp(SIDE), lPanel.rightMargin) - 2 * Ui.dp(Dim.S1)) / lists.size() - Ui.dp(Dim.S1);
+            int colW = PlayerLogic.columnWidth(list2.getMeasuredWidth() + Ui.dp(Dim.S1), Ui.dp(lists.size() > 1 ? Dim.OSD_PANEL_W - Dim.S4 : Dim.OSD_PANEL_W), room);
+            LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(colW, -2);
             if (ci > 0) lc.leftMargin = Ui.dp(Dim.S1);
             panel.addView(cv, lc);
             cols.add(col);

@@ -397,11 +397,31 @@ final class LyricsView extends View {
 
     private static int rgba(int r, int g, int b, float a) { return Color.argb((int) (255 * Math.max(0f, Math.min(1f, a))), r, g, b); }
 
-    /** x of char offset `off` in row li (the row's right edge when the offset lies beyond it). */
-    private static float edge(StaticLayout l, int off, int li) { return off >= l.getLineEnd(li) ? l.getLineRight(li) : l.getPrimaryHorizontal(Math.max(0, off)); }
+    // The fill is computed in reading direction: for a right-to-left line (Arabic) x counts from the right edge, clip() and fadeAt() mirror it back.
+    /** Arabic and Latin words in one line run in two directions: no word sweep there, the line fills as a whole. */
+    private boolean mixed(int i) {
+        if (mixText != lyrics.text[i]) { mixText = lyrics.text[i]; mix = new java.text.Bidi(mixText, java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).isMixed(); }
+        return mix;
+    }
+
+    private String mixText; // line `mix` was worked out for (once per line, not per frame)
+    private boolean mix;
+
+    private static boolean rtl(StaticLayout l) { return l.getParagraphDirection(0) == android.text.Layout.DIR_RIGHT_TO_LEFT; }
+
+    private static float hor(StaticLayout l, int off) { float x = l.getPrimaryHorizontal(off); return rtl(l) ? l.getWidth() - x : x; }
+
+    /** x of char offset `off` in row li (the row's end when the offset lies beyond it). */
+    private static float edge(StaticLayout l, int off, int li) {
+        return off < l.getLineEnd(li) ? hor(l, Math.max(0, off)) : rtl(l) ? l.getWidth() - l.getLineLeft(li) : l.getLineRight(li);
+    }
+
+    private static void clip(Canvas c, StaticLayout l, float from, float top, float to, float bottom) {
+        if (rtl(l)) c.clipRect(l.getWidth() - to, top, l.getWidth() - from, bottom); else c.clipRect(from, top, to, bottom);
+    }
 
     /** Fade-out shader (sung colour to transparent), rebuilt only when the width or the colour changes; moved with a matrix. */
-    private void fadeAt(float fw, float right) {
+    private void fadeAt(StaticLayout l, float fw, float right) {
         int col = 0xFFFFFFFF;
         if (fadeShader == null || fadeW != fw || fadeCol != col) {
             fadeShader = new android.graphics.LinearGradient(0, 0, fw, 0, col, col & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
@@ -409,6 +429,7 @@ final class LyricsView extends View {
             fadeCol = col;
         }
         fadeMat.setTranslate(right - fw, 0);
+        if (rtl(l)) { fadeMat.postScale(-1, 1); fadeMat.postTranslate(l.getWidth(), 0); }
         fadeShader.setLocalMatrix(fadeMat);
     }
 
@@ -437,15 +458,15 @@ final class LyricsView extends View {
         float right;
         if (pos >= e) right = l.getWidth() * 2f; // line done: all bright
         else {
-            float x0 = l.getPrimaryHorizontal(Math.max(st, cut)), x1 = edge(l, Math.min(e, cut + 1), li);
+            float x0 = hor(l, Math.max(st, cut)), x1 = edge(l, Math.min(e, cut + 1), li);
             right = x0 + (x1 - x0) * (pos - cut);
         }
         float fw = (l.getLineBottom(li) - l.getLineTop(li)) * .8f; // fade width
-        fadeAt(fw, right);
+        fadeAt(l, fw, right);
         paint.setShader(fadeShader);
         paint.setAlpha((int) (255 * a));
         c.save();
-        c.clipRect(0, l.getLineTop(li), Math.min(l.getWidth(), right), l.getLineBottom(li));
+        clip(c, l, 0, l.getLineTop(li), Math.min(l.getWidth(), right), l.getLineBottom(li));
         l.draw(c);
         c.restore();
         paint.setShader(null);
@@ -482,7 +503,7 @@ final class LyricsView extends View {
             paint.setColor(rgba(255, 255, 255, a * unsung));
             shade();
             c.save();
-            c.clipRect(xe, rt, W + pad, rb);
+            clip(c, l, xe, rt, W + pad, rb);
             l.draw(c);
             c.restore();
             if (li < l.getLineCount() - 1) {
@@ -505,7 +526,7 @@ final class LyricsView extends View {
         }
         if (xs > 0) {
             c.save();
-            c.clipRect(-pad, rt, xs, rb);
+            clip(c, l, -pad, rt, xs, rb);
             l.draw(c);
             c.restore();
         }
@@ -517,20 +538,20 @@ final class LyricsView extends View {
             paint.setColor(rgba(255, 255, 255, a * unsung));
             c.save();
             c.translate(0, -lf);
-            c.clipRect(xs, rt, xe, rb);
+            clip(c, l, xs, rt, xe, rb);
             l.draw(c);
             c.restore();
             int cut = Math.max(cs[k], Math.min(ce[k] - 1, (int) pos));
-            float x0 = l.getPrimaryHorizontal(cut), x1 = edge(l, Math.min(ce[k], cut + 1), li);
+            float x0 = hor(l, cut), x1 = edge(l, Math.min(ce[k], cut + 1), li);
             float right = Math.max(xs, Math.min(xe, x0 + (x1 - x0) * Math.max(0f, pos - cut)));
             float fw = (rb - rt) * .8f;
-            fadeAt(fw, right);
+            fadeAt(l, fw, right);
             paint.setShader(fadeShader);
             paint.setAlpha((int) (255 * a));
             glow(longW ? 7f + 4f * LyricsAnim.breathe(android.os.SystemClock.uptimeMillis()) : 7f, longW ? .7f : .55f, a);
             c.save();
             c.translate(0, -lf);
-            c.clipRect(xs, rt, right, rb);
+            clip(c, l, xs, rt, right, rb);
             l.draw(c);
             c.restore();
             paint.setShader(null);
@@ -600,15 +621,16 @@ final class LyricsView extends View {
             float a = al[i] * Math.max(0f, edge);
             if (a <= .02f || lyrics.text[i].isEmpty()) continue;
             c.save();
-            c.translate(0, y);
+            float dx = rtl(lay[i]) ? w - lay[i].getWidth() * s : 0; // right-to-left: grows from the right edge
+            c.translate(dx, y);
             if (s != 1f) c.scale(s, s, 0, 0);
             paint.setColor(rgba(255, 255, 255, a));
             if (i == sel) {
                 pillBg.setColor(0x33FFFFFF);
-                c.drawRoundRect(-Ui.dp(10), -gap / 3, w / s, lay[i].getHeight() + gap / 3, Ui.dp(10), Ui.dp(10), pillBg);
+                c.drawRoundRect(-Ui.dp(10) - dx / s, -gap / 3, (w - dx) / s, lay[i].getHeight() + gap / 3, Ui.dp(10), Ui.dp(10), pillBg);
             }
             if (on) {
-                if (words && lyrics.hasWords(i)) drawWords(c, lay[i], i, lit, a);
+                if (words && lyrics.hasWords(i) && !mixed(i)) drawWords(c, lay[i], i, lit, a);
                 else {
                     float since = android.os.SystemClock.uptimeMillis() - lineAt;
                     int len = lyrics.text[i].length();

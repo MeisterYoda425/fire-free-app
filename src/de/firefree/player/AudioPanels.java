@@ -503,7 +503,7 @@ final class AudioPanels {
         for (int m : sleepChoices(def)) rows.add(new Overlays.Row(m + " Minuten", null, () -> ap.sleepIn(m)).checked(ap.sleepMode() == 0 && m == def));
         if (book && t.chapMs.length > 0) rows.add(new Overlays.Row("Ende des Kapitels", null, ap::sleepAtEndOfChapter).checked(ap.sleepMode() == 3));
         rows.add(new Overlays.Row(book ? "Ende der Datei" : "Ende des Titels", null, ap::sleepAtEndOfTrack).checked(ap.sleepMode() == 2));
-        if (ap.sleepMode() != 0) rows.add(new Overlays.Row("Timer ausschalten", null, ap::cancelSleep).color(0xFFFF5A5F).first());
+        if (ap.sleepMode() != 0) rows.add(new Overlays.Row("Timer ausschalten", null, ap::cancelSleep).color(0xFFFF6B6B).first());
         Overlay o = Overlays.menu(act, (Nav) act, rows, Dim.U280, -1, Dim.EDGE, Dim.S4 + Dim.S2, Dim.U400);
         ((Nav) act).showOverlay(o);
     }

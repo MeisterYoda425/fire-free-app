@@ -91,7 +91,7 @@ final class PhoneSettings extends Screen {
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
     private final Page page;
     private final LinearLayout col;
-    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, cacheV, fadeV, rgV, sleepV, introV, themeV;
+    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, geminiV, cacheV, fadeV, rgV, sleepV, introV, themeV;
     private Toggle spoilerT;
     private boolean destroyed;
     private static List<String[]> cultures; // {code, German name}, loaded once
@@ -237,7 +237,7 @@ final class PhoneSettings extends Screen {
         LinearLayout acc = card(null);
         acc.addView(accountHeader(false), new LinearLayout.LayoutParams(-1, -2));
         divider(acc);
-        TextView out = Ui.text(a, "Abmelden", P.T_BODY + 2, 0xFFFF6B63, Ui.MEDIUM);
+        TextView out = Ui.text(a, "Abmelden", P.T_BODY + 2, 0xFFFF6B6B, Ui.MEDIUM);
         out.setGravity(Gravity.CENTER_VERTICAL);
         out.setPadding(d(P.S2), 0, d(P.S2), 0);
         PhoneRows.tap(out, this::confirmLogout, null);
@@ -274,6 +274,10 @@ final class PhoneSettings extends Screen {
         switchRow(mus, "Liedtext in Android Auto", "Die aktuelle Zeile erscheint im Auto statt des Künstlers (nur bei Titeln mit zeitgenauem Liedtext)", AudioPlayer.AUTO_LYRICS, false);
         divider(mus);
         switchRow(mus, "Danach ähnliche Titel", "Nach der Warteschlange läuft ein passender Mix weiter", AUTOMIX, true);
+        divider(mus);
+        geminiV = row(mus, "Liedtext übersetzen mit Gemini", () -> keyDialog("Gemini-API-Schlüssel",
+                "Mit Schlüssel übersetzt Google Gemini die Liedtexte, auch Dialekte wie algerisches Darja. Kostenlos unter aistudio.google.com. Gesendet werden Liedzeilen, Titel und Künstler; im Gratis-Tarif darf Google sie zum Verbessern nutzen. Ohne Schlüssel übersetzt Google Übersetzer. Leer lassen und speichern entfernt ihn.",
+                !Lyrics.geminiKey(jf.prefs).isEmpty(), k -> jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k).apply()));
         divider(mus);
         sleepV = row(mus, "Einschlaftimer", () -> pickInt("Einschlaftimer", SLEEP_NAMES, SLEEP_VALUES, SLEEP_DEFAULT, 0));
     }
@@ -320,7 +324,12 @@ final class PhoneSettings extends Screen {
 
     private void buildServices() {
         LinearLayout t10 = card(label("Top 10"));
-        tmdbV = row(t10, "TMDB-API-Schlüssel", this::tmdbDialog);
+        tmdbV = row(t10, "TMDB-API-Schlüssel", () -> keyDialog("TMDB-API-Schlüssel",
+                "Der Schlüssel bleibt nur auf diesem Gerät. Ein Eintrag überschreibt den eingebauten Schlüssel. Leer lassen und speichern entfernt ihn.",
+                !Top10.key(jf).isEmpty(), k -> {
+                    jf.prefs.edit().putString(Top10.PREF_KEY, k).apply();
+                    io.execute(() -> { jf.cacheFile(Top10.rowKey(true)).delete(); jf.cacheFile(Top10.rowKey(false)).delete(); });
+                }));
         TextView note = Ui.text(a, "Für die Reihen „Top 10 dieser Woche“. Den kostenlosen Schlüssel gibt es unter themoviedb.org. Ohne Schlüssel erscheinen die Reihen nicht.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         note.setLineSpacing(0, 1.25f);
         note.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
@@ -389,7 +398,7 @@ final class PhoneSettings extends Screen {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
         FrameLayout tile = new FrameLayout(a);
-        tile.setBackground(Ui.box(0xFF2A2A2E, 10, 0, 0));
+        tile.setBackground(Ui.box(0xFF2A2A2C, 10, 0, 0));
         IconView ic = new IconView(a, icon, 20);
         ic.setColor(Ui.TEXT);
         tile.addView(ic, new FrameLayout.LayoutParams(d(20), d(20), Gravity.CENTER));
@@ -589,7 +598,7 @@ final class PhoneSettings extends Screen {
             r.set(0, 0, w, h);
             c.drawRoundRect(r, h / 2, h / 2, p);
             float pad = h * .12f, kd = h - 2 * pad;
-            p.setColor(x > .5f ? 0xFF000000 : 0xFFB0B0B6);
+            p.setColor(x > .5f ? 0xFF000000 : 0xFFB0B0B0);
             float cx = pad + kd / 2 + (w - 2 * pad - kd) * x;
             c.drawCircle(cx, h / 2, kd / 2, p);
         }
@@ -609,6 +618,7 @@ final class PhoneSettings extends Screen {
         if (audioV != null) audioV.setText(langLabel(jf.prefs.getString(AUDIO_LANG, "")));
         if (subLangV != null) subLangV.setText(langLabel(jf.prefs.getString(SUB_LANG, "")));
         set(tmdbV, Top10.key(jf).isEmpty() ? "nicht gesetzt" : "gesetzt");
+        set(geminiV, Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an");
         set(fadeV, CROSSFADE_NAMES[indexOf(CROSSFADE_VALUES, jf.prefs.getInt(CROSSFADE, 0))]);
         set(rgV, RG_NAMES[indexOf(RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))]);
         set(sleepV, SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
@@ -732,7 +742,7 @@ final class PhoneSettings extends Screen {
 
     private void confirmLogout() {
         List<Overlays.Row> rows = new ArrayList<>();
-        rows.add(new Overlays.Row("Abmelden", null, a::logout).color(0xFFFF6B63));
+        rows.add(new Overlays.Row("Abmelden", null, a::logout).color(0xFFFF6B6B));
         rows.add(new Overlays.Row("Abbrechen", null, null));
         a.showOverlay(PhoneRows.sheet(a, "Von diesem Server abmelden?", rows));
     }
@@ -762,7 +772,7 @@ final class PhoneSettings extends Screen {
         if (PlayerUpdater.pending(act) != null) { // update waiting: small dot on the settings avatar
             View dot = new View(act);
             int ds = Math.max(8, Math.round(sizeDp * .26f));
-            dot.setBackground(Ui.box(0xFFFF6B63, ds, Ui.BG, 2));
+            dot.setBackground(Ui.box(0xFFFF6B6B, ds, Ui.BG, 2));
             f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(ds), Ui.dp(ds), Gravity.TOP | Gravity.END));
         }
         f.setContentDescription("Einstellungen");
@@ -846,7 +856,7 @@ final class PhoneSettings extends Screen {
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, d(48));
         il.topMargin = d(P.S2);
         panel.addView(in, il);
-        TextView err = Ui.text(a, "", P.T_CAPTION, 0xFFFF5A5F, Ui.MEDIUM);
+        TextView err = Ui.text(a, "", P.T_CAPTION, 0xFFFF6B6B, Ui.MEDIUM);
         err.setVisibility(View.GONE);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, -2);
         el.topMargin = d(8);
@@ -858,7 +868,7 @@ final class PhoneSettings extends Screen {
         panel.addView(btns, bl);
         TextView cancel = Ui.text(a, "Abbrechen", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
         cancel.setGravity(Gravity.CENTER);
-        cancel.setBackground(Ui.box(0xFF2A2A2E, P.CTA / 2f, 0, 0));
+        cancel.setBackground(Ui.box(0xFF2A2A2C, P.CTA / 2f, 0, 0));
         TextView ok = Ui.text(a, "Weiter", P.T_BODY + 1, 0xFF000000, Ui.BOLD);
         ok.setGravity(Gravity.CENTER);
         ok.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
@@ -886,9 +896,10 @@ final class PhoneSettings extends Screen {
         in.requestFocus();
     }
 
-    // ------------------------------------------------------------------ TMDB key
+    // ------------------------------------------------------------------ API keys (TMDB, Gemini)
 
-    private void tmdbDialog() {
+    /** Password field for an API key; `onSave` gets the trimmed text (empty = remove). The key itself is never shown again. */
+    private void keyDialog(String title, String subText, boolean has, java.util.function.Consumer<String> onSave) {
         Overlay o = new Overlay(a) {
             @Override boolean handleKey(KeyEvent e) { return false; }
             @Override View first() { return null; }
@@ -900,8 +911,8 @@ final class PhoneSettings extends Screen {
         panel.setClickable(true);
         panel.setPadding(d(P.S2 + 4), d(P.S2 + 4), d(P.S2 + 4), d(P.S2 + 4));
         panel.setBackground(Ui.box(0xFF1C1C1E, P.R_PANEL + 4, Ui.LINE, Math.max(1, d(1))));
-        panel.addView(Ui.text(a, "TMDB-API-Schlüssel", P.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
-        TextView sub = Ui.text(a, "Der Schlüssel bleibt nur auf diesem Gerät. Ein Eintrag überschreibt den eingebauten Schlüssel. Leer lassen und speichern entfernt ihn.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        panel.addView(Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+        TextView sub = Ui.text(a, subText, P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         sub.setLineSpacing(0, 1.25f);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
         sl.topMargin = d(6);
@@ -909,7 +920,7 @@ final class PhoneSettings extends Screen {
         EditText in = new EditText(a);
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         in.setSingleLine(true);
-        in.setHint(Top10.key(jf).isEmpty() ? "Schlüssel einfügen" : "Neuen Schlüssel einfügen");
+        in.setHint(has ? "Neuen Schlüssel einfügen" : "Schlüssel einfügen");
         in.setHintTextColor(Ui.INK3);
         in.setTextColor(Ui.TEXT);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(P.T_BODY));
@@ -925,7 +936,7 @@ final class PhoneSettings extends Screen {
         panel.addView(btns, bl);
         TextView cancel = Ui.text(a, "Abbrechen", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
         cancel.setGravity(Gravity.CENTER);
-        cancel.setBackground(Ui.box(0xFF2A2A2E, P.CTA / 2f, 0, 0));
+        cancel.setBackground(Ui.box(0xFF2A2A2C, P.CTA / 2f, 0, 0));
         TextView save = Ui.text(a, "Speichern", P.T_BODY + 1, 0xFF000000, Ui.BOLD);
         save.setGravity(Gravity.CENTER);
         save.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
@@ -940,9 +951,7 @@ final class PhoneSettings extends Screen {
         };
         PhoneRows.tap(cancel, close, null);
         PhoneRows.tap(save, () -> {
-            String k = in.getText().toString().trim();
-            jf.prefs.edit().putString(Top10.PREF_KEY, k).apply();
-            io.execute(() -> { jf.cacheFile(Top10.rowKey(true)).delete(); jf.cacheFile(Top10.rowKey(false)).delete(); });
+            onSave.accept(in.getText().toString().trim());
             close.run();
             paint();
         }, null);

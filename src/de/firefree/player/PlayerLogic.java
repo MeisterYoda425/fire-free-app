@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 /** Pure player logic (no Android imports): time labels, "Endet um", chapter positions, SRT parsing, next-episode card. Self-test: java -ea PlayerLogic. */
 final class PlayerLogic {
     static final long TICKS_PER_MS = 10_000L;
-    static final int NEXT_CARD_MS = 30_000, NEXT_COUNT_S = 10;
+    static final int NEXT_CARD_MS = 30_000, NEXT_COUNT_S = 10, STILL_THERE = 4;
 
     private PlayerLogic() {}
 
@@ -64,10 +64,14 @@ final class PlayerLogic {
     /** Past 90 % of the running time counts as watched. */
     static boolean played(long posMs, long durMs) { return durMs > 0 && posMs * 10 > durMs * 9; }
 
-    /** Seconds the "Nächste Folge in ..." card shows, 0 = card hidden. Starts 30 s before the end, counts down from 10. */
-    static int nextCountdown(long remainingMs, boolean hasNext) {
-        if (!hasNext || remainingMs <= 0 || remainingMs > NEXT_CARD_MS) return 0;
-        return (int) Math.min(NEXT_COUNT_S, (remainingMs + 999) / 1000);
+    /** Seconds left on the "Nächste Folge in ..." card, 0 = card hidden. It shows for the last windowMs. */
+    static int nextCountdown(long remainingMs, long windowMs) {
+        return remainingMs <= 0 || remainingMs > windowMs ? 0 : (int) ((remainingMs + 999) / 1000);
+    }
+
+    /** How long the card shows: from the start of the credits if they are known (autoplay switches 10 s into them), else the last 30 s. */
+    static long nextWindow(long durMs, long outroMs, boolean autoNext) {
+        return outroMs <= 0 || outroMs >= durMs ? NEXT_CARD_MS : autoNext ? NEXT_COUNT_S * 1000L : durMs - outroMs;
     }
 
     /** Stream bit rate for the quality entries (bit/s); the heights offered are the ones below the source. */
@@ -147,6 +151,9 @@ final class PlayerLogic {
         }
         return -1;
     }
+
+    /** Menu column: the longest line decides, never narrower than usual and never wider than the room there is. */
+    static int columnWidth(int longest, int usual, int room) { return Math.max(usual, Math.min(longest, room)); }
 
     /** Start of the credits (first Outro that begins after half the running time), -1 if none. */
     static long outroStart(List<Segment> segs, long durMs) {
@@ -393,9 +400,9 @@ final class PlayerLogic {
 
         assert clampSeek(5000, -10_000, 60_000) == 0 && clampSeek(55_000, 10_000, 60_000) == 59_000 && clampSeek(1000, 10_000, 60_000) == 11_000;
         assert played(91_000, 100_000) && !played(90_000, 100_000) && !played(5, 0);
-        assert nextCountdown(40_000, true) == 0 && nextCountdown(30_000, true) == 10 && nextCountdown(10_000, true) == 10
-                && nextCountdown(9_001, true) == 10 && nextCountdown(8_500, true) == 9 && nextCountdown(100, true) == 1
-                && nextCountdown(0, true) == 0 && nextCountdown(5000, false) == 0;
+        assert nextCountdown(40_000, 30_000) == 0 && nextCountdown(30_000, 30_000) == 30 && nextCountdown(8_500, 30_000) == 9
+                && nextCountdown(100, 30_000) == 1 && nextCountdown(0, 30_000) == 0 && nextCountdown(10_001, 10_000) == 0;
+        assert nextWindow(2_700_000, -1, true) == 30_000 && nextWindow(2_700_000, 2_500_000, true) == 10_000 && nextWindow(2_700_000, 2_500_000, false) == 200_000;
         assert qualityHeights(1080).length == 3 && qualityHeights(720).length == 2 && qualityHeights(360).length == 0;
         assert bitrateForHeight(720) == 4_000_000L && channels(6).equals("5.1") && channels(0).isEmpty();
 
@@ -426,9 +433,10 @@ final class PlayerLogic {
         sg.add(new Segment("Outro", 100_000, 110_000)); // an "outro" in the first half (bad data) is no credits start
         assert skippableAt(sg, 10_000) == 0 && skippableAt(sg, 45_000) == -1 && skippableAt(sg, 60_000) == 1 && skippableAt(sg, 149_500) == -1;
         assert skippableAt(sg, 2_550_000) == -1 && skippableAt(null, 5) == -1;
+        assert columnWidth(300, 220, 400) == 300 && columnWidth(100, 220, 400) == 220 && columnWidth(900, 220, 400) == 400 && columnWidth(300, 220, 0) == 220;
         assert outroStart(sg, 2_700_000) == 2_500_000 && outroStart(new ArrayList<>(), 100) == -1;
         assert nextRemaining(2_400_000, 2_700_000, 2_500_000) == 110_000 && nextRemaining(2_400_000, 2_700_000, -1) == 300_000;
-        assert nextCountdown(nextRemaining(2_505_000, 2_700_000, 2_500_000), true) == 5; // 5 s into the credits: 5 s left on the card
+        assert nextCountdown(nextRemaining(2_505_000, 2_700_000, 2_500_000), 10_000) == 5; // 5 s into the credits: 5 s left on the card
         assert sameLang("ger", "de") && sameLang("deu", "ger") && !sameLang("eng", "ger") && !sameLang(null, "ger") && !sameLang("", "");
         List<String> ln = java.util.Arrays.asList("eng", "ger", "ger", "jpn");
         assert firstInLang(ln, "de") == 1 && firstInLang(ln, "fr") == -1 && firstInLang(ln, null) == -1;

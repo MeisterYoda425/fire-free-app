@@ -52,6 +52,15 @@ final class Glass extends Drawable {
     /** Pill of the given height in dp. */
     static Glass pill(float heightDp) { return panel(heightDp / 2f); }
 
+    /** Phone tab bar and mini player: nearly opaque, titles scrolling under them must not show through. */
+    static Glass dock(float heightDp) { return menu(heightDp / 2f); }
+
+    /** Black fade behind floating controls: solid at one edge, gone at the other, no visible border. */
+    static Drawable fade(boolean top) {
+        return new android.graphics.drawable.GradientDrawable(top ? android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+                : android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xE6000000, 0xE6000000, 0x99000000, 0});
+    }
+
     /** Round glass button. */
     static Glass circle() { return new Glass(FILL, null, false); }
 

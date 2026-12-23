@@ -236,6 +236,214 @@ final class Lyrics {
         }
     }
 
+    /** Same timing, new text per non-empty line (in order), one sweep per line instead of the original's word cues. null = count differs. */
+    Lyrics withText(String[] t) {
+        int n = text.length, k = 0;
+        String[] r = new String[n];
+        for (int i = 0; i < n; i++) r[i] = text[i].isEmpty() ? "" : k < t.length ? t[k++].trim() : null;
+        if (k != t.length || java.util.Arrays.asList(r).contains(null)) return null;
+        // one cue per line over the whole new text: the translation sweeps in the time the original line is sung
+        // (its first to last word when word timing exists, else until the next line, at most 8 s)
+        long[][] nws = new long[n][], nwe = new long[n][];
+        int[][] ncs = new int[n][], nce = new int[n][];
+        for (int i = 0; i < n; i++) {
+            if (r[i].isEmpty()) continue;
+            long a = ws[i] != null && ws[i].length > 0 ? ws[i][0] : start[i];
+            long b = we[i] != null && we[i].length > 0 ? we[i][we[i].length - 1] : Math.min(i + 1 < n ? start[i + 1] : Long.MAX_VALUE, start[i] + 8000 * MS);
+            if (b <= a) continue;
+            nws[i] = new long[] {a};
+            nwe[i] = new long[] {b};
+            ncs[i] = new int[] {0};
+            nce[i] = new int[] {r[i].length()};
+        }
+        return new Lyrics(start, r, nws, nwe, ncs, nce);
+    }
+
+    /** Arabic written in Latin letters ("3cha9tek"): Latin letters and no Arabic script. Google only translates it after transliteration. */
+    static boolean arabizi(String s) {
+        boolean latin = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '\u0600' && c <= '\u06FF') return false;
+            latin |= c < 128 && Character.isLetter(c);
+        }
+        return latin;
+    }
+
+    /** POST a form, 6 s connect, at most 2 MB back, no redirects. */
+    private static String post(String url, String form) throws java.io.IOException {
+        return post(url, form, "application/x-www-form-urlencoded; charset=UTF-8", null, 8000);
+    }
+
+    /** POST `body`; `key` (may be null) goes in the x-goog-api-key header, never into the URL or a log. */
+    private static String post(String url, String body, String type, String key, int readMs) throws java.io.IOException {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        try {
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(readMs);
+            c.setInstanceFollowRedirects(false);
+            c.setDoOutput(true);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0"); // the default "Dalvik/…" agent gets HTTP 429 there
+            c.setRequestProperty("Content-Type", type);
+            if (key != null) c.setRequestProperty("x-goog-api-key", key);
+            c.getOutputStream().write(body.getBytes("UTF-8"));
+            if (c.getResponseCode() != 200) {
+                String why = "";
+                if (key != null && c.getErrorStream() != null) try (java.util.Scanner e = new java.util.Scanner(c.getErrorStream(), "UTF-8").useDelimiter("\\A")) { if (e.hasNext() && e.next().contains("API_KEY_INVALID")) why = " key"; }
+                throw new java.io.IOException("HTTP " + c.getResponseCode() + why);
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            try (java.io.InputStream in = c.getInputStream()) {
+                for (int r; (r = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, r);
+                    if (out.size() > MAX_BYTES) throw new java.io.IOException("too big");
+                }
+            }
+            return out.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** One request with one q per line; the answer as [text, detected language] per line (lang "" when not given). */
+    private static String[][] gtx(List<String> lines, String sl, String tl) throws Exception {
+        StringBuilder q = new StringBuilder();
+        for (String t : lines) q.append(q.length() == 0 ? "q=" : "&q=").append(java.net.URLEncoder.encode(t, "UTF-8"));
+        if (q.length() > 40_000) throw new java.io.IOException("too long");
+        org.json.JSONArray d = new org.json.JSONArray(post("https://translate.googleapis.com/translate_a/t?client=gtx&sl=" + sl + "&tl=" + tl, q.toString()));
+        if (lines.size() == 1 && !(d.opt(0) instanceof org.json.JSONArray)) d = new org.json.JSONArray().put(d.length() > 1 ? d : d.opt(0)); // one text: ["…","fr"] or "…"
+        if (d.length() != lines.size()) throw new java.io.IOException("lines");
+        String[][] r = new String[d.length()][];
+        for (int i = 0; i < r.length; i++) {
+            org.json.JSONArray e = d.optJSONArray(i);
+            r[i] = e != null ? new String[] {e.optString(0, ""), e.optString(1, "")} : new String[] {d.optString(i, ""), ""};
+        }
+        return r;
+    }
+
+    static final String GEMINI_KEY = "geminiKey";
+
+    static String geminiKey(android.content.SharedPreferences p) { return p.getString(GEMINI_KEY, "").trim(); }
+
+    /** Why the last Gemini attempt failed (shown once, then Google translated), or null. */
+    static volatile String geminiNote;
+
+    /**
+     * Google Gemini (the user's own free key, chosen 2026-12-17): a language model, so it also understands Algerian Darja in
+     * Arabic or Latin letters with digits, which no classic translator does. The whole song goes in one request so the lines
+     * are read in context; the answer must be a JSON array with one string per line. The lyric lines, title and artist are sent.
+     */
+    private static String[] gemini(List<String> lines, String lang, String key, String song, String model, boolean web) throws Exception {
+        List<String> uniq = new ArrayList<>(new java.util.LinkedHashSet<>(lines)); // a chorus is sent once
+        org.json.JSONArray in = new org.json.JSONArray();
+        for (int i = 0; i < uniq.size(); i++) in.put(new org.json.JSONObject().put("n", i).put("t", uniq.get(i)));
+        String prompt = "Übersetze den Liedtext" + (song.isEmpty() ? "" : " von " + song) + " originalgetreu in die Sprache mit dem Code \"" + lang + "\". "
+                + (web ? "Suche zuerst im Internet, worum es in dem Lied geht und was Slang, Redewendungen, Namen und Anspielungen darin bedeuten. " : "")
+                + "Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. "
+                + "Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, "
+                + "nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. "
+                + "Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in "
+                + "lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. "
+                + "Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n" + in;
+        org.json.JSONObject str = new org.json.JSONObject().put("type", "STRING"), num = new org.json.JSONObject().put("type", "INTEGER");
+        org.json.JSONObject item = new org.json.JSONObject().put("type", "OBJECT").put("properties", new org.json.JSONObject().put("n", num).put("t", str))
+                .put("required", new org.json.JSONArray().put("n").put("t"));
+        org.json.JSONObject req = new org.json.JSONObject()
+                .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
+                .put("generationConfig", new org.json.JSONObject()
+                        .put("responseMimeType", "application/json").put("responseSchema", new org.json.JSONObject().put("type", "ARRAY").put("items", item)));
+        if (web) req.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
+        String body = post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(),
+                "application/json; charset=UTF-8", key, 60_000);
+        org.json.JSONArray parts = new org.json.JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
+        org.json.JSONArray a = new org.json.JSONArray(sb.toString());
+        java.util.Map<Integer, String> got = new java.util.HashMap<>();
+        for (int i = 0; i < a.length(); i++) { org.json.JSONObject o = a.optJSONObject(i); if (o != null) got.put(o.optInt("n", -1), o.optString("t")); }
+        return fill(lines, uniq, got);
+    }
+
+    /** The answers (by number in `uniq`) for every line; a few missing ones stay as sung, null when more than a fifth is missing. */
+    static String[] fill(List<String> lines, List<String> uniq, java.util.Map<Integer, String> got) {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        for (int i = 0; i < uniq.size(); i++) { String t = got.get(i); if (t != null && !t.trim().isEmpty()) m.put(uniq.get(i), t); }
+        if (m.size() * 5 < uniq.size() * 4) return null;
+        String[] r = new String[lines.size()];
+        for (int i = 0; i < r.length; i++) r[i] = m.getOrDefault(lines.get(i), lines.get(i));
+        return r;
+    }
+
+    /** With a Gemini key: Gemini, and Google Translate only if Gemini fails (geminiNote says why). */
+    Lyrics translated(String lang, String geminiKey, String song) throws Exception {
+        geminiNote = null;
+        if (!geminiKey.isEmpty()) {
+            String tl = lang.matches("[a-z]{2,3}") ? lang : "de";
+            List<String> lines = new ArrayList<>();
+            for (String t : text) if (!t.isEmpty()) lines.add(t);
+            for (int k = 0; k < 3; k++) { // with web search, without it (free keys may not have it), then the small model when the big one is overloaded or used up
+                try {
+                    String[] t = gemini(lines, tl, geminiKey, song, k < 2 ? "gemini-flash-latest" : "gemini-flash-lite-latest", k == 0);
+                    Lyrics r = t == null ? null : withText(t);
+                    if (r != null) { geminiNote = null; return r; }
+                    geminiNote = "Gemini lieferte nicht alle Zeilen";
+                } catch (java.io.IOException e) {
+                    String m = String.valueOf(e.getMessage());
+                    geminiNote = m.endsWith(" key") || m.contains("HTTP 403") ? "Gemini-Schlüssel ungültig" : m.contains("HTTP 429") ? "Gemini-Kontingent aufgebraucht" : "Gemini nicht erreichbar";
+                    if (m.endsWith(" key")) break;
+                } catch (Exception e) { geminiNote = "Gemini hat diesen Text abgelehnt"; }
+            }
+        }
+        return translated(lang);
+    }
+
+    /**
+     * Google's keyless translate endpoint (the user chose it on 2026-12-17). Each line goes as its own text, so Google detects
+     * the language per line (songs mix French and Arabic). Arabic written in Latin letters is first turned into Arabic script by
+     * Google Input Tools (one request for all those lines), then translated from Arabic: far better than the raw spelling. Only
+     * the lyric lines leave the device: no title, no token. null = already all in that language; Exception = no network or lines lost.
+     */
+    Lyrics translated(String lang) throws Exception {
+
+        if (!lang.matches("[a-z]{2,3}")) lang = "de";
+        List<String> lines = new ArrayList<>();
+        for (String t : text) if (!t.isEmpty()) lines.add(t);
+        if (lines.isEmpty()) throw new java.io.IOException("empty");
+        String[][] d = gtx(lines, "auto", lang);
+        String[] t = new String[d.length];
+        boolean any = false;
+        List<Integer> latinAr = new ArrayList<>();
+        for (int i = 0; i < t.length; i++) {
+            boolean same = lang.equals(d[i][1]); // already in the target language: keep the line as sung
+            t[i] = same ? lines.get(i) : d[i][0];
+            any |= !same;
+            if ("ar".equals(d[i][1]) && arabizi(lines.get(i))) latinAr.add(i);
+        }
+        if (!any) return null;
+        // Input Tools drops what goes beyond a short text (43 lines in, 8 back), so the lines go in batches of five
+        List<Integer> conv = new ArrayList<>();
+        List<String> arab = new ArrayList<>();
+        for (int from = 0; from < latinAr.size(); from += 5) {
+            List<Integer> part = latinAr.subList(from, Math.min(from + 5, latinAr.size()));
+            try {
+                StringBuilder src = new StringBuilder();
+                for (int i : part) src.append(src.length() == 0 ? "" : "\n").append(lines.get(i));
+                org.json.JSONArray r = new org.json.JSONArray(post("https://inputtools.google.com/request?itc=ar-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage",
+                        "text=" + java.net.URLEncoder.encode(src.toString(), "UTF-8")));
+                String[] ar = r.getJSONArray(1).getJSONArray(0).getJSONArray(1).getString(0).split("\n", -1);
+                if ("SUCCESS".equals(r.optString(0)) && ar.length == part.size()) { conv.addAll(part); arab.addAll(java.util.Arrays.asList(ar)); }
+            } catch (Exception ignored) {} // optional: the plain translation of these lines stays
+        }
+        if (!arab.isEmpty()) try {
+            String[][] d2 = gtx(arab, "ar", lang);
+            for (int k = 0; k < d2.length; k++) if (!d2[k][0].isEmpty()) t[conv.get(k)] = d2[k][0];
+        } catch (Exception ignored) {}
+        Lyrics r = withText(t);
+        if (r == null) throw new java.io.IOException("lines");
+        return r;
+    }
+
     /** Tolerant: lines without a start (unsynced lyrics) make the whole thing unusable, so it returns null. */
     static Lyrics fromJson(String json) {
         try {
@@ -335,6 +543,20 @@ final class Lyrics {
         assert o != null && o.ws[0].length == 2 && o.we[0][0] == o.ws[0][1];
         assert wordsUrl("http://10.0.0.5:8095/status.json", "ab-12").equals("http://10.0.0.5:8095/words/ab-12");
         assert wordsUrl("http://10.0.0.5:8095/status.json", "../x") == null && wordsUrl("ftp://h/s", "a") == null && wordsUrl("", "a") == null;
+        // translation: same starts, no cues, empty lines stay empty and are not sent, a lost or extra line is rejected
+        Lyrics tr = l.withText(new String[] {"one two", "three"});
+        assert tr != null && tr.start == l.start && tr.text[0].equals("one two") && tr.text[1].equals("three") && tr.text[2].isEmpty() && tr.ws[2] == null;
+        assert tr.litPos(0, 6000 * MS, true) == 3.5f && tr.litPos(0, 5500 * MS, true) == 1.75f;          // line 0 had words 5.0-7.0 s: "one two" sweeps in that window
+        assert tr.litPos(1, 10_500 * MS, true) == 2.5f;        // line 1 no words: until the next line (9-12 s), half of "three"
+        assert tr.litPos(1, 13_000 * MS, true) == 5;
+        assert l.withText(new String[] {"one two"}) == null && l.withText(new String[] {"a", "b", "c"}) == null;
+        assert arabizi("Ana li 3cha9tek") && !arabizi("أنا") && !arabizi("123 !") && arabizi("Hello");
+        java.util.Map<Integer, String> got = new java.util.HashMap<>();
+        got.put(0, "eins"); got.put(1, "zwei"); got.put(2, "drei"); got.put(3, "vier");
+        List<String> u = java.util.Arrays.asList("a", "b", "c", "d", "e");
+        assert java.util.Arrays.equals(fill(java.util.Arrays.asList("a", "b", "a", "c", "d", "e"), u, got), new String[] {"eins", "zwei", "eins", "drei", "vier", "e"}) : "chorus and one missing line";
+        got.remove(3);
+        assert fill(u, u, got) == null : "too many missing";
         System.out.println("Lyrics OK");
     }
 }

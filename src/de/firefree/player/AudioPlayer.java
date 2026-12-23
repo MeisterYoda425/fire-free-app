@@ -242,6 +242,8 @@ final class AudioPlayer {
         fx = audioSession > 0 ? new AudioFx(jf.prefs, audioSession) : null;
         q.artistOf = t -> t.artist;
         q.albumOf = t -> t.raw == null ? t.album : t.raw.optString("AlbumId", t.album);
+        heard.addAll(java.util.Arrays.asList(jf.prefs.getString("heard", "").split(",")));
+        q.heard = t -> heard.contains(t.id());
         session = new MediaSession(c, "FireFreePlayer");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         try { // a Play key (headset, car, Bluetooth) while no session is alive goes to this receiver: Fire Free resumes where it was
@@ -471,7 +473,7 @@ final class AudioPlayer {
     float speed() { Track t = q.current(); return t == null ? speedMusic : t.isRadio() ? 1f : t.isPodcast() ? speedPod : t.isBook() ? speedBook : speedMusic; }
 
     /** True: the pitch stays when the speed changes (default); false: it follows the speed like a tape. */
-    boolean keepPitch() { return !prefBool(PITCH_FOLLOW, false); } // read live: the video player's menu sets the same pref
+    boolean keepPitch() { return !prefBool(PITCH_FOLLOW, false); }
 
     /**
      * Sets the speed (clamped to 0.5..2.0, rounded to steps of 0.05) for the kind that plays now (audiobook or music; music when nothing
@@ -517,27 +519,16 @@ final class AudioPlayer {
         return pendingStart;
     }
 
-    // ---- smooth clock for the lyrics (asked every frame): the player's position is read at most every 120 ms (binder call, steps
-    // of ~20-50 ms); in between it runs on from the last anchor at the playback speed, drifting gently toward the real value.
-    private long anchorPos = -1, anchorAt, realAt, lastSmooth;
+    private final AudioLogic.SmoothClock lyricClock = new AudioLogic.SmoothClock();
+    private Track lyricTrack;
 
-    /** Position for animations: interpolated with uptimeMillis × speed while playing, never backwards except on a real jump. */
+    /** Position for animations, asked every frame; the player itself is read at most every 120 ms (binder call). */
     long smoothPositionMs() {
         long now = SystemClock.uptimeMillis();
-        if (!playing() || seekTarget >= 0) { anchorPos = -1; return lastSmooth = positionMs(); }
-        float sp = speed();
-        if (anchorPos < 0) { anchorPos = positionMs(); anchorAt = realAt = now; return lastSmooth = anchorPos; }
-        long est = anchorPos + (long) ((now - anchorAt) * sp);
-        if (now - realAt >= 120) {
-            realAt = now;
-            long real = positionMs(), d = real - est;
-            if (Math.abs(d) > 300) { anchorPos = real; anchorAt = now; return lastSmooth = real; } // seek, new track, stall
-            anchorPos = est + d / 4; // drift correction spread over the next reads, no visible step
-            anchorAt = now;
-            est = anchorPos;
-        }
-        if (est < lastSmooth && lastSmooth - est < 300) est = lastSmooth;
-        return lastSmooth = est;
+        Track t = q.current();
+        boolean on = playing() && seekTarget < 0;
+        if (t != lyricTrack || seekTarget >= 0) { lyricTrack = t; lyricClock.reset(); }
+        return lyricClock.at(now, !on || lyricClock.due(now) ? positionMs() : 0, on, speed());
     }
 
     long durationMs() {
@@ -708,6 +699,7 @@ final class AudioPlayer {
         long d = durationMs();
         ms = Math.max(0, d > 0 ? Math.min(ms, d - 500) : ms);
         pendingStart = ms;
+        lyricClock.reset();
         if (xp != null) { xp.seekTo(ms); saveExt(); fire(STATE); return; }
         if (viaServer(t)) {
             // converted stream: the server has to start it again at the new place. Debounced, so a run of skips is one reload.
@@ -1615,9 +1607,19 @@ final class AudioPlayer {
     /** Stopped goes out once per loaded track (reset in loadCurrent and on the gapless/crossfade switch). */
     private boolean stopSent;
 
+    /** Ids of the last songs heard for 30 s or more, oldest first: shuffle plays them last, so it does not start with the same ones again. */
+    private final java.util.LinkedHashSet<String> heard = new java.util.LinkedHashSet<>();
+    private static final int HEARD_MAX = 300;
+
     private void reportStopAt(Track t, long posMs) {
         if (t == null || stopSent || t.isExternal()) return;
         stopSent = true;
+        if (posMs >= 30_000 && !t.isBook()) {
+            heard.remove(t.id());
+            heard.add(t.id());
+            if (heard.size() > HEARD_MAX) heard.remove(heard.iterator().next());
+            jf.prefs.edit().putString("heard", String.join(",", heard)).apply();
+        }
         String b = body(t, posMs, null);
         io.execute(() -> { try { jf.http("POST", "/Sessions/Playing/Stopped", b); } catch (Exception ignored) {} });
     }

@@ -248,7 +248,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         tl.leftMargin = Ui.dp(Dim.S2);
         r.addView(tt, tl);
         h.heart = new IconView(a, IconView.HEART, tv ? Dim.ICON : P.ICON);
-        h.heart.setColor(0xFFE4E4E8);
+        h.heart.setColor(0xFFF0F0F2);
         r.addView(h.heart, new LinearLayout.LayoutParams(Ui.dp(tv ? Dim.CTRL : 44), Ui.dp(tv ? Dim.CTRL : 44)));
         r.setTag(h);
         if (tv) {

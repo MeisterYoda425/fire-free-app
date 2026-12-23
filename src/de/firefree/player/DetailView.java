@@ -382,7 +382,7 @@ final class DetailView extends Screen implements Zoner.Host {
     private void addBadges(List<String> list) {
         badges.removeAllViews();
         for (String s : list) {
-            TextView t = Ui.text(act, s, Dim.T_CAPTION, 0xFFE8E8EA, Ui.BOLD);
+            TextView t = Ui.text(act, s, Dim.T_CAPTION, 0xFFF0F0F2, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
             t.setPadding(Ui.dp(Dim.U6), 0, Ui.dp(Dim.U6), 0);
             t.setBackground(Ui.box(0, Dim.R_TAG, 0x8CFFFFFF, Math.max(1, Ui.dp(Dim.HAIR))));
@@ -723,7 +723,7 @@ final class DetailView extends Screen implements Zoner.Host {
                 pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
                 pics.add(img);
             } else {
-                TextView in = Ui.text(act, initials(name), Dim.T_LEAD, 0xFFD8D8DC, Ui.BOLD);
+                TextView in = Ui.text(act, initials(name), Dim.T_LEAD, 0xFFD0D0D6, Ui.BOLD);
                 in.setGravity(Gravity.CENTER);
                 GradientDrawable g = new GradientDrawable();
                 g.setShape(GradientDrawable.OVAL);
@@ -868,7 +868,7 @@ final class DetailView extends Screen implements Zoner.Host {
                 LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, -2);
                 kl.topMargin = Ui.dp(first ? 0 : 12);
                 cv.addView(k, kl);
-                TextView v = Ui.text(act, kv[1], Dim.T_CAPTION, 0xFFE8E8EA, Ui.REGULAR);
+                TextView v = Ui.text(act, kv[1], Dim.T_CAPTION, 0xFFF0F0F2, Ui.REGULAR);
                 v.setLineSpacing(0, 1.3f);
                 LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(-1, -2);
                 vl.topMargin = Ui.dp(Dim.RING);
@@ -891,7 +891,7 @@ final class DetailView extends Screen implements Zoner.Host {
             TextView chip = Ui.text(act, genre, Dim.T_CAPTION, 0xFFFFFFFF, Ui.BOLD);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
-            chip.setBackground(Ui.box(0xFF2A2A2E, Dim.CTRL / 2f, 0, 0));
+            chip.setBackground(Ui.box(0xFF2A2A2C, Dim.CTRL / 2f, 0, 0));
             Focus.make(chip, Dim.CTRL / 2f);
             Press.click(chip, Focus.SCALE, .94f, () -> {
                 Grid g = new Grid();
@@ -905,7 +905,7 @@ final class DetailView extends Screen implements Zoner.Host {
         }
         for (int i = 0; tg != null && i < tg.length() && i < 14; i++) {
             final String tag = tg.optString(i);
-            TextView chip = Ui.text(act, tag, Dim.T_CAPTION, 0xFFE8E8EA, Ui.MEDIUM);
+            TextView chip = Ui.text(act, tag, Dim.T_CAPTION, 0xFFF0F0F2, Ui.MEDIUM);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
             chip.setBackground(Ui.box(0xFF1C1C1E, Dim.CTRL / 2f, 0xFF2A2A2C, Math.max(1, Ui.dp(Dim.HAIR))));

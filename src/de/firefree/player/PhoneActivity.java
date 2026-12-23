@@ -75,9 +75,14 @@ public final class PhoneActivity extends Activity implements Nav {
         setContentView(root);
     }
 
+    private View dockFade; // behind the tab bar: rows end softly instead of showing under it
+
     private void build() {
         host = new FrameLayout(this);
         root.addView(host, new FrameLayout.LayoutParams(-1, -1));
+        dockFade = new View(this);
+        dockFade.setBackground(Glass.fade(false));
+        root.addView(dockFade, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
         mini = new PhoneMini(this);
         root.addView(mini, new FrameLayout.LayoutParams(-1, Ui.dp(P.MINI_H), Gravity.BOTTOM));
         bar = makeBar();
@@ -140,6 +145,9 @@ public final class PhoneActivity extends Activity implements Nav {
         bl.leftMargin = bl.rightMargin = Ui.dp(P.BAR_SIDE);
         bl.bottomMargin = P.bottom + Ui.dp(P.BAR_SIDE);
         bar.setLayoutParams(bl);
+        FrameLayout.LayoutParams fl = (FrameLayout.LayoutParams) dockFade.getLayoutParams();
+        fl.height = bl.bottomMargin + Ui.dp(P.BAR_H + 28);
+        dockFade.setLayoutParams(fl);
         FrameLayout.LayoutParams ml = (FrameLayout.LayoutParams) mini.getLayoutParams();
         ml.leftMargin = ml.rightMargin = Ui.dp(P.BAR_SIDE);
         ml.bottomMargin = bl.bottomMargin + Ui.dp(P.BAR_H + P.MINI_GAP);
@@ -156,7 +164,7 @@ public final class PhoneActivity extends Activity implements Nav {
     private LinearLayout makeBar() {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.HORIZONTAL);
-        b.setBackground(Glass.pill(P.BAR_H)); // same glass pill as the mini player above it
+        b.setBackground(Glass.dock(P.BAR_H)); // same glass pill as the mini player above it
         for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
             LinearLayout cell = new LinearLayout(this);
@@ -202,6 +210,7 @@ public final class PhoneActivity extends Activity implements Nav {
         chromeOn = on;
         boolean show = on && !keyboard;
         bar.setVisibility(show ? View.VISIBLE : View.GONE);
+        dockFade.setVisibility(bar.getVisibility());
         mini.setVisibility(show && mini.active() ? View.VISIBLE : View.GONE);
     }
 

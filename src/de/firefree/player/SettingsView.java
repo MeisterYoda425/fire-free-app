@@ -245,7 +245,7 @@ final class SettingsView extends Screen implements Zoner.Host {
             r.set(0, 0, w, h);
             c.drawRoundRect(r, h / 2, h / 2, p);
             float pad = h * .12f, kd = h - 2 * pad;
-            p.setColor(x > .5f ? 0xFF000000 : 0xFFB0B0B6);
+            p.setColor(x > .5f ? 0xFF000000 : 0xFFB0B0B0);
             c.drawCircle(pad + kd / 2 + (w - 2 * pad - kd) * x, h / 2, kd / 2, p);
         }
     }
@@ -477,7 +477,7 @@ final class SettingsView extends Screen implements Zoner.Host {
             final boolean save = i == 0;
             TextView b = Ui.text(act, save ? "Speichern" : "Abbrechen", Dim.T_BODY, save ? 0xFF000000 : Ui.TEXT, Ui.BOLD);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(Ui.box(save ? 0xFFFFFFFF : 0xFF2A2A2E, Dim.CTA / 2f, 0, 0));
+            b.setBackground(Ui.box(save ? 0xFFFFFFFF : 0xFF2A2A2C, Dim.CTA / 2f, 0, 0));
             Focus.make(b, Dim.CTA / 2f);
             Press.click(b, Focus.SCALE, .94f, () -> {
                 if (save) {

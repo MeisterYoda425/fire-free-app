@@ -41,7 +41,7 @@ final class PhoneAdmin extends Screen {
     private static final int[][] PAGE_TABS = {{LIBS, STATS}, {USERS, DEVICES, SESSIONS}, {PLUGINS, CATALOG, REPOS}, {CFG, ENC, NET, KEYS, BACKUPS}, {TASKS, LOGS, ACTIVITY, POWER}};
     private static final String[] TAB_NAMES = {"Quick Connect", "Server", "Sitzungen", "Aufgaben", "Aktivität", "Benutzer", "Bibliotheken", "Statistik", "Geräte", "Installiert", "Protokolle",
             "Allgemein", "Wiedergabe", "Netzwerk", "Katalog", "Repositories", "API-Schlüssel", "Backups", "Rechte", "Bibliothek", "Neustart"};
-    private static final int RED = 0xFFFF6B63, ORANGE = 0xFFFFB454, GREEN = 0xFF6FE0A0;
+    private static final int RED = 0xFFFF6B6B, ORANGE = 0xFFFFB454, GREEN = 0xFF1ED760;
 
     final PhoneActivity a;
     final Jf jf;
@@ -141,7 +141,7 @@ final class PhoneAdmin extends Screen {
             v.setGravity(Gravity.CENTER);
             v.setSingleLine(true);
             v.setPadding(d(14), d(8), d(14), d(8));
-            v.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF2A2A2E, 20, 0, 0));
+            v.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF2A2A2C, 20, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = d(8);
             pills.addView(v, lp);
@@ -254,7 +254,7 @@ final class PhoneAdmin extends Screen {
     TextView button(String text, boolean primary) {
         TextView b = Ui.text(a, text, P.T_BODY + 1, primary ? 0xFF000000 : Ui.TEXT, Ui.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(Ui.box(primary ? 0xFFFFFFFF : 0xFF2A2A2E, P.CTA / 2f, 0, 0));
+        b.setBackground(Ui.box(primary ? 0xFFFFFFFF : 0xFF2A2A2C, P.CTA / 2f, 0, 0));
         return b;
     }
 
@@ -541,10 +541,6 @@ final class PhoneAdmin extends Screen {
         TimeZone tz = TimeZone.getDefault();
         if (mg.render(tab, json)) { dashLink(); return; }
         if (tab == POWER) {
-            LinearLayout c2 = card();
-            item(c2, "Bibliotheken scannen", "Sucht nach neuen und geänderten Dateien", Ui.INK3, null, () ->
-                    confirm("Bibliotheken scannen?", "Alle Bibliotheken werden jetzt nach Änderungen durchsucht. Das kann dauern und den Server belasten.", "Scannen",
-                            () -> act("POST", "/Library/Refresh", null, "Scan gestartet", null)));
             LinearLayout c3 = card();
             item(c3, "Herunterfahren", "Der Server muss danach von Hand wieder gestartet werden", RED, null, () ->
                     confirm("Server herunterfahren?", "Der Server geht aus und ist erst wieder erreichbar, wenn du ihn selbst startest. Laufende Wiedergaben aller Nutzer brechen ab.", "Herunterfahren",
@@ -638,7 +634,7 @@ final class PhoneAdmin extends Screen {
             String name = o.optString("name", ""), text = o.optString("text", "");
             if (name.isEmpty()) { note("Keine Protokolle gefunden.", Ui.INK3); dashLink(); return; }
             note(name + " · letzte 300 Zeilen (Schlüssel ausgeblendet)", Ui.INK3);
-            TextView t = Ui.text(a, text, 10, 0xFFCFCFD4, Ui.REGULAR);
+            TextView t = Ui.text(a, text, 10, 0xFFD0D0D6, Ui.REGULAR);
             t.setTypeface(Typeface.MONOSPACE);
             t.setTextIsSelectable(true);
             t.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));
@@ -664,7 +660,7 @@ final class PhoneAdmin extends Screen {
             TextView t = Ui.text(a, names[i], P.T_BODY, f == actFilter ? 0xFF000000 : Ui.TEXT, Ui.MEDIUM);
             t.setGravity(Gravity.CENTER);
             t.setPadding(d(12), d(8), d(12), d(8));
-            t.setBackground(Ui.box(f == actFilter ? 0xFFFFFFFF : 0xFF2A2A2E, 20, 0, 0));
+            t.setBackground(Ui.box(f == actFilter ? 0xFFFFFFFF : 0xFF2A2A2C, 20, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.rightMargin = d(8);
             chips.addView(t, lp);
@@ -1105,6 +1101,10 @@ final class PhoneAdmin extends Screen {
                 bigPair(AdminLogic.fmtCount(cn.optLong("MovieCount", 0)), "Filme", AdminLogic.fmtCount(cn.optLong("SeriesCount", 0)), "Serien");
                 bigPair(AdminLogic.fmtCount(cn.optLong("SongCount", 0)), "Songs", ss == null ? null : String.valueOf(active), ss == null ? null : "Aktive Sitzungen");
             }
+            LinearLayout c2 = card();
+            item(c2, "Bibliotheken scannen", "Sucht nach neuen und geänderten Dateien", Ui.INK3, null, () ->
+                    confirm("Bibliotheken scannen?", "Alle Bibliotheken werden jetzt nach Änderungen durchsucht. Das kann dauern und den Server belasten.", "Scannen",
+                            () -> act("POST", "/Library/Refresh", null, "Scan gestartet", () -> again(1500))));
             if (ss != null) {
                 note("Läuft gerade", Ui.INK3);
                 LinearLayout c = card();

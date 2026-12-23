@@ -287,7 +287,7 @@ final class AudiobookView extends FrameLayout {
         if (!parts.isEmpty()) {
             LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, -2);
             kl.topMargin = Ui.dp(Dim.S0);
-            tx.addView(MusicUi.text(act, android.text.TextUtils.join(" · ", parts), Dim.T_META, 0xFFC8C8CE, Ui.REGULAR), kl);
+            tx.addView(MusicUi.text(act, android.text.TextUtils.join(" · ", parts), Dim.T_META, 0xFFD0D0D6, Ui.REGULAR), kl);
         }
         if (b.started() && b.totalMs > 0) {
             MusicUi.Bar bar = new MusicUi.Bar(act);

@@ -74,7 +74,7 @@ final class PinDialog {
         il.topMargin = Ui.dp(Dim.S2);
         panel.addView(in, il);
         foc.add(in);
-        TextView err = Ui.text(act, "", Dim.T_CAPTION, 0xFFFF5A5F, Ui.MEDIUM);
+        TextView err = Ui.text(act, "", Dim.T_CAPTION, 0xFFFF6B6B, Ui.MEDIUM);
         err.setVisibility(View.GONE);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, -2);
         el.topMargin = Ui.dp(Dim.U8);
@@ -88,7 +88,7 @@ final class PinDialog {
             final boolean ok = i == 0;
             TextView b = Ui.text(act, ok ? "Weiter" : "Abbrechen", Dim.T_BODY, ok ? 0xFF000000 : Ui.TEXT, Ui.BOLD);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(Ui.box(ok ? 0xFFFFFFFF : 0xFF2A2A2E, Dim.CTA / 2f, 0, 0));
+            b.setBackground(Ui.box(ok ? 0xFFFFFFFF : 0xFF2A2A2C, Dim.CTA / 2f, 0, 0));
             Focus.make(b, Dim.CTA / 2f);
             Press.click(b, Focus.SCALE, .94f, () -> {
                 if (!ok) { close.run(); return; }

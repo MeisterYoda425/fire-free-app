@@ -36,6 +36,7 @@ public final class AutoService extends MediaBrowserService {
         super.onCreate();
         jf = new Jf(this);
         try { setSessionToken(AudioPlayer.get(this, jf).token()); } catch (Exception ignored) {}
+        if (jf.connected()) SearchIndex.Net.ensure(jf, false); // ready before the first search in the car
     }
 
     /** Only the system, ourselves, Android Auto and Google's Assistant may browse the library and start playback. */
@@ -176,20 +177,46 @@ public final class AutoService extends MediaBrowserService {
     }
 
     /** Search hits as browse items: playlists, albums, artists (open) and songs (play). */
+    /** From the index on the phone (no request at all); the server is only asked while there is none yet or it finds nothing. */
     private void search(MusicApi api, String q, List<MediaBrowser.MediaItem> out) throws Exception {
+        SearchIndex.Net.ensure(jf, false);
+        SearchIndex ix = SearchIndex.Net.ready() ? SearchIndex.Net.CUR : null;
         String[] sp = AutoIds.spoken(q);
         if (sp[1] != null) { // "X von Y": that song first, then the artist
-            for (JSONObject o : titleBy(api, jf, sp[0], sp[1]))
-                out.add(fromJson("s:", o, AutoLogic.trackSub(0, AudioPlayer.Track.of(o).artist, o.optLong("RunTimeTicks")), PLAYABLE, "s:" + o.optString("Id"), 0, "Songs"));
+            List<JSONObject> t = ix == null ? null : hits(ix.titleBy(sp[0], sp[1], 10));
+            songs(t == null || t.isEmpty() ? titleBy(api, jf, sp[0], sp[1]) : t, out);
             q = sp[1];
         } else q = sp[0];
         if (q.isEmpty()) return;
-        String enc = java.net.URLEncoder.encode(q, "UTF-8"), u = "userId=" + jf.user();
-        for (JSONObject o : api.list("/Items?" + u + "&searchTerm=" + enc + "&IncludeItemTypes=Playlist&Recursive=true&Limit=8&Fields=ChildCount" + MusicApi.ART)) out.add(fromJson("pl:", o, AutoLogic.count(o.optInt("ChildCount")), BROWSABLE, "pl:" + o.optString("Id"), 0, "Playlists"));
-        for (JSONObject o : api.list("/Artists/AlbumArtists?" + u + "&searchTerm=" + enc + "&Limit=8" + jf.musicScope() + MusicApi.ART)) out.add(fromJson("ar:", o, null, BROWSABLE, "ar:" + o.optString("Id"), GRID, "Künstler"));
-        for (JSONObject o : api.list("/Items?" + u + "&searchTerm=" + enc + "&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=10" + jf.musicScope() + MusicApi.ART)) out.add(fromJson("al:", o, albumSub(o), BROWSABLE, "al:" + o.optString("Id"), 0, "Alben"));
-        for (JSONObject o : api.list("/Items?" + u + "&searchTerm=" + enc + "&IncludeItemTypes=Audio&Recursive=true&Limit=25" + jf.musicScope() + MusicApi.TRACKS))
+        List<JSONObject> pl = null, ar = null, al = null, so = null;
+        if (ix != null) {
+            pl = hits(ix.search(q, "Playlist", 8));
+            ar = hits(ix.search(q, "MusicArtist", 8));
+            al = hits(ix.search(q, "MusicAlbum", 10));
+            so = hits(ix.search(q, "Audio", 25));
+        }
+        if (ix == null || pl.isEmpty() && ar.isEmpty() && al.isEmpty() && so.isEmpty()) {
+            String enc = java.net.URLEncoder.encode(q, "UTF-8"), u = "/Items?userId=" + jf.user() + "&searchTerm=" + enc + "&Recursive=true&IncludeItemTypes=";
+            pl = api.list(u + "Playlist&Limit=8&Fields=ChildCount" + MusicApi.ART);
+            ar = api.list("/Artists/AlbumArtists?userId=" + jf.user() + "&searchTerm=" + enc + "&Limit=8" + jf.musicScope() + MusicApi.ART);
+            al = api.list(u + "MusicAlbum&Limit=10" + jf.musicScope() + MusicApi.ART);
+            so = api.list(u + "Audio&Limit=25" + jf.musicScope() + MusicApi.TRACKS);
+        }
+        for (JSONObject o : pl) out.add(fromJson("pl:", o, AutoLogic.count(o.optInt("ChildCount")), BROWSABLE, "pl:" + o.optString("Id"), 0, "Playlists"));
+        for (JSONObject o : ar) out.add(fromJson("ar:", o, null, BROWSABLE, "ar:" + o.optString("Id"), GRID, "Künstler"));
+        for (JSONObject o : al) out.add(fromJson("al:", o, albumSub(o), BROWSABLE, "al:" + o.optString("Id"), 0, "Alben"));
+        songs(so, out);
+    }
+
+    private void songs(List<JSONObject> l, List<MediaBrowser.MediaItem> out) {
+        for (JSONObject o : l)
             out.add(fromJson("s:", o, AutoLogic.trackSub(0, AudioPlayer.Track.of(o).artist, o.optLong("RunTimeTicks")), PLAYABLE, "s:" + o.optString("Id"), 0, "Songs"));
+    }
+
+    private static List<JSONObject> hits(List<SearchIndex.E> es) throws Exception {
+        List<JSONObject> l = new ArrayList<>();
+        for (SearchIndex.E e : es) l.add(new JSONObject(e.json));
+        return l;
     }
 
     /** Media resumption: exactly one playable item, what was played last. */

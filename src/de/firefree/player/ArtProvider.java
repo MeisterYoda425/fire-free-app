@@ -53,11 +53,11 @@ public final class ArtProvider extends ContentProvider {
         File own = k == null ? null : FILES.get(k);
         if (own != null && own.exists()) return ParcelFileDescriptor.open(own, ParcelFileDescriptor.MODE_READ_ONLY);
         if (url == null) throw new FileNotFoundException();
-        File dir = new File(getContext().getCacheDir(), "autoart");
+        File dir = new File(getContext().getCacheDir(), "img"); // the app's picture cache: trimmed by Img, emptied by "Cache leeren"
         dir.mkdirs();
         File f = new File(dir, k);
         if (!f.exists()) {
-            File tmp = new File(dir, k + ".tmp");
+            File tmp = new File(dir, k + ".tmp" + Thread.currentThread().getId()); // the car asks for one cover several times at once
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                 c.setConnectTimeout(6000); c.setReadTimeout(8000);

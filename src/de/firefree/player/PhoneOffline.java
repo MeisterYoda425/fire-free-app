@@ -193,7 +193,7 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
         tl.topMargin = Ui.dp(4);
         tx.addView(t, tl);
-        tx.addView(MusicUi.text(a, sub, 14, 0xFFD6D6DC, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(MusicUi.text(a, sub, 14, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
         xl.leftMargin = Ui.dp(14);
         top.addView(tx, xl);

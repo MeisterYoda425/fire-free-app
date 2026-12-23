@@ -50,7 +50,7 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         ap = AudioPlayer.get(a, a.jf);
         slop = ViewConfiguration.get(a).getScaledTouchSlop();
         setVisibility(GONE);
-        setBackground(Glass.pill(P.MINI_H)); // same glass pill as the tab bar under it
+        setBackground(Glass.dock(P.MINI_H)); // same glass pill as the tab bar under it
         setClickable(true);
         setOnClickListener(v -> open());
         setOnLongClickListener(v -> {
@@ -308,10 +308,18 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         }
     };
 
+    private long lookedAt = -10_000;
+
+    /** d == null: looks for a device where this user started something without the phone. */
     private void pollNow() {
         final PhoneRemote.Dev d = Handoff.last();
-        if (d == null) tvApply(null, null);
-        else if (busy.compareAndSet(false, true)) new Thread(() -> tvPoll(d), "ff-mini-tv").start();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (d == null) {
+            tvApply(null, null);
+            if (now - lookedAt < 10_000) return;
+        }
+        lookedAt = now;
+        if (busy.compareAndSet(false, true)) new Thread(() -> tvPoll(d), "ff-mini-tv").start();
     }
 
     private void tvPoll(PhoneRemote.Dev d) {
@@ -322,11 +330,19 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
             ok = true;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
-                if (o != null && d.deviceId.equals(o.optString("DeviceId"))) { se = o; break; }
+                if (o == null) continue;
+                if (d != null ? d.deviceId.equals(o.optString("DeviceId")) : o.optJSONObject("NowPlayingItem") != null && o.optBoolean("SupportsRemoteControl")
+                        && a.jf.user().equals(o.optString("UserId")) && !a.jf.deviceId.equals(o.optString("DeviceId"))) { se = o; break; }
             }
         } catch (Exception ignored) { /* offline: keep what is shown */ } finally { busy.set(false); }
         final JSONObject fse = se;
-        if (ok) ui.post(() -> { if (!destroyed) tvApply(d, fse); });
+        if (d == null && se != null) {
+            PhoneRemote.Dev n = new PhoneRemote.Dev();
+            n.id = se.optString("Id");
+            n.deviceId = se.optString("DeviceId");
+            n.name = se.optString("DeviceName", "Gerät");
+            ui.post(() -> { if (!destroyed && Handoff.last() == null) { Handoff.remember(n); tvApply(n, fse); } });
+        } else if (ok && d != null) ui.post(() -> { if (!destroyed) tvApply(d, fse); });
     }
 
     /** Takes over the polled session (d == null: nothing remembered any more). */

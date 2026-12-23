@@ -354,7 +354,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
             rl.rightMargin = Ui.dp(8);
             addView(right, rl);
             more = new IconView(a, IconView.DOTS, 18);
-            more.setColor(0xFFB8B8C0);
+            more.setColor(0xFFB0B0B0);
             more.setPadding(Ui.dp(9), Ui.dp(9), Ui.dp(9), Ui.dp(9));
             addView(more, new LayoutParams(Ui.dp(40), Ui.dp(40)));
         }

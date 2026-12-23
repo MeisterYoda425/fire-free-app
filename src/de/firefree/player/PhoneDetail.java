@@ -375,7 +375,7 @@ final class PhoneDetail extends Screen {
     private void addBadges(List<String> list) {
         badges.removeAllViews();
         for (String s : list) {
-            TextView t = Ui.text(a, s, P.T_CAPTION, 0xFFE8E8EA, Ui.BOLD);
+            TextView t = Ui.text(a, s, P.T_CAPTION, 0xFFF0F0F2, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
             t.setPadding(d(6), 0, d(6), 0);
             t.setBackground(Ui.box(0, 4, 0x8CFFFFFF, Math.max(1, d(1))));
@@ -825,7 +825,7 @@ final class PhoneDetail extends Screen {
                 pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
                 pics.add(img);
             } else {
-                TextView in = Ui.text(a, initials(name), P.T_ROW, 0xFFD8D8DC, Ui.BOLD);
+                TextView in = Ui.text(a, initials(name), P.T_ROW, 0xFFD0D0D6, Ui.BOLD);
                 in.setGravity(Gravity.CENTER);
                 GradientDrawable g = new GradientDrawable();
                 g.setShape(GradientDrawable.OVAL);
@@ -940,7 +940,7 @@ final class PhoneDetail extends Screen {
                 cell.setOrientation(LinearLayout.VERTICAL);
                 if (j < kv.size()) {
                     cell.addView(Ui.text(a, kv.get(j)[0], P.T_CAPTION, Ui.INK3, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
-                    TextView v = Ui.text(a, kv.get(j)[1], P.T_META, 0xFFE8E8EA, Ui.REGULAR);
+                    TextView v = Ui.text(a, kv.get(j)[1], P.T_META, 0xFFF0F0F2, Ui.REGULAR);
                     v.setLineSpacing(0, 1.25f);
                     LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(-1, -2);
                     vl.topMargin = d(2);
@@ -964,7 +964,7 @@ final class PhoneDetail extends Screen {
             hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
             for (int i = 0; i < tg.length() && i < 14; i++) {
                 final String tag = tg.optString(i);
-                TextView chip = Ui.text(a, tag, P.T_CAPTION, 0xFFE8E8EA, Ui.MEDIUM);
+                TextView chip = Ui.text(a, tag, P.T_CAPTION, 0xFFF0F0F2, Ui.MEDIUM);
                 chip.setGravity(Gravity.CENTER);
                 chip.setPadding(d(12), 0, d(12), 0);
                 chip.setBackground(Ui.box(0xFF1C1C1E, P.CTRL / 2f, 0xFF2A2A2C, Math.max(1, d(1))));

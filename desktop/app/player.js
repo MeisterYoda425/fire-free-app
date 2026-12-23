@@ -46,8 +46,7 @@ class Hls {
 
   write(fn) {
     return new Promise((ok, no) => {
-      this.sb.addEventListener('updateend', ok, {once: true});
-      this.sb.addEventListener('error', () => no(new Error('Format')), {once: true});
+      this.sb.onupdateend = ok; this.sb.onerror = () => no(new Error('Format')); // error comes before updateend
       try { fn(); } catch (e) { no(e); }
     });
   }
@@ -111,6 +110,45 @@ function deviceProfile(plain) {
 
 const post = (path, body) => api(path, {method: 'POST', body}).catch(() => {}); // reports: playback never waits for them
 
+/** Preview pictures of a film. The server keeps sheets of many small ones (up to 20 MB each); here every sheet is made small once. */
+function frames(id, trick) {
+  const tp = Object.entries(trick || {})[0];
+  if (!tp) return null;
+  const [w, i] = Object.entries(tp[1]).sort((a, b) => a[0] - b[0])[0], per = i.TileWidth * i.TileHeight, sheets = new Map();
+  let want = 0, wait, closed = false;
+  const sheet = async n => { // undefined if it cannot be had
+    if (!sheets.has(n)) sheets.set(n, (async () => {
+      const r = await fetch(`${S.server}/Videos/${id}/Trickplay/${w}/${n}.jpg?mediaSourceId=${tp[0]}`, {headers: {Authorization: auth()}});
+      if (!r.ok) throw 0;
+      const m = await createImageBitmap(await r.blob(), {resizeWidth: 256 * i.TileWidth, resizeQuality: 'low'});
+      if (closed) { m.close(); return; }
+      sheets.set(n, m); return m;
+    })());
+    try { return await sheets.get(n); } catch { setTimeout(() => sheets.get(n) instanceof Promise && sheets.delete(n), 5000); }
+  };
+  return {
+    /** Draws the picture at t seconds; the canvas stays hidden while its sheet is on the way. */
+    at(cv, t) {
+      want = Math.min(i.ThumbnailCount - 1, Math.floor(t * 1000 / i.Interval));
+      const n = Math.floor(want / per), have = sheets.get(n);
+      const draw = m => { const c = want % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); cv.hidden = false; };
+      clearTimeout(wait);
+      if (have && have.width) return draw(have);
+      cv.hidden = true;
+      wait = setTimeout(async () => { const m = await sheet(n); if (m && !closed && Math.floor(want / per) === n) draw(m); }, 120); // only where the mouse rests
+    },
+    /** All sheets, from the current place outwards, one after the other. */
+    async all(from) {
+      if (closed) return;
+      const at = Math.floor(from() * 1000 / i.Interval / per);
+      for (const n of [...Array(Math.ceil(i.ThumbnailCount / per)).keys()].sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) { if (closed) return; await sheet(n); }
+    },
+    /** Nobody is dragging any more: a sheet that comes later draws nothing. */
+    rest() { clearTimeout(wait); want = -1; },
+    close() { closed = true; clearTimeout(wait); sheets.forEach(m => m.close && m.close()); sheets.clear(); },
+  };
+}
+
 // ------------------------------------------------------------------ video
 const Video = {
   box: document.getElementById('video'), item: null,
@@ -166,7 +204,8 @@ const Video = {
     if (this.run !== run) return;
     this.following = eps && eps.Items[1] || null;
     this.parts = seg && seg.Items || [];
-    this.nextB.hidden = !this.following; this.full = full; this.ahead(); this.epsB.hidden = !it.SeriesId;
+    this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0), 4000, this.frames); // the film itself first
+    this.epsB.hidden = !it.SeriesId;
     const c = full && full.Chapters || []; this.chapB.hidden = c.length < 2;
   },
 
@@ -197,7 +236,7 @@ const Video = {
     this.playB = icon('pause', 'Pause', () => this.toggle());
     this.nextB = icon('next', 'Nächste Folge', () => this.playNext()); this.nextB.hidden = true;
     this.bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { v.currentTime = +this.bar.value; }, onpointermove: e => this.peek(e), onpointerleave: () => { this.shot.hidden = true; }});
-    this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span')); this.sheets = new Map();
+    this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span'));
     this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = pill('Kapitel', () => this.chapters()); this.chapB.hidden = true;
     this.rateB = pill('1×', () => this.speed()); this.rateB.title = 'Tempo';
     this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, '');
@@ -249,8 +288,12 @@ const Video = {
   pip() { if (document.pictureInPictureElement) document.exitPictureInPicture(); else if (this.v.requestPictureInPicture) this.v.requestPictureInPicture().catch(() => toast('Bild im Bild geht hier nicht.')); },
   chapters() { menu('Kapitel', '', this.full.Chapters.map((c, k) => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name || 'Kapitel ' + (k + 1)}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])); },
   async episodes() {
-    const it = this.item, l = await api(`/Shows/${it.SeriesId}/Episodes?userId=${S.user}&seasonId=${it.SeasonId}&isMissing=false`).then(r => r.Items, () => []);
-    menu(it.SeriesName, it.SeasonName || '', l.map(e => [`${e.IndexNumber ?? ''}. ${e.Name}${e.Id === it.Id ? '  (läuft)' : (e.UserData || {}).Played ? '  ✓' : ''}`, () => { if (e.Id !== it.Id) this.play(e, at(e)); }]));
+    const it = this.item, l = await episodes(it.SeriesId).catch(() => []);
+    if (this.item !== it) return;
+    if (!l.length) return toast('Keine Folgen gefunden');
+    const d = panel(it.SeriesName, ...episodeView(l, it, e => { d.close(); if (e.Id !== it.Id) this.play(e, at(e)); }, false));
+    d.classList.add('folgen');
+    const n = d.querySelector('.now'); if (n) n.scrollIntoView({block: 'center'});
   },
   /** Who plays here, and what the server is doing; the film waits. */
   async about() {
@@ -273,38 +316,10 @@ const Video = {
   },
   /** Picture of the place under the mouse. The server keeps sheets of many small pictures. */
   peek(e) {
-    const tp = Object.entries((this.full || {}).Trickplay || {})[0], box = this.bar.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), t = x * this.bar.max, [cv, tx] = this.shot.children;
-    this.shot.hidden = false; tx.textContent = Logic.time(t); cv.hidden = !tp;
+    const box = this.bar.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), t = x * this.bar.max, [cv, tx] = this.shot.children;
+    this.shot.hidden = false; tx.textContent = Logic.time(t); cv.hidden = !this.frames;
     const z = S.size / 100, half = this.shot.offsetWidth / 2, host = this.shot.parentNode.getBoundingClientRect(); this.shot.style.left = Math.min(host.width / z - half - 10, Math.max(half + 10, (e.clientX - host.left) / z)) + 'px';
-    if (!tp) return;
-    const [w, i] = Object.entries(tp[1]).sort((a, b) => a[0] - b[0])[0], per = i.TileWidth * i.TileHeight, n = Math.min(i.ThumbnailCount - 1, Math.floor(t * 1000 / i.Interval)), sheet = Math.floor(n / per), v = this.v;
-    this.want = n;
-    const draw = m => { const c = this.want % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); };
-    const have = this.sheets.get(sheet);
-    if (have && have.width) return draw(have);
-    cv.hidden = true; // no empty box while the sheet is on its way
-    clearTimeout(this.peekT); // a sheet can be 20 MB: only where the mouse rests
-    this.peekT = setTimeout(async () => { const m = await this.sheet(tp, sheet); if (m && this.v === v && Math.floor(this.want / per) === sheet && !this.shot.hidden) { cv.hidden = false; draw(m); } }, 120);
-  },
-  /** One sheet of preview pictures, made small; undefined if it cannot be had. */
-  async sheet([source, sizes], n) {
-    const [w, i] = Object.entries(sizes).sort((a, b) => a[0] - b[0])[0], v = this.v, all = this.sheets;
-    if (!all.has(n)) all.set(n, (async () => {
-      const r = await fetch(`${S.server}/Videos/${this.item.Id}/Trickplay/${w}/${n}.jpg?mediaSourceId=${source}`, {headers: {Authorization: auth()}});
-      if (!r.ok) throw 0;
-      const m = await createImageBitmap(await r.blob(), {resizeWidth: 256 * i.TileWidth, resizeQuality: 'low'});
-      if (this.v !== v) { m.close(); return; }
-      all.set(n, m); return m;
-    })());
-    try { return await all.get(n); } catch { setTimeout(() => all.get(n) instanceof Promise && all.delete(n), 5000); }
-  },
-  /** All sheets of the film, from the current place outwards, one after the other. */
-  async ahead() {
-    const tp = Object.entries((this.full || {}).Trickplay || {})[0], v = this.v;
-    if (!tp) return;
-    await new Promise(r => setTimeout(r, 4000)); // the film itself first
-    const i = Object.entries(tp[1]).sort((a, b) => a[0] - b[0])[0][1], per = i.TileWidth * i.TileHeight, at = Math.floor(v.currentTime * 1000 / i.Interval / per);
-    for (const n of [...Array(Math.ceil(i.ThumbnailCount / per)).keys()].sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) { if (this.v !== v) return; await this.sheet(tp, n); }
+    if (this.frames) this.frames.at(cv, t);
   },
 
   /** Stops the stream and tells the server where it ended. */
@@ -312,7 +327,7 @@ const Video = {
     clearInterval(this.timer); this.timer = 0;
     if (!this.v) return;
     const s = this.src && this.session && this.state(), v = this.v;
-    this.v = null; this.src = null; this.session = null; clearTimeout(this.peekT); if (this.sheets) this.sheets.forEach(m => m.close && m.close()); this.sheets = new Map(); if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+    this.v = null; this.src = null; this.session = null; if (this.frames) this.frames.close(); this.frames = null; if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     if (this.hls) { this.hls.close(); this.hls = null; }
     if (this.vtt) { URL.revokeObjectURL(this.vtt); this.vtt = null; }
     v.onerror = v.onpause = v.ontimeupdate = v.onloadeddata = null; v.pause(); v.removeAttribute('src'); v.load();

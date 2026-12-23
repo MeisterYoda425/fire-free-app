@@ -70,7 +70,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private int tab = 0, accent = 0xFF7A3A6E, shownSec = -1;
     private boolean resumed, destroyed, backDown, book;
     private String trackId = "", lyricsFor = "";
-    private Lyrics lyrics;
+    private Lyrics lyrics, trans; // trans: the translation on screen instead of `lyrics`, or null
     /** Lyrics offset of the playing track (ms, + = text earlier), pref "lyr_off_<id>". */
     private long lyricOffsetMs;
     private final String[] names = new String[4];
@@ -129,8 +129,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         info.addView(seek, sl);
         LinearLayout times = new LinearLayout(a);
         times.setOrientation(LinearLayout.HORIZONTAL);
-        tcur = Ui.text(a, "0:00", Dim.T_META, 0xFFB6B6BE, Ui.REGULAR);
-        ttot = Ui.text(a, "0:00", Dim.T_META, 0xFFB6B6BE, Ui.REGULAR);
+        tcur = Ui.text(a, "0:00", Dim.T_META, 0xFFB0B0B0, Ui.REGULAR);
+        ttot = Ui.text(a, "0:00", Dim.T_META, 0xFFB0B0B0, Ui.REGULAR);
         ttot.setGravity(Gravity.END);
         times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
         liveTag = Ui.text(a, "LIVE", Dim.T_CAPTION, 0xFF000000, Ui.BOLD); // radio: a pill instead of bar and times
@@ -269,7 +269,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         AudioPlayer.Track c = ap.current();
         boolean fav = c != null && !c.isExternal() && PhoneFav.is(c);
         heart.setFilled(fav);
-        heart.setColor(fav ? 0xFF1ED760 : 0xFFE8E8EC);
+        heart.setColor(fav ? 0xFF1ED760 : 0xFFF0F0F2);
     }
 
     /** "···": tempo, sound, sleep timer, lyrics offset, then the track menu (next, queue, album, artist, favourite, playlist, radio). */
@@ -286,6 +286,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             host.nav().showOverlay(Overlays.menu(act, host.nav(), rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
             return;
         }
+        if (lyrics != null) rows.add(new Overlays.Row(trans == null ? "Liedtext übersetzen" : "Originaltext zeigen", null, this::translate));
         rows.add(new Overlays.Row("Liedtext-Versatz", null, this::offsetPanel));
         rows.add(new Overlays.Row("Auf Handy weiter", null, () -> Handoff.musicToPhone(act, host.nav(), jf, ap)));
         rows.add(new Overlays.Row("Vom Handy übernehmen", null, () -> Handoff.pullToTv(act, host.nav(), jf)));
@@ -329,7 +330,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     }
 
     private TextView pill(LinearLayout row, String s, Runnable r) {
-        TextView t = Ui.text(act, s, Dim.T_META, 0xFFE8E8EC, Ui.MEDIUM);
+        TextView t = Ui.text(act, s, Dim.T_META, 0xFFF0F0F2, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true); // "Versatz" never wraps onto two lines
         t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
@@ -383,7 +384,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
 
     private Ico ctlIcon(int kind, float dp) {
         Ico v = new Ico(act, kind, dp);
-        v.setColor(0xFFE8E8EC);
+        v.setColor(0xFFF0F0F2);
         Focus.make(v, Dim.CTRL / 2f);
         return v;
     }
@@ -469,9 +470,9 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         prev.setVisibility((live || pod) && ap.q.size() <= 1 ? INVISIBLE : VISIBLE); // one station / one episode: nothing to skip to
         next.setVisibility(prev.getVisibility());
         if ((live || pod) && (shuffle.isFocused() || repeat.isFocused() || prev.isFocused() && prev.getVisibility() != VISIBLE || next.isFocused() && next.getVisibility() != VISIBLE)) playBtn.requestFocus();
-        shuffle.setColor(!skip && ap.shuffle() ? 0xFFFFFFFF : 0xFFE8E8EC);
+        shuffle.setColor(!skip && ap.shuffle() ? 0xFFFFFFFF : 0xFFF0F0F2);
         repeat.setKind(skip ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
-        repeat.setColor(!skip && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFE8E8EC);
+        repeat.setColor(!skip && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFF0F0F2);
         shuffle.setAlpha(!skip && !ap.shuffle() ? .7f : 1f);
         repeat.setAlpha(!skip && ap.repeat() == AudioLogic.REPEAT_OFF ? .7f : 1f);
     }
@@ -585,7 +586,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
 
     // ------------------------------------------------------------------ lyrics
     private void loadLyrics(AudioPlayer.Track t) {
-        lyrics = null;
+        lyrics = trans = null;
         lyr.set(null);
         lyricsFor = t.id();
         lyrMsg.setText("");
@@ -608,6 +609,35 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         });
     }
 
+    /** Translation of the lyric lines in place, and back (same as on the phone). */
+    private void translate() {
+        if (lyrics == null) return;
+        if (trans != null) { trans = null; lyr.set(lyrics); tick(true); return; }
+        final String id = lyricsFor;
+        final Lyrics base = lyrics;
+        final AudioPlayer.Track now = ap.current();
+        final String song = now == null || !id.equals(now.id()) ? "" : "„" + now.title + "“" + (now.artist == null || now.artist.isEmpty() ? "" : " von " + now.artist);
+        say("Wird übersetzt …");
+        io.execute(() -> {
+            Lyrics t = null;
+            String err = "Der Liedtext ist schon in deiner Sprache.";
+            try { t = base.translated(java.util.Locale.getDefault().getLanguage(), Lyrics.geminiKey(jf.prefs), song); }
+            catch (Exception e) { err = "Übersetzen gerade nicht möglich."; }
+            final Lyrics f = t;
+            final String msg = err;
+            ui.post(() -> {
+                if (destroyed || !id.equals(lyricsFor)) return;
+                if (f == null) { say(msg); return; }
+                if (Lyrics.geminiNote != null) say(Lyrics.geminiNote + ", übersetzt mit Google");
+                trans = f;
+                lyr.set(f);
+                tick(true);
+            });
+        });
+    }
+
+    private void say(String m) { android.widget.Toast.makeText(act, m, android.widget.Toast.LENGTH_SHORT).show(); }
+
     /** Word timing from our server (<origin of the status address>/words/<id>); lines are shown first, words swap in when they arrive. */
     private void words(String id, Lyrics base) {
         if (NO_WORDS.contains(id) || SystemClock.elapsedRealtime() < wordsRetryAt || !lyr.words) return;
@@ -624,7 +654,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             } catch (Exception e) { if (++wordFails >= 3) { wordFails = 0; wordsRetryAt = SystemClock.elapsedRealtime() + 600_000; } } // network trouble: pause 10 min
             if (none) NO_WORDS.add(id);
             final Lyrics f = w;
-            if (f != null) ui.post(() -> { if (!destroyed && id.equals(lyricsFor) && lyrics == base) { lyrics = f; lyr.swap(f); tick(true); } });
+            if (f != null) ui.post(() -> { if (!destroyed && id.equals(lyricsFor) && lyrics == base) { lyrics = f; if (trans == null) lyr.swap(f); tick(true); } });
         });
     }
 
@@ -807,7 +837,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         r.setFocusable(true);
         r.setClickable(true);
         r.setOnFocusChangeListener((v, f) -> r.setBackground(f && Focus.kb ? Ui.box(0x33FFFFFF, Dim.R_CARD, 0, 0) : current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
-        TextView n = MusicUi.text(act, name, Dim.T_BODY, current ? 0xFFFFFFFF : 0xFFE0E0E4, current ? Ui.BOLD : Ui.MEDIUM);
+        TextView n = MusicUi.text(act, name, Dim.T_BODY, current ? 0xFFFFFFFF : 0xFFF0F0F2, current ? Ui.BOLD : Ui.MEDIUM);
         r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
         r.addView(Ui.text(act, time, Dim.T_META, MusicUi.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         Press.click(r, 1f, .97f, go);
@@ -848,7 +878,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             LinearLayout line = new LinearLayout(act);
             line.setOrientation(LinearLayout.HORIZONTAL);
             TextView k = Ui.text(act, r[0], Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
-            TextView v = Ui.text(act, r[1], Dim.T_BODY, 0xFFF2F2F4, Ui.MEDIUM);
+            TextView v = Ui.text(act, r[1], Dim.T_BODY, 0xFFF0F0F2, Ui.MEDIUM);
             line.addView(k, new LinearLayout.LayoutParams(Ui.dp(Dim.PANEL_W / 2), -2));
             LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(0, -2, 1f);
             vl.leftMargin = Ui.dp(Dim.S1H);

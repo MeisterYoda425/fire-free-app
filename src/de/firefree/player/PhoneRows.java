@@ -132,7 +132,7 @@ final class PhoneRows {
     /** Round 36 dp button with a line icon on a translucent disc. */
     static View roundButton(Activity a, int icon, int fill) {
         IconView v = new IconView(a, icon, P.ICON);
-        v.setColor(0xFFE4E4E8);
+        v.setColor(0xFFF0F0F2);
         v.setBackground(Glass.circle()); // one glass for every round button (fill kept in the signature for callers)
         return v;
     }
@@ -391,10 +391,10 @@ final class PhoneRows {
             page.content.addView(tail, new LinearLayout.LayoutParams(-1, -2));
 
             // ---- glass bar behind the top bar: invisible over the hero, fades in once the rows scroll up under the status bar
-            topGlass = new View(act); // user: no bar behind the top icons, only the icons stay (kept as an empty view for the fade code)
-            topGlass.setVisibility(GONE);
+            topGlass = new View(act); // user: no bar behind the top icons; so only the soft fade of the Musik tab, else titles run through the clock
+            topGlass.setBackground(Glass.fade(true));
             topGlass.setAlpha(0f);
-            addView(topGlass, new LayoutParams(-1, P.topBar(), Gravity.TOP));
+            addView(topGlass, new LayoutParams(-1, P.topBar() + Ui.dp(28), Gravity.TOP));
 
             // ---- top bar: wordmark left, avatar (settings) and round search button right (above everything), the same on every tab
             FrameLayout top = new FrameLayout(act);

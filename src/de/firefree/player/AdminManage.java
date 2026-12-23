@@ -25,7 +25,7 @@ import org.json.JSONObject;
  * never kept or logged (a key is shown in full once, right after it was created).
  */
 final class AdminManage {
-    private static final int RED = 0xFFFF6B63, ORANGE = 0xFFFFB454, GREEN = 0xFF6FE0A0;
+    private static final int RED = 0xFFFF6B6B, ORANGE = 0xFFFFB454, GREEN = 0xFF1ED760;
     private final PhoneAdmin p; // only stored here: PhoneAdmin is still being constructed
     private AdminForm form;
     private JSONArray catalog = new JSONArray(), installed = new JSONArray();

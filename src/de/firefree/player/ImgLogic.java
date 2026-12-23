@@ -75,6 +75,9 @@ final class ImgLogic {
     /** Disk cap of the trickplay cache: 150 MB, but only 30 MB when the device is short on space (< 300 MB free). */
     static long trickCap(long usableBytes) { return usableBytes < (300L << 20) ? 30L << 20 : 150L << 20; }
 
+    /** Power of two that brings a picture of this width down to 320..639 px. */
+    static int shrink(int width) { int k = 1; while (width / (k * 2) >= 320) k *= 2; return k; }
+
     /** Memory-cache decision: bytes of sheets to keep (24 MB). */
     static final long MEM_SHEETS = 24L << 20;
 
@@ -94,6 +97,7 @@ final class ImgLogic {
         assert nearestThumb(250, 100, 450, new boolean[] {false, false, true, false, false}) == 250 && nearestThumb(5, 100, 450, new boolean[5]) == -1;
         assert nearestThumb(449, 100, 450, new boolean[] {false, true, false, false, false}) == 199 && nearestThumb(1, 0, 5, new boolean[1]) == -1;
         assert safe("a/../b c").equals("a____b_c") && sheetFile("ab1", 320, 3).equals("ab1_320_3.jpg");
+        assert shrink(1280) == 4 && shrink(640) == 2 && shrink(320) == 1 && shrink(480) == 1 && shrink(160) == 1;
         assert trickCap(1L << 30) == 150L << 20 && trickCap(10L << 20) == 30L << 20;
         System.out.println("ImgLogic OK");
     }

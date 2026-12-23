@@ -117,7 +117,7 @@ Der Signierschlüssel `player.keystore` entsteht beim ersten Bauen lokal und wir
 
 ## Datenschutz
 
-Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB, dem Radio-Verzeichnis und den Podcast-Feeds. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header an deinen Server. Er wird nie geloggt und nie an andere Dienste geschickt. Keine Werbung, kein Tracking.
+Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB, dem Radio-Verzeichnis und den Podcast-Feeds. Tippst du auf „Liedtext übersetzen“, gehen die Textzeilen des Liedes an Google Übersetzer oder, wenn du dafür einen eigenen Schlüssel hinterlegt hast, samt Titel und Künstler an Google Gemini, das dazu auch im Internet suchen darf. Serverdaten sind nicht dabei. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header an deinen Server. Er wird nie geloggt und nie an andere Dienste geschickt. Keine Werbung, kein Tracking.
 
 ---
 

@@ -335,6 +335,17 @@ final class Jf {
         String types = "&IncludeItemTypes=Movie,Series,Episode" + (music ? ",MusicAlbum,MusicArtist,Audio" : "") + "&Recursive=true";
         String r = http("GET", "/Items?userId=" + user() + "&searchTerm=" + URLEncoder.encode(term, "UTF-8") + types + "&Limit=30" + FIELDS, null);
         JSONArray items = new JSONObject(r).optJSONArray("Items");
+        SearchIndex ix = SearchIndex.Net.CUR;
+        List<String> ids = ix == null ? new ArrayList<>() : ix.films(term, 20); // the server finds only literal parts of a title
+        if (!ids.isEmpty()) try {
+            java.util.LinkedHashMap<String, JSONObject> m = new java.util.LinkedHashMap<>();
+            for (String id : ids) m.put(id, null); // keeps the order of the index
+            JSONArray near = new JSONObject(http("GET", "/Items?userId=" + user() + "&ids=" + String.join(",", ids) + FIELDS, null)).optJSONArray("Items");
+            for (JSONArray a : new JSONArray[] {near, items}) for (int k = 0; a != null && k < a.length(); k++) m.put(a.getJSONObject(k).optString("Id"), a.getJSONObject(k));
+            JSONArray all = new JSONArray();
+            for (JSONObject o : m.values()) if (o != null) all.put(o);
+            if (all.length() > 0) return new JSONObject().put("Items", all).put("TotalRecordCount", all.length()).toString();
+        } catch (Exception ignored) {} // then the server's own hits
         String word = MusicVideoMatch.longestWord(term), want = MusicVideoMatch.compact(term);
         if (items != null && items.length() > 0 || word.length() < 3 || want.equals(MusicVideoMatch.compact(word))) return r;
         // nothing for the whole phrase ("i dont want to be a hero" vs "I Don't Want..."): ask for its longest word, keep what

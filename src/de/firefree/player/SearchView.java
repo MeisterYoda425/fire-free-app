@@ -125,7 +125,7 @@ final class SearchView extends Screen implements Zoner.Host {
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
         header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
-        SearchIndex.Net.ensure(jf, false);
+        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0) query(); }));
         showGenres();
     }
 
@@ -218,7 +218,7 @@ final class SearchView extends Screen implements Zoner.Host {
         for (int i = 0; i < labels.size(); i++) {
             final int idx = i;
             boolean on = i == active;
-            TextView c = Ui.text(act, labels.get(i), Dim.T_CAPTION, on ? 0xFF000000 : 0xFFE8E8EA, Ui.BOLD);
+            TextView c = Ui.text(act, labels.get(i), Dim.T_CAPTION, on ? 0xFF000000 : 0xFFF0F0F2, Ui.BOLD);
             c.setGravity(Gravity.CENTER);
             c.setPadding(Ui.dp(Dim.U14), 0, Ui.dp(Dim.U14), 0);
             c.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF1C1C1E, Dim.CTRL / 2f, on ? 0 : 0xFF2A2A2C, Math.max(1, Ui.dp(Dim.HAIR))));
@@ -407,7 +407,7 @@ final class SearchView extends Screen implements Zoner.Host {
                 pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
                 pics.add(img);
             } else {
-                TextView in = Ui.text(act, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), Dim.T_LEAD, 0xFFD8D8DC, Ui.BOLD);
+                TextView in = Ui.text(act, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), Dim.T_LEAD, 0xFFD0D0D6, Ui.BOLD);
                 in.setGravity(Gravity.CENTER);
                 in.setBackground(Ui.oval(0xFF34363E, 0, 0));
                 pf.addView(in, new FrameLayout.LayoutParams(-1, -1));

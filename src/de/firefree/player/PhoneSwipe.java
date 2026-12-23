@@ -76,7 +76,7 @@ final class PhoneSwipe {
     /** Swipe a row to the left to remove it: "Entfernen" shows behind it; past the threshold the row slides out, closes up and `onRemove` runs. */
     static void remove(ViewGroup row, Runnable onRemove) {
         Label bg = new Label();
-        bg.text = "Entfernen"; bg.right = true; bg.armColor = 0xFFFF5A5F;
+        bg.text = "Entfernen"; bg.right = true; bg.armColor = 0xFFFF6B6B;
         row.setBackground(bg);
         int slop = ViewConfiguration.get(row.getContext()).getScaledTouchSlop();
         int max = Ui.dp(170), fire = Ui.dp(96);
@@ -168,7 +168,7 @@ final class PhoneSwipe {
         @Override public void draw(Canvas c) {
             if (progress <= 0 && !done) return;
             float a = done ? 1f : Math.min(1f, progress);
-            p.setColor(armed || done ? armColor : 0xFFB0B0B8);
+            p.setColor(armed || done ? armColor : 0xFFB0B0B0);
             p.setAlpha((int) (255 * a));
             float y = getBounds().exactCenterY() - (p.descent() + p.ascent()) / 2f;
             String s = done ? "✓ Hinzugefügt" : text;

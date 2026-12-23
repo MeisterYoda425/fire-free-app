@@ -146,7 +146,7 @@ const Music = {
     const t = this.t, l = this.lines;
     toast('Wird übersetzt …');
     try {
-      const r = await translate(l.filter(x => x.text).map(x => x.text));
+      const r = await translate(l.filter(x => x.text).map(x => x.text), `„${t.Name}“ von ${(t.Artists || []).join(', ') || t.AlbumArtist || 'unbekannt'}`);
       if (this.t !== t) return;
       if (!r) return toast('Der Liedtext ist schon in deiner Sprache.');
       let k = 0;
@@ -189,20 +189,20 @@ const Music = {
   },
 
   // ---- big view
-  open(on) { document.getElementById('now').hidden = !on; document.body.classList.toggle('sheet', on); clearInterval(this.eyes); if (on) { this.eyes = setInterval(() => this.time(), 90); this.drawNow(); } },
+  open(on) { document.getElementById('now').hidden = !on; document.body.classList.toggle('sheet', on); clearInterval(this.eyes); if (on) { this.eyes = setInterval(() => this.time(), 90); this.drawNow(); this.last = 0; requestAnimationFrame(x => this.sing(x)); } },
   drawNow() {
     const box = document.getElementById('now'), t = this.t;
     if (box.hidden || !t) return;
     const lines = this.lines || [], synced = lines.some(l => l.at != null), book = isBook(t), top = (box.querySelector('.queue') || {}).scrollTop || 0, u = this.controls('big');
-    this.rows = lines.map(l => h(synced ? 'button' : 'p', {dir: 'auto', className: 'lyric', onclick: synced ? () => { this.a.currentTime = Math.max(0, l.at - this.off / 1000); } : null}, ...(l.cues.length ? words(l) : [l.text || '♪'])));
-    this.cur = -1;
+    this.rows = lines.map(l => h(synced ? 'button' : 'p', {dir: 'auto', className: 'lyric', onclick: synced ? () => { this.free = 0; this.a.currentTime = Math.max(0, l.at - this.off / 1000); } : null}, ...(l.cues.length ? words(l) : [l.text || '♪'])));
+    this.cur = null;
     const link = (id, text) => id ? h('a', {href: '#/item/' + id, onclick: () => this.open(false)}, text) : text, art = cover(t, 900);
     const views = t.url ? [] : book ? ['Kapitel', 'Lesezeichen'] : ['Liedtext', 'Als Nächstes', 'Visualizer'], empty = !book && this.lines && !lines.length;
     let view = views.includes(this.view) ? this.view : views[0];
     if (view === 'Liedtext' && empty && !this.view) view = 'Als Nächstes'; // nothing to read: show what comes, unless the text was asked for
     const old = box.querySelector('.glow'), glow = old && old.dataset.of === art ? old : h('div', {className: 'glow'}, art && img(cover(t, 200)));
     if (glow !== old) { glow.dataset.of = art; this.art = img(art); this.art.loading = 'eager'; } // the same cover stays when only the tab changes
-    const side = view === 'Liedtext' ? h('div', {className: 'lyrics' + (synced ? ' synced' : '')}, ...(this.rows.length ? this.rows : [h('p', {className: 'mute'}, this.lines ? 'Kein Liedtext vorhanden.' : 'Liedtext wird geladen')]))
+    const side = view === 'Liedtext' ? h('div', {className: 'lyrics' + (synced ? ' synced' : ''), onwheel: () => { this.free = performance.now() + 4000; }, ontouchmove: () => { this.free = performance.now() + 4000; }}, ...(this.rows.length ? this.rows : [h('p', {className: 'mute'}, this.lines ? 'Kein Liedtext vorhanden.' : 'Liedtext wird geladen')]))
       : view === 'Visualizer' ? visual()
       : view === 'Lesezeichen' ? h('div', {className: 'queue'}, ...(marks(t).length ? marks(t).map(m => h('div', {className: 'track'}, h('button', {className: 'hit', onclick: () => { this.a.currentTime = m; }}, h('span', {className: 'tt'}, h('b', {}, chapterAt(t, m)), h('small', {}, Logic.time(m)))), icon('close', 'Lesezeichen löschen', () => { S.marks[t.Id] = marks(t).filter(x => x !== m); save(); this.drawNow(); }))) : [h('small', {}, 'Noch keine Lesezeichen.')]))
       : view === 'Kapitel' ? h('div', {className: 'queue'}, ...(t.Chapters || []).map((c, k) => h('button', {className: 'track hit', onclick: () => { this.a.currentTime = c.StartPositionTicks / TICKS; }}, h('span', {className: 'n'}, k + 1), h('span', {className: 'tt'}, h('b', {}, c.Name || 'Kapitel ' + (k + 1))), h('span', {className: 'time'}, Logic.time(c.StartPositionTicks / TICKS)))))
@@ -233,15 +233,29 @@ const Music = {
       if (d - t < 20 + f && this.els[1].track !== n && !n.url) this.load(this.els[1], n);
       if (f && d > 3 * f && d - t <= f) { this.fading = 1; return this.go(this.pos + 1, {fade: d - t}); }
     }
-    if (!this.rows || document.getElementById('now').hidden || !(this.lines || []).some(l => l.at != null)) return;
-    const at = t + this.off / 1000;
+  },
+  /** One frame of the lyrics: which line, how much of each word is sung, and the glide to the line. */
+  sing(now) {
+    if (document.getElementById('now').hidden) return;
+    requestAnimationFrame(x => this.sing(x));
+    const dt = Math.min(.1, (now - (this.last || now)) / 1000), box = this.rows && this.rows[0] && this.rows[0].parentNode;
+    this.last = now;
+    if (!box || !box.isConnected || !this.lines.some(l => l.at != null)) return;
+    const at = this.a.currentTime + this.off / 1000;
     let k = -1;
     while (k + 1 < this.lines.length && (this.lines[k + 1].at ?? 0) <= at + .15) k++;
-    if (this.rows[k]) for (const w of this.rows[k].children) w.classList.toggle('sung', at + .05 >= w.at);
-    if (k === this.cur) return;
-    if (this.rows[this.cur]) this.rows[this.cur].classList.remove('on');
-    this.cur = k;
-    if (this.rows[k]) { this.rows[k].classList.add('on'); const e = this.rows[k], box = e.parentNode; box.scrollTo({top: e.offsetTop - box.offsetTop - box.clientHeight * .4 + e.offsetHeight / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); }
+    const e = this.rows[k], first = this.cur == null;
+    if (k !== this.cur) {
+      if (this.rows[this.cur]) this.rows[this.cur].classList.remove('on');
+      if (e) e.classList.add('on');
+      this.cur = k;
+    }
+    if (!e) { this.y = box.scrollTop; return; } // before the first line
+    for (const w of e.children) { const f = Logic.sung(at, w.at, w.end); if (f !== w.f) w.style.setProperty('--f', (w.f = f) * 100 + '%'); }
+    if (now < (this.free || 0)) { this.y = box.scrollTop; return; } // the user is reading elsewhere
+    const goal = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, e.offsetTop - box.offsetTop - box.clientHeight * .4 + e.offsetHeight / 2));
+    this.y = first || matchMedia('(prefers-reduced-motion: reduce)').matches ? goal : this.y + (goal - this.y) * (1 - Math.exp(-dt * 6));
+    if (Math.abs(box.scrollTop - this.y) > .4) box.scrollTop = this.y;
   },
 };
 for (const e of [...Music.els, Music.air]) {
@@ -260,7 +274,7 @@ setInterval(() => { if (Music.t && !Music.a.paused) { Music.report('Progress'); 
 
 /** The words of a line with their times (karaoke); text between two words belongs to the one before. */
 function words(l) {
-  return Logic.cues(l.text, l.cues).map(c => { const s = h('span', {}, c.text); s.at = c.start / TICKS; s.style.transitionDuration = Math.min(2, Math.max(.08, (c.end - c.start) / TICKS)) + 's'; return s; });
+  return Logic.cues(l.text, l.cues).map(c => { const s = h('span', {}, c.text); s.at = c.start / TICKS; s.end = c.end / TICKS; return s; });
 }
 /** Bars that move with the music. */
 function visual() {
@@ -283,18 +297,28 @@ function soundPanel() {
   panel('Klang', h('div', {className: 'rows'}, line('Voreinstellung', '', pick), ...bars.map((b, k) => line(BANDS[k] < 1000 ? BANDS[k] + ' Hz' : BANDS[k] / 1000 + ' kHz', '', b))));
 }
 
-// ------------------------------------------------------------------ translation: the user's own Gemini key first, else Google; only the lines of the song leave the device
-async function translate(lines) {
-  const key = S.gemini;
-  if (key) try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', {method: 'POST', signal: AbortSignal.timeout(45000), headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify({
-      contents: [{parts: [{text: `Übersetze jede Zeile dieses Liedtextes sinngemäß in die Sprache mit dem Code "de". Die Zeilen können algerisches Arabisch (Darja) sein, in arabischer Schrift oder in lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Lies das ganze Lied als Zusammenhang. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. Antworte nur mit einem JSON-Array aus genau ${lines.length} Strings: eine Übersetzung pro Eingabezeile, gleiche Reihenfolge.\n\n${JSON.stringify(lines)}`}]}],
-      generationConfig: {temperature: .2, responseMimeType: 'application/json', responseSchema: {type: 'ARRAY', items: {type: 'STRING'}}}})});
-    if (!r.ok) throw r.status;
-    const t = JSON.parse((await r.json()).candidates[0].content.parts[0].text);
-    if (t.length === lines.length) return t.map(String);
-    toast('Gemini lieferte nicht alle Zeilen, Google übersetzt.');
-  } catch (e) { toast((e === 400 || e === 403 ? 'Gemini-Schlüssel ungültig' : e === 429 ? 'Gemini-Kontingent aufgebraucht' : 'Gemini nicht erreichbar') + ', Google übersetzt.'); }
+// ------------------------------------------------------------------ translation: the user's own Gemini key first, else Google; the lines of the song leave the device, for Gemini also title and artist
+async function translate(lines, song) {
+  const key = S.gemini, uniq = [...new Set(lines)]; // a chorus is sent once
+  let why = '';
+  if (key) for (const [model, web] of [['gemini-flash-latest', true], ['gemini-flash-latest'], ['gemini-flash-lite-latest']]) try { // with web search, without it (free keys may not have it), then the small model when the big one is overloaded or used up
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {method: 'POST', signal: AbortSignal.timeout(60000), headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify({
+      contents: [{parts: [{text: `Übersetze den Liedtext von ${song} originalgetreu in die Sprache mit dem Code "de". ${web ? 'Suche zuerst im Internet, worum es in dem Lied geht und was Slang, Redewendungen, Namen und Anspielungen darin bedeuten. ' : ''}Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n${JSON.stringify(uniq.map((t, n) => ({n, t})))}`}]}],
+      ...(web && {tools: [{google_search: {}}]}),
+      generationConfig: {responseMimeType: 'application/json', responseSchema: {type: 'ARRAY', items: {type: 'OBJECT', properties: {n: {type: 'INTEGER'}, t: {type: 'STRING'}}, required: ['n', 't']}}}})});
+    if (!r.ok) {
+      const bad = (await r.text()).includes('API_KEY_INVALID');
+      why = bad || r.status === 403 ? 'Gemini-Schlüssel ungültig' : r.status === 429 ? 'Gemini-Kontingent aufgebraucht' : 'Gemini nicht erreichbar';
+      if (bad) break;
+      continue;
+    }
+    const parts = (((await r.json()).candidates || [])[0]?.content || {}).parts;
+    if (!parts) { why = 'Gemini hat diesen Text abgelehnt'; continue; }
+    const t = Logic.fill(lines, uniq, JSON.parse(parts.map(p => p.text || '').join('')));
+    if (t) return t;
+    why = 'Gemini lieferte nicht alle Zeilen';
+  } catch (e) { why = e instanceof SyntaxError ? 'Gemini-Antwort unlesbar' : 'Gemini nicht erreichbar'; }
+  if (why) toast(why + ', Google übersetzt.');
   const ask = async (l, from) => {
     const r = await fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=${from}&tl=de`, {method: 'POST', signal: AbortSignal.timeout(14000), body: new URLSearchParams(l.map(q => ['q', q]))});
     if (!r.ok) throw new Error('HTTP ' + r.status);

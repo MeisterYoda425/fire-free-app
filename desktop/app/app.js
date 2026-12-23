@@ -30,7 +30,7 @@ function toast(s) { const t = document.getElementById('toast'); t.textContent = 
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.3.0', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.3.1', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
@@ -244,7 +244,7 @@ const pages = {
         choice('gain', 'Gleiche Lautstärke', [['', 'Aus'], ['track', 'Jedes Lied'], ['album', 'Ganzes Album']], 'Laute Lieder werden leiser'),
         h('button', {className: 'set', onclick: soundPanel}, h('span', {}, 'Klang', h('small', {}, 'Equalizer mit fünf Reglern')), svg('fwd')),
         toggle('similar', 'Danach ähnliche Titel', 'Nach der Warteschlange läuft ein passender Mix weiter'),
-        h('button', {className: 'set', onclick: () => enter('Gemini-Schlüssel', {note: 'Damit übersetzt Google Gemini die Liedtexte, auch Dialekte. Den kostenlosen Schlüssel gibt es bei aistudio.google.com. Nur die Liedzeilen werden gesendet. Leer lassen schaltet es aus.', type: 'password', max: 200, empty: true}, k => { S.gemini = k.trim(); save(); route(); })}, h('span', {}, 'Liedtext übersetzen mit Gemini', h('small', {}, S.gemini ? 'An' : 'Aus, übersetzt wird mit Google')), svg('fwd')),
+        h('button', {className: 'set', onclick: () => enter('Gemini-Schlüssel', {note: 'Damit übersetzt Google Gemini die Liedtexte, auch Dialekte. Den kostenlosen Schlüssel gibt es bei aistudio.google.com. Gesendet werden Liedzeilen, Titel und Künstler. Leer lassen schaltet es aus.', type: 'password', max: 200, empty: true}, k => { S.gemini = k.trim(); save(); route(); })}, h('span', {}, 'Liedtext übersetzen mit Gemini', h('small', {}, S.gemini ? 'An' : 'Aus, übersetzt wird mit Google')), svg('fwd')),
         line('Einschlaftimer', 'Hält Musik und Video nach dieser Zeit an', select(sleep.min, [[0, 'Aus'], [15, '15 Minuten'], [30, '30 Minuten'], [45, '45 Minuten'], [60, '1 Stunde'], [90, '1½ Stunden']], v => sleep(+v))),
         h('button', {className: 'set', onclick: () => Alarm.panel()}, h('span', {}, 'Wecker', h('small', {}, opt('alarm') ? `${opt('alarm')} Uhr · ${Alarm.days[opt('alarmDays')]}` : 'Aus')), svg('fwd'))),
       part('Kinder und Spoiler', line('Altersfreigabe', 'Zeigt nur Filme und Serien bis zu diesem Alter. Lockern geht nur mit der PIN.', select(Kids.max, Kids.LEVELS, v => Kids.set(+v))),
@@ -281,23 +281,32 @@ const pages = {
     if (!(await Kids.filter([i])).length) return [h('div', {className: 'empty'}, h('h2', {}, 'Dieser Titel ist gesperrt'), h('p', {className: 'mute'}, 'Er passt nicht zur eingestellten Altersfreigabe.'))];
     if (/^(Movie|Series)$/.test(i.Type)) { clip(i); if (!(opt('clip') && opt('clipSound') && i.LocalTrailerCount)) Theme.play(i); }
     if (i.Type === 'Series') {
-      const [eps, next, like] = await Promise.all([api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=false${FIELDS}`).then(r => r.Items), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0]), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
-      const now = next || eps.find(e => !e.UserData.Played) || eps[0], box = h('div', {className: 'episodes'}), seasons = [...new Set(eps.map(e => e.SeasonId))], tabs = h('div', {className: 'head'});
-      const show = s => {
-        tabs.replaceChildren(...seasons.map(x => { const e = eps.find(y => y.SeasonId === x); return pill(e.SeasonName || 'Staffel ' + e.ParentIndexNumber, () => show(x), x === s); }));
-        const list = eps.filter(e => e.SeasonId === s), all = list.every(e => e.UserData.Played);
-        tabs.append(h('span', {className: 'grow'}), pill(all ? 'Staffel ungesehen' : 'Staffel gesehen', () => ask(all ? 'Staffel als ungesehen markieren?' : 'Staffel als gesehen markieren?', `Das gilt für ${list.length} Folgen.`, 'Markieren', async () => { if (await change(all ? 'DELETE' : 'POST', `/UserPlayedItems/${s}?userId=${S.user}`)) route(); }), null, 'check'));
-        box.replaceChildren(...list.map(e => h('button', {className: 'episode' + (veiled(e) ? ' veil' : ''), oncontextmenu: x => { x.preventDefault(); itemMenu(e); }, onclick: () => Video.play(e, at(e))}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
-          h('span', {}, h('b', {}, `${e.IndexNumber ?? ''}. ${e.Name}`), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
-      };
-      if (now) show(now.SeasonId);
-      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), tabs, box, castRow(i), await extras(i), row('Ähnliche Serien', like, 'poster')];
+      const [eps, next, like] = await Promise.all([episodes(id), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0]), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
+      const now = next || eps.find(e => !e.UserData.Played) || eps[0];
+      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, now), castRow(i), await extras(i), row('Ähnliche Serien', like, 'poster')];
     }
     if (i.Type === 'BoxSet') return [heroBox(i, [fav]), grid(await items(`parentId=${id}&${byName}`), 'poster')];
-    const like = await api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []);
-    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))]), castRow(i), chapterRow(i), await extras(i), row('Ähnliche Titel', like, 'poster')];
+    const [like, eps] = await Promise.all([api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []), i.Type === 'Episode' && i.SeriesId ? episodes(i.SeriesId).catch(() => []) : []]);
+    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, i), castRow(i), chapterRow(i), await extras(i), row('Ähnliche Titel', like, 'poster')];
   },
 };
+
+const episodes = id => api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=false${FIELDS}`).then(r => r.Items);
+
+/** Season tabs and the episodes with pictures, opened at `now`; for the series, a single episode and the running video. */
+function episodeView(eps, now, play = e => Video.play(e, at(e)), mark = true) {
+  if (!eps.length) return [];
+  const box = h('div', {className: 'episodes'}), seasons = [...new Set(eps.map(e => e.SeasonId))], tabs = h('div', {className: 'head'});
+  const show = s => {
+    tabs.replaceChildren(...seasons.map(x => { const e = eps.find(y => y.SeasonId === x); return pill(e.SeasonName || 'Staffel ' + e.ParentIndexNumber, () => show(x), x === s); }));
+    const list = eps.filter(e => e.SeasonId === s), all = list.every(e => e.UserData.Played);
+    if (mark) tabs.append(h('span', {className: 'grow'}), pill(all ? 'Staffel ungesehen' : 'Staffel gesehen', () => ask(all ? 'Staffel als ungesehen markieren?' : 'Staffel als gesehen markieren?', `Das gilt für ${list.length} Folgen.`, 'Markieren', async () => { if (await change(all ? 'DELETE' : 'POST', `/UserPlayedItems/${s}?userId=${S.user}`)) route(); }), null, 'check'));
+    box.replaceChildren(...list.map(e => h('button', {className: 'episode' + (veiled(e) ? ' veil' : '') + (e.Id === now.Id ? ' now' : ''), oncontextmenu: x => { x.preventDefault(); if (mark) itemMenu(e); }, onclick: () => play(e)}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
+      h('span', {}, h('b', {}, `${e.IndexNumber ?? ''}. ${e.Name}`), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
+  };
+  show(eps.some(e => e.SeasonId === now.SeasonId) ? now.SeasonId : seasons[0]);
+  return [tabs, box];
+}
 
 function heroBox(i, buttons) {
   const logo = pic(i.Id, 'Logo', (i.ImageTags || {}).Logo, 300);
@@ -402,7 +411,7 @@ if (shell) {
 }
 let turn = 0;
 async function route() {
-  const page = document.getElementById('page'), top = document.getElementById('top'), g = ++turn, [, name = 'home', ...arg] = location.hash.split('/').map(decodeURIComponent);
+  const page = document.getElementById('page'), top = document.getElementById('top'), g = ++turn, [, name = 'home', ...arg] = location.hash.split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   Music.open(false); Theme.stop();
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   const signed = !!(S.server && S.token);

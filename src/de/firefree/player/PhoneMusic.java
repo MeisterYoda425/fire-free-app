@@ -94,9 +94,7 @@ final class PhoneMusic extends Screen {
         addView(content, new LayoutParams(-1, -1));
         // scrim behind the header (not clickable: touches reach the content below)
         View scrim = new View(a);
-        int bg = Ui.BG & 0x00FFFFFF;
-        scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0xE6000000 | bg, 0xE6000000 | bg, 0x99000000 | bg, bg}));
+        scrim.setBackground(Glass.fade(true));
         addView(scrim, new LayoutParams(-1, headPx + Ui.dp(28), Gravity.TOP));
 
         // ---- header: title + search
@@ -460,7 +458,13 @@ final class PhoneMusic extends Screen {
         boolean any = hero != null;
         any |= addRow("Zuletzt gehört", recent, 0);
         any |= addRow("Für dich", lists, 1);
-        if (jf.connected() && !offline) { recentBox.addView(PhoneJourney.card(a), heroLp()); any = true; } // Klang-Reise, right under "Für dich"
+        if (jf.connected() && !offline) { // Klang-Reise, right under "Für dich": the same 22 dp above and below as between two rows
+            LinearLayout.LayoutParams jl = heroLp();
+            jl.topMargin = Ui.dp(22);
+            jl.bottomMargin = 0;
+            recentBox.addView(PhoneJourney.card(a), jl);
+            any = true;
+        }
         if (top.size() >= 3) any |= addRow("Top 10 der Woche", top, 2);
         if (jf.connected() && !offline) { // the year review: a line right under the hero, always reachable
             LinearLayout.LayoutParams yl = heroLp();
@@ -529,7 +533,7 @@ final class PhoneMusic extends Screen {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
         tl.topMargin = Ui.dp(4);
         tx.addView(t, tl);
-        tx.addView(MusicUi.text(a, it.artist == null ? "" : it.artist, 14, 0xFFD6D6DC, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(MusicUi.text(a, it.artist == null ? "" : it.artist, 14, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);
         ml.topMargin = Ui.dp(4);
         tx.addView(MusicUi.text(a, AudioLogic.albumLine(it.year, al.optInt("ChildCount"), al.optLong("RunTimeTicks") / Lyrics.MS), 12, 0xFF9A9AA2, Ui.REGULAR), ml);
@@ -1139,7 +1143,7 @@ final class PhoneMusic extends Screen {
         if (!parts.isEmpty()) {
             LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, -2);
             kl.topMargin = Ui.dp(4);
-            tx.addView(MusicUi.text(a, TextUtils.join(" · ", parts), P.T_META, 0xFFC8C8CE, Ui.REGULAR), kl);
+            tx.addView(MusicUi.text(a, TextUtils.join(" · ", parts), P.T_META, 0xFFD0D0D6, Ui.REGULAR), kl);
         }
         if (b.started() && b.totalMs > 0) {
             MusicUi.Bar bar = new MusicUi.Bar(a);
