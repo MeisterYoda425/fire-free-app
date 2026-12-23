@@ -898,8 +898,13 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         if (lyrBrowse && !lyr.browsing()) lyrBrowse = false; // 3 s idle: back to following the song
         if (k == KeyEvent.KEYCODE_BACK) {
-            if (down && lyrBrowse) { lyr.follow(); lyrBrowse = false; backDown = true; return true; }
-            if (down) { backDown = true; onClose.run(); return true; }
+            if (down) {
+                backDown = true;
+                if (e.getRepeatCount() > 0) return true; // a held key does one step only
+                if (playBtn.isFocused()) onClose.run();
+                else { lyr.follow(); lyrBrowse = false; playBtn.requestFocus(); } // from the lyrics or any other control first back to play/pause
+                return true;
+            }
             boolean r = backDown;
             backDown = false;
             return r;
@@ -985,12 +990,14 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         private int shade = 0x9E000000;
         private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Rect dst = new Rect();
-        Bg(android.content.Context c) { super(c); }
-        void dim(boolean strong) { int s = strong ? 0xCC000000 : 0x9E000000; if (s != shade) { shade = s; invalidate(); } }
+        Bg(android.content.Context c) { super(c); tint(); }
+        private void tint() { p.setColorFilter(new android.graphics.PorterDuffColorFilter(shade, android.graphics.PorterDuff.Mode.SRC_ATOP)); }
+        void dim(boolean strong) { int s = strong ? 0xCC000000 : 0x9E000000; if (s != shade) { shade = s; tint(); invalidate(); } }
         void set(Bitmap b) { bm = b; invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            if (bm != null) { dst.set(0, 0, getWidth(), getHeight()); c.drawBitmap(bm, null, dst, p); }
-            c.drawColor(shade);
+            if (bm == null) { c.drawColor(shade); return; }
+            dst.set(0, 0, getWidth(), getHeight());
+            c.drawBitmap(bm, null, dst, p); // the shade is in the paint: one full-screen layer less for the GPU, the lyrics redraw this 60 times a second
         }
     }
 

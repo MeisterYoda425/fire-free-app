@@ -194,9 +194,9 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         pills.setOrientation(LinearLayout.HORIZONTAL);
         pills.setGravity(Gravity.CENTER_VERTICAL);
         pills.setClipChildren(false);
-        LayoutParams pil = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.END); // sort pills share the sub tab row: one DOWN less
+        LayoutParams pil = new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.TOP | Gravity.END); // own row under the sub tabs: next to them they would cover Radio / Podcasts
         pil.rightMargin = Ui.dp(Dim.EDGE);
-        pil.topMargin = Ui.dp(Dim.BAR_BOTTOM + Dim.S0);
+        pil.topMargin = Ui.dp(HEAD_H);
         head.addView(pills, pil);
 
         // ---- mini player
@@ -381,7 +381,6 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         showVideos(v);
         amb.animate().alpha(i == SUB_RECENT ? 1f : 0f).setDuration(200).start();
         pills.removeAllViews();
-        ((LayoutParams) pills.getLayoutParams()).topMargin = Ui.dp(Dim.BAR_BOTTOM + Dim.S0); // back on the sub tab row
         pillLine.v.clear();
         subLine.v.clear();
         subLine.v.addAll(subTabs);
@@ -419,6 +418,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         blocks = new ArrayList<>();
         blocks.add(navLine);
         blocks.add(subLine);
+        if (!pillLine.v.isEmpty()) blocks.add(pillLine);
         if (sub == SUB_RECENT) { if (heroLine != null) blocks.add(heroLine); if (rows != null) blocks.add(rows); }
         else if (sub == SUB_BOOKS) blocks.add(books.block());
         else if (sub == SUB_VIDEOS) blocks.add(videosBlock);
@@ -432,17 +432,15 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     /** Pills of the Hörbücher page are created by AudiobookView and put into the header row. */
     private void bookPill(List<View> list) {
         pills.removeAllViews();
-        ((LayoutParams) pills.getLayoutParams()).topMargin = Ui.dp(HEAD_H); // own row under the sub tabs: two wide pills would cover Radio / Podcasts
         setHeadH(HEAD_PILLS);
-        subLine.v.removeAll(pillLine.v);
         pillLine.v.clear();
         for (View v : list) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL));
             if (pills.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
             pills.addView(v, lp);
             pillLine.v.add(v);
-            subLine.v.add(v);
         }
+        rebuildBlocks();
     }
 
     private void albumPills() {
@@ -462,7 +460,6 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             pills.addView(p, lp);
             ps.add(p);
             pillLine.v.add(p);
-            subLine.v.add(p);
         }
         Ico g = new Ico(act, compact ? Ico.LIST : Ico.GRID, Dim.ICON);
         g.setBackground(MusicUi.pillBg(false));
@@ -477,7 +474,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         gp.leftMargin = Ui.dp(Dim.S1);
         pills.addView(g, gp);
         pillLine.v.add(g);
-        subLine.v.add(g);
+        setHeadH(HEAD_PILLS);
     }
 
     // ------------------------------------------------------------------ sub 0: Weiterhören + rows

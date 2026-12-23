@@ -212,17 +212,19 @@ const Video = {
     this.following = eps && eps.Items[1] || this.beside(1);
     this.parts = seg && seg.Items || [];
     this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0), 4000, this.frames); // the film itself first
-    this.epsB.hidden = !it.SeriesId && !this.beside(1); this.epsB.lastChild.textContent = it.SeriesId ? 'Folgen' : 'Warteschlange'; this.prevB.hidden = !this.beside(-1);
+    this.epsB.hidden = !it.SeriesId && !this.beside(1); setIcon(this.epsB, 'list', it.SeriesId ? 'Folgen' : 'Warteschlange'); this.prevB.hidden = !this.beside(-1);
     const c = full && full.Chapters || []; this.chapB.hidden = c.length < 2;
   },
 
   tracks() {
-    const pick = (type, sel, cur, none) => {
-      const l = this.src.MediaStreams.filter(s => s.Type === type);
-      sel.replaceChildren(...(none ? [h('option', {value: -1}, 'Untertitel aus')] : []), ...l.map(s => h('option', {value: s.Index}, s.DisplayTitle || s.Language || type)));
-      sel.value = cur; sel.hidden = none ? !l.length : l.length < 2;
-    };
-    pick('Audio', this.audioS, this.audio); pick('Subtitle', this.subS, this.sub, true);
+    const n = t => this.src.MediaStreams.filter(s => s.Type === t).length;
+    this.audioB.hidden = n('Audio') < 2; this.subB.hidden = !n('Subtitle');
+  },
+  /** Choose the sound track or the subtitles; the film goes on where it is. */
+  streams(type) {
+    const au = type === 'Audio', cur = au ? this.audio : this.sub, at = () => this.v.currentTime;
+    const row = (i, t) => [t + (i === cur ? '  (jetzt)' : ''), () => { if (i !== cur) this.play(this.item, at(), au ? i : this.audio, au ? this.sub : i); }];
+    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type))]);
   },
 
   async subtitle() {
@@ -239,22 +241,21 @@ const Video = {
   build(item) {
     const v = this.v = h('video', {playsInline: true, muted: Music.air.muted, volume: S.volume ?? 1});
     const title = item.SeriesName ? `${item.SeriesName} · S${item.ParentIndexNumber ?? '?'} F${item.IndexNumber ?? '?'} · ${item.Name}` : item.Name;
-    const again = () => this.play(item, v.currentTime, +this.audioS.value, +this.subS.value);
     this.playB = icon('pause', 'Pause', () => this.toggle());
     this.nextB = icon('next', item.SeriesId ? 'Nächste Folge' : 'Nächstes', () => this.playNext()); this.nextB.hidden = true; this.prevB = icon('prev', 'Zurück zum vorigen', () => this.playPrev()); this.prevB.hidden = true;
     this.bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { v.currentTime = +this.bar.value; }, onpointermove: e => this.peek(e), onpointerleave: () => { this.shot.hidden = true; }});
     this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span'));
-    this.epsB = pill('Folgen', () => this.episodes(), null, 'list'); this.epsB.hidden = true; this.chapB = pill('Kapitel', () => this.chapters()); this.chapB.hidden = true;
-    this.rateB = pill('1×', () => this.speed()); this.rateB.title = 'Tempo';
+    this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = icon('marks', 'Kapitel', () => this.chapters()); this.chapB.hidden = true;
+    this.rateB = h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.speed()}, '1×');
     this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, '');
-    this.audioS = h('select', {ariaLabel: 'Tonspur', hidden: true, onchange: again}); this.subS = h('select', {ariaLabel: 'Untertitel', hidden: true, onchange: again});
+    this.audioB = icon('audio', 'Tonspur', () => this.streams('Audio')); this.subB = icon('subs', 'Untertitel', () => this.streams('Subtitle')); this.audioB.hidden = this.subB.hidden = true;
     const vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: v.volume, ariaLabel: 'Lautstärke', oninput: () => { v.volume = +vol.value; S.volume = v.volume; save(); }});
     this.skip = h('button', {className: 'pill skip', hidden: true});
     this.osd = h('div', {className: 'osd'},
       h('div', {className: 'osd-top'}, icon('back', 'Zurück', () => this.close()), h('b', {}, title)),
       h('div', {className: 'osd-bottom'}, this.shot, h('div', {className: 'line'}, this.now, this.bar, this.len),
         h('div', {className: 'line'}, this.prevB, this.playB, icon('back10', '10 Sekunden zurück', () => { v.currentTime -= 10; }), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
-          h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioS, this.subS, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
+          h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioB, this.subB, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
     this.box.hidden = false;

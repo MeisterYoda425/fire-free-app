@@ -29,7 +29,7 @@ final class LyricsView extends View {
     interface Clock { long ms(); boolean live(); }
 
     private static final float[] LADDER = {1f, .5f, .34f, .26f}; // the active line stands out clearly
-    private static final float[] LADDER_TV = {1f, .5f, .36f, .28f}; // LCD TV: the rest is much dimmer than the sung line
+    private static final float[] LADDER_TV = {1f, .4f, .4f, .4f}; // like the PC app, a bit dimmer for the contrast of an LCD
     private static final float FADE = .22f;
     private static final long IDLE_MS = 3000; // free scrolling / line cursor hands back to the song after this
     private float small = .78f, unsung = .58f;
@@ -82,14 +82,14 @@ final class LyricsView extends View {
         setSize(sizeDp);
     }
 
-    /** TV look: bold, the sung line pure white with a glow, the rest small and dim (contrast on an LCD). */
+    /** TV look, the same as in the PC app: bold, the sung part pure white, the rest dim; no shadow and no blur, so every frame is cheap. */
     void setTv(boolean on) {
         tv = on;
-        small = on ? .84f : .78f; // TV: a smaller jump between the lines and the sung one
-        unsung = on ? .62f : .58f;
+        small = on ? .95f : .78f; // TV: hardly any jump between the lines and the sung one
+        unsung = on ? .4f : .58f;
         ladder = on ? LADDER_TV : LADDER;
         paint.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        pop = on ? 1.03f : 1.045f;
+        pop = on ? 1f : 1.045f;
         laidW = 0;
         snap = true;
         requestLayout();
@@ -197,7 +197,7 @@ final class LyricsView extends View {
     private void clampScroll() {
         if (lay.length == 0) return;
         int n = lay.length - 1;
-        float lo = top[0] + lay[0].getHeight() * sc[0] / 2f - getHeight() * .45f, hi = top[n] + lay[n].getHeight() * sc[n] / 2f - getHeight() * .45f;
+        float lo = top[0] + hgt(0) / 2f - getHeight() * .45f, hi = top[n] + hgt(n) / 2f - getHeight() * .45f;
         scroll = Math.max(lo, Math.min(hi, scroll));
     }
 
@@ -306,7 +306,7 @@ final class LyricsView extends View {
     /** Line under the view coordinate y (a tap), -1 when none. */
     int lineAtY(float y) {
         for (int i = 0; i < lay.length; i++) {
-            float t = top[i] - scroll, b = t + lay[i].getHeight() * sc[i];
+            float t = top[i] - scroll, b = t + hgt(i);
             if (y >= t - gap / 2 && y < b + gap / 2) return lyrics != null && !lyrics.text[i].isEmpty() ? i : -1;
         }
         return -1;
@@ -326,6 +326,12 @@ final class LyricsView extends View {
 
     private static final float W_S = .02f, Z_S = .62f, W_SC = .013f, Z_SC = .82f; // spring: scale of a line, scroll (omega per ms, damping ratio)
     private static final long STAGGER_MS = 28;
+    private static final float TV_S = .011f; // TV: critically damped, no bounce
+    private static final long TV_LEAD = 150 * Lyrics.MS; // TV: the line changes a touch early, like on the PC
+
+    /** Room a line takes. On the TV it is fixed, so a growing line never pushes the ones below it around. */
+    private float hgt(int i) { return lay[i].getHeight() * (tv ? 1f : sc[i]); }
+
 
     /** One frame: springs sizes and scroll toward the state of `ticks`, eases brightness; true while something still moves. */
     private boolean step(long ticks, float dt) {
@@ -333,7 +339,7 @@ final class LyricsView extends View {
         if (laidW != getWidth()) build();
         if (lay.length == 0) return false;
         nowTicks = ticks;
-        int c = lyrics.lineAt(ticks);
+        int c = lyrics.lineAt(tv ? ticks + TV_LEAD : ticks);
         float l = words ? lyrics.litPos(c, ticks, smooth && !reduce) : (c >= 0 && c < lay.length ? lyrics.text[c].length() : 0);
         running = words && lyrics.running(c, ticks);
         long now = android.os.SystemClock.uptimeMillis();
@@ -343,7 +349,7 @@ final class LyricsView extends View {
         if (c != cur) {
             lineAt = now;
             gapOn = LyricsAnim.gap(lyrics, c, gapT);
-            for (int i = 0; i < lay.length; i++) pend[i] = reduce || snap ? 0 : now + LyricsAnim.stagger(c < 0 ? i + 1 : Math.abs(i - c), STAGGER_MS, 5);
+            for (int i = 0; i < lay.length; i++) pend[i] = reduce || snap || tv ? 0 : now + LyricsAnim.stagger(c < 0 ? i + 1 : Math.abs(i - c), STAGGER_MS, 5);
         }
         long since = now - lineAt;
         if (since < FILL_MS + 100) moved = true; // the fill keeps moving
@@ -351,7 +357,7 @@ final class LyricsView extends View {
         cur = c;
         lit = l;
         boolean still = snap || reduce;
-        float k = still ? 1f : 1f - (float) Math.pow(.46f, dt / 40f); // brightness: about 90 % in 300 ms
+        float k = still ? 1f : 1f - (float) Math.pow(tv ? .68f : .46f, dt / 40f); // brightness: about 90 % in 300 ms, on the TV with the glide
         float y = 0;
         for (int i = 0; i < lay.length; i++) {
             if (still || br || now >= pend[i]) {
@@ -361,29 +367,29 @@ final class LyricsView extends View {
             } else moved = true; // this line still waits for its turn
             if (still) { sc[i] = goalS[i]; scv[i] = 0; al[i] = goalA[i]; }
             else {
-                float ns = LyricsAnim.spring(sc[i], goalS[i], scv, i, dt, W_S, Z_S);
+                float ns = LyricsAnim.spring(sc[i], goalS[i], scv, i, dt, tv ? TV_S : W_S, tv ? 1f : Z_S);
                 if (Math.abs(ns - goalS[i]) < .0006f && Math.abs(scv[i]) < .00002f) { ns = goalS[i]; scv[i] = 0; } else moved = true;
                 sc[i] = ns;
                 float da = goalA[i] - al[i];
                 if (Math.abs(da) > .004f) { al[i] += da * k; moved = true; } else al[i] = goalA[i];
             }
             top[i] = y;
-            y += lay[i].getHeight() * sc[i] + gap;
+            y += hgt(i) + gap;
         }
         int ref = Math.max(0, Math.min(cur, lay.length - 1));
-        target = top[ref] + lay[ref].getHeight() * sc[ref] / 2f - getHeight() * .45f;
+        target = top[ref] + hgt(ref) / 2f - getHeight() * (tv ? .4f : .45f);
         float d = target - scroll;
         if (br) {
             sv[0] = 0;
             if (!touching) {
-                if (sel >= 0) scroll += (top[sel] + lay[sel].getHeight() * sc[sel] / 2f - getHeight() * .45f - scroll) * (still ? 1f : 1f - (float) Math.pow(.46f, dt / 40f));
+                if (sel >= 0) scroll += (top[sel] + hgt(sel) / 2f - getHeight() * (tv ? .4f : .45f) - scroll) * (still ? 1f : 1f - (float) Math.pow(.46f, dt / 40f));
                 else if (Math.abs(vel) > .02f) { scroll += vel * dt; vel *= (float) Math.pow(.994f, dt); } else vel = 0;
             }
             clampScroll();
             snap = false;
         } else if (still) { scroll = target; sv[0] = 0; if (snap || d != 0) moved = true; snap = false; }
         else {
-            float ns = LyricsAnim.spring(scroll, target, sv, 0, dt, W_SC, Z_SC); // settles a hair after the new line, no hard stop
+            float ns = tv ? scroll + d * (1f - (float) Math.exp(-dt * .006f)) : LyricsAnim.spring(scroll, target, sv, 0, dt, W_SC, Z_SC); // TV: the glide of the PC app; //
             if (Math.abs(ns - target) < .3f && Math.abs(sv[0]) < .0004f) { if (d != 0) moved = true; scroll = target; sv[0] = 0; }
             else { scroll = ns; moved = true; }
         }
@@ -434,9 +440,7 @@ final class LyricsView extends View {
     }
 
     /** Dark soft shadow under all lyric text (separates it from bright covers), always on. */
-    private void glow(float radiusDp, float alpha, float a) { paint.setShadowLayer(Ui.dp(7), 0, Ui.dp(1), 0x8C000000); }
-
-    private void shade() { paint.setShadowLayer(Ui.dp(7), 0, Ui.dp(1), 0x8C000000); }
+    private void shade() { if (!tv) paint.setShadowLayer(Ui.dp(7), 0, Ui.dp(1), 0x8C000000); }
 
     /** Draws layout l dim with everything before character position `pos` bright; the edge fades over about one letter (line timing, no per-word lift). */
     private void softDraw(Canvas c, StaticLayout l, float pos, float a) {
@@ -447,7 +451,7 @@ final class LyricsView extends View {
         int n = l.getLineCount(), cut = (int) pos, li = 0;
         while (li < n - 1 && l.getLineEnd(li) <= cut) li++;
         paint.setColor(rgba(255, 255, 255, a));
-        glow(5, .4f, a);
+        shade();
         if (li > 0) {
             c.save();
             c.clipRect(0, 0, l.getWidth(), l.getLineTop(li));
@@ -464,6 +468,7 @@ final class LyricsView extends View {
         float fw = (l.getLineBottom(li) - l.getLineTop(li)) * .8f; // fade width
         fadeAt(l, fw, right);
         paint.setShader(fadeShader);
+        paint.clearShadowLayer(); // see drawWords
         paint.setAlpha((int) (255 * a));
         c.save();
         clip(c, l, 0, l.getLineTop(li), Math.min(l.getWidth(), right), l.getLineBottom(li));
@@ -494,7 +499,7 @@ final class LyricsView extends View {
         int bnd = run ? cs[k] : Math.min(len, (int) Math.ceil(pos));
         boolean done = !run && bnd >= len;
         int li = l.getLineForOffset(Math.min(bnd, len));
-        float pad = Ui.dp(10), lift = reduce ? 0f : baseSize * .07f;
+        float pad = Ui.dp(10), lift = reduce || tv ? 0f : baseSize * .07f;
         float rt = l.getLineTop(li), rb = l.getLineBottom(li);
         float xs = done ? W + pad : edge(l, bnd, li);
         float xe = run ? edge(l, ce[k], li) : xs;
@@ -515,7 +520,7 @@ final class LyricsView extends View {
         }
         // 2. finished words: one block, lifted, soft glow
         paint.setColor(rgba(255, 255, 255, a));
-        glow(5, .4f, a);
+        shade();
         c.save();
         c.translate(0, -lift);
         if (li > 0) {
@@ -531,7 +536,7 @@ final class LyricsView extends View {
             c.restore();
         }
         c.restore();
-        // 3. the running word: dim base, bright fill with a soft edge, rising and glowing
+        // 3. the running word: dim base, bright fill with a soft edge, rising
         if (run) {
             float lf = LyricsAnim.lift(frac) * lift * (longW ? 1.5f : 1f);
             shade();
@@ -548,7 +553,7 @@ final class LyricsView extends View {
             fadeAt(l, fw, right);
             paint.setShader(fadeShader);
             paint.setAlpha((int) (255 * a));
-            glow(longW ? 7f + 4f * LyricsAnim.breathe(android.os.SystemClock.uptimeMillis()) : 7f, longW ? .7f : .55f, a);
+            paint.clearShadowLayer(); // a shadow takes the colour of the shader: it would flash white around the word
             c.save();
             c.translate(0, -lf);
             clip(c, l, xs, rt, right, rb);
@@ -608,13 +613,13 @@ final class LyricsView extends View {
         int h = getHeight(), w = getWidth();
         if (lyrics == null) return;
         boolean br = browsing();
-        boolean blur = !reduce && android.os.Build.VERSION.SDK_INT >= 31;
+        boolean blur = !tv && !reduce && android.os.Build.VERSION.SDK_INT >= 31;
         for (int i = 0; i < lay.length; i++) {
             boolean on = i == cur;
             float s = sc[i];
             if (wide[i] * s > w) s = w / wide[i]; // never wider than the view (no cut at the right edge)
             float lh = lay[i].getHeight() * s;
-            float y = top[i] - scroll;
+            float y = top[i] - scroll + (hgt(i) - lh) / 2f;
             if (y + lh < 0 || y > h) continue;
             float mid = (y + lh / 2f) / h; // 0..1 down the view
             float edge = Math.min(1f, Math.min(mid / FADE, (1f - mid) / FADE));
@@ -640,7 +645,7 @@ final class LyricsView extends View {
                 int lvl = blur ? LyricsAnim.blurLevel(al[i], br) : 0;
                 boolean done = false;
                 if (lvl > 0) {
-                    if (fx == null) fx = new LineFx(lay.length, Ui.dp(tv ? .4f : .5f));
+                    if (fx == null) fx = new LineFx(lay.length, Ui.dp(.5f));
                     done = ((LineFx) fx).draw(c, i, lay[i], paint, a, lvl);
                     paint.setColor(rgba(255, 255, 255, a));
                 }
@@ -669,7 +674,7 @@ final class LyricsView extends View {
         float ga = LyricsAnim.gapAlpha(nowTicks, gapT[0], gapT[1]);
         if (ga <= .01f) return;
         float cy;
-        if (cur >= 0 && lyrics.text[cur].isEmpty()) cy = top[cur] - scroll + lay[cur].getHeight() * sc[cur] / 2f;
+        if (cur >= 0 && lyrics.text[cur].isEmpty()) cy = top[cur] - scroll + hgt(cur) / 2f;
         else if (cur + 1 < lay.length) cy = top[cur + 1] - scroll - gap / 2f; // in the space between the two lines
         else return;
         float frac = LyricsAnim.gapFrac(nowTicks, gapT[0], gapT[1]);
