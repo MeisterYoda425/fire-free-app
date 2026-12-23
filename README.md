@@ -82,17 +82,26 @@ Fire Free Player ist in reinem Java mit Android-Views gebaut, ohne Gradle und oh
 | 🛠️ **Server-Verwaltung** | Für Admins: Dashboard, Nutzer und Geräte, Bibliotheken, Plugins, geplante Aufgaben, Protokolle, Statistik. |
 | 🔐 **Anmeldung** | Per Quick Connect, ohne ein Passwort zu tippen. |
 
+## Herunterladen
+
+| Gerät | Datei |
+|---|---|
+| **Fire TV** | [`fire-free-player-tv.apk`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/fire-free-player-tv.apk) |
+| **Android-Handy** (mit Android Auto) | [`fire-free-player-phone.apk`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/fire-free-player-phone.apk) |
+| **Beides in einer Datei** | [`fire-free-player.apk`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/fire-free-player.apk) |
+| **Windows** | [`FireFree-Windows.zip`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-Windows.zip) |
+| **Mac** (ab macOS 13) | [`FireFree-Mac.zip`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-Mac.zip) |
+| **iPhone** (ab iOS 17.1) | [`FireFree-iPhone.ipa`](https://github.com/MeisterYoda425/fire-free-app/releases/latest/download/FireFree-iPhone.ipa) |
+
 ## Installieren
 
-1. Die passende APK von [**Releases**](https://github.com/MeisterYoda425/fire-free-app/releases/latest) laden:
-   - `fire-free-player-tv.apk` für Fire TV,
-   - `fire-free-player-phone.apk` für Handys (mit Android Auto),
-   - `fire-free-player.apk` läuft auf beiden.
+- **Handy:** APK öffnen und „Installation aus unbekannten Quellen“ erlauben.
+- **Fire TV:** Mit der App *Downloader* die APK-Adresse öffnen oder per ADB: `adb install -r fire-free-player-tv.apk`.
+- **Windows:** ZIP entpacken und `FireFree.exe` starten. Meldet sich Windows SmartScreen, auf „Weitere Informationen“ und „Trotzdem ausführen“ gehen.
+- **Mac:** ZIP entpacken und `Fire Free` in den Ordner *Programme* ziehen. Beim ersten Öffnen blockiert macOS die App, weil sie nicht bei Apple registriert ist: *Systemeinstellungen › Datenschutz & Sicherheit › Dennoch öffnen*.
+- **iPhone:** Apple erlaubt keine direkte Installation. Mit [Sideloadly](https://sideloadly.io) am PC oder Mac und einer Apple-ID die `.ipa` auf das angeschlossene iPhone laden, dann am iPhone unter *Einstellungen › Allgemein › VPN & Geräteverwaltung* der Apple-ID vertrauen und unter *Datenschutz & Sicherheit* den Entwicklermodus einschalten. Mit kostenloser Apple-ID läuft die App 7 Tage und muss dann erneut geladen werden. Diese Version ist noch wenig getestet.
 
-   Alle drei nutzen denselben Paketnamen und Schlüssel, die Einstellungen bleiben beim Wechsel erhalten.
-2. **Handy:** APK öffnen und „Installation aus unbekannten Quellen“ erlauben.
-   **Fire TV:** Mit der App *Downloader* die APK-Adresse öffnen oder per ADB: `adb install -r fire-free-player.apk`.
-3. Beim ersten Start die Adresse deines Jellyfin-Servers eingeben und per Quick Connect anmelden.
+Danach die Adresse deines Jellyfin-Servers eingeben und per Quick Connect anmelden. Die drei APKs nutzen denselben Paketnamen und Schlüssel, die Einstellungen bleiben beim Wechsel erhalten.
 
 Die Prüfsumme steht in `SHA256SUMS` im selben Release.
 
