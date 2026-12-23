@@ -34,6 +34,7 @@ final class TvKeyboard {
     private final TextView line;
     private final boolean digits;
     private boolean caps, signs;
+    private static TvKeyboard open;
 
     /** OK on `in` opens this keyboard instead of the system's. */
     static void bind(Activity a, EditText in) {
@@ -47,6 +48,14 @@ final class TvKeyboard {
         in.setHint(hint);
         in.setText(text);
         new TvKeyboard(a, in, () -> done.accept(in.getText().toString()));
+    }
+
+    /** Text from the phone: fills the open keyboard and confirms. A PIN or password field takes nothing from outside. False = no keyboard is open. */
+    static boolean put(String text) {
+        TvKeyboard k = open;
+        if (k == null) return false;
+        if (!k.digits && !(k.in.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod)) { k.in.setText(text); k.finish(); }
+        return true;
     }
 
     private TvKeyboard(Activity a, EditText in, Runnable done) {
@@ -88,7 +97,9 @@ final class TvKeyboard {
         this.done = done;
         fill();
         show();
+        d.setOnDismissListener(x -> { if (open == this) open = null; });
         d.show();
+        open = this;
         first().requestFocus();
     }
 

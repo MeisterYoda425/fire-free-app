@@ -138,6 +138,26 @@ const Logic = (() => {
   }
 
   /** The address without the token: it travels in the header only. */
+  /** ASS subtitles as WebVTT: text, line breaks and rough place; colours and effects are dropped, so the server does not have to burn them in. */
+  function ass(text) {
+    const lines = text.split(/\r?\n/), pick = k => +((lines.find(l => l.startsWith(k + ':')) || '').split(':')[1]) || 0, H = pick('PlayResY') || 288, W = pick('PlayResX') || 384;
+    const top = new Set(), seen = new Set(), out = [], cell = (l, f) => { const p = l.slice(l.indexOf(':') + 1).split(','); return [...p.slice(0, f.length - 1), p.slice(f.length - 1).join(',')].map(x => x.trim()); };
+    const sec = t => t.split(':').reduce((a, x) => a * 60 + +x, 0), stamp = s => new Date(Math.round(s * 1000)).toISOString().slice(11, 23);
+    let f = [], sf = [];
+    for (const l of lines) {
+      if (l.startsWith('Format:')) { f = cell(l, Array(99)).filter(Boolean); if (f.includes('Alignment')) sf = f; }
+      else if (l.startsWith('Style:') && sf.length) { const c = cell(l, sf); if (+c[sf.indexOf('Alignment')] >= 7) top.add(c[sf.indexOf('Name')]); }
+      else if (l.startsWith('Dialogue:') && f.includes('Text')) {
+        const c = cell(l, f), raw = c[f.indexOf('Text')], a = sec(c[f.indexOf('Start')]), b = sec(c[f.indexOf('End')]);
+        if (/\\p[1-9]/.test(raw) || !(b > a)) continue; // a drawing
+        const t = raw.replace(/\{[^}]*\}/g, '').replace(/\\N/g, '\n').replace(/\\[nh]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').split('\n').map(x => x.trim()).filter(Boolean).join('\n');
+        const at = raw.match(/\\(?:pos|move)\(\s*([\d.-]+)\s*,\s*([\d.-]+)/), an = raw.match(/\\an(\d)/), pc = (x, n) => Math.round(Math.min(90, Math.max(5, x / n * 100)));
+        const head = `${stamp(a)} --> ${stamp(b)}` + (at ? ` line:${pc(at[2], H)}% position:${pc(at[1], W)}%` : (an ? +an[1] >= 7 : top.has(c[f.indexOf('Style')])) ? ' line:5%' : '');
+        if (t && !seen.has(head + t)) { seen.add(head + t); out.push([a, head + '\n' + t]); } // layers of the same text
+      }
+    }
+    return 'WEBVTT\n\n' + out.sort((x, y) => x[0] - y[0]).map(x => x[1]).join('\n\n') + '\n';
+  }
   const noKey = u => u.replace(/([?&])(api_?key|token)=[^&]*/gi, '$1').replace(/\?&+/, '?').replace(/&&+/g, '&').replace(/[?&]$/, '');
 
   /** Master playlist -> {codecs, url}; media playlist -> {init, segs: [{url, start, end}], duration}. */
@@ -351,6 +371,6 @@ const Logic = (() => {
   /** Name of an item's own big front picture (derivatives are wave forms), or undefined. */
   const freeArt = m => (((m || {}).files || []).filter(f => /\.(jpe?g|png)$/i.test(f.name) && f.source === 'original' && !/thumb|spectrogram/i.test(f.name) && +f.size > 0 && +f.size < 1e7)
     .sort((a, b) => /cover|front|folder/i.test(b.name) - /cover|front|folder/i.test(a.name) || b.size - a.size)[0] || {}).name;
-  return {freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
+  return {ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

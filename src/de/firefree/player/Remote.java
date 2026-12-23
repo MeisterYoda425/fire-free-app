@@ -245,7 +245,7 @@ final class Remote {
 
     private static void postCapabilities(Jf j) throws Exception {
         java.util.List<String> cmds = new java.util.ArrayList<>(java.util.Arrays.asList("DisplayContent", "SetAudioStreamIndex", "SetSubtitleStreamIndex", "VolumeUp", "VolumeDown", "SetVolume"));
-        if (PhoneActivity.isTv(j.ctx)) java.util.Collections.addAll(cmds, RemoteMsg.KEYS); // the arrow pad of a remote
+        if (PhoneActivity.isTv(j.ctx)) { java.util.Collections.addAll(cmds, RemoteMsg.KEYS); cmds.add("SendString"); } // the arrow pad and the keyboard of a remote
         JSONObject o = new JSONObject()
                 .put("PlayableMediaTypes", new JSONArray().put("Video").put("Audio"))
                 .put("SupportedCommands", new JSONArray(cmds))
@@ -270,6 +270,11 @@ final class Remote {
                 case RemoteMsg.KEY: if (jf != null && PhoneActivity.isTv(jf.ctx)) KEYS.execute(() -> {
                     try { new android.app.Instrumentation().sendKeyDownUpSync(c.value); } catch (Exception e) { Log.w(TAG, "key: " + e.getClass().getSimpleName()); } // another app is in front: Android refuses
                 }); break;
+                case RemoteMsg.TEXT: { // into the open keyboard, else into the search; never into a password or PIN
+                    Nav n = nav;
+                    if (n != null && video == null && PhoneActivity.isTv(jf.ctx) && !TvKeyboard.put(c.name)) n.searchFor(c.name);
+                    break;
+                }
                 case RemoteMsg.VOL_UP: case RemoteMsg.VOL_DOWN: case RemoteMsg.VOL_SET: volume(c); break;
                 default: break;
             }

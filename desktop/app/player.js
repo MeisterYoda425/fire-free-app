@@ -32,7 +32,7 @@ class Hls {
     this.onseek = () => { const a = this.ahead(); this.seek(this.v.currentTime + (a > 0 ? a + .3 : 0)); this.fill(); };
     this.v.addEventListener('seeking', this.onseek);
     this.tick = setInterval(() => this.fill(), 500);
-    await this.fill();
+    this.fill(); // not awaited: playing starts with the first part, not after the whole buffer
   }
 
   seek(t) { const i = this.segs.findIndex(s => t < s.end); this.next = i < 0 ? this.segs.length : i; this.fresh = true; }
@@ -104,7 +104,7 @@ function deviceProfile(plain) {
       {Type: 'Video', Codec: 'h264', Conditions: [no('VideoProfile', 'high|main|baseline|constrained baseline'), no('VideoRangeType', 'SDR')]},
       {Type: 'VideoAudio', Conditions: [{Condition: 'Equals', Property: 'IsSecondaryAudio', Value: 'false', IsRequired: false}]}, // a browser plays only the first track of a file
       {Type: 'Video', Codec: 'hevc,av1', Conditions: [{Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '10', IsRequired: false}, no('VideoRangeType', 'SDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus')]}],
-    SubtitleProfiles: [{Format: 'vtt', Method: 'External'}],
+    SubtitleProfiles: ['vtt', 'ass', 'ssa'].map(Format => ({Format, Method: 'External'})),
   };
 }
 
@@ -169,14 +169,14 @@ const Video = {
     this.build(item);
     const v = this.v;
     try {
-      const info = await api(`/Items/${item.Id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile(plain), StartTimeTicks: Math.round(at * TICKS), MaxStreamingBitrate: maxRate(),
+      const ask = () => api(`/Items/${item.Id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile(plain), StartTimeTicks: Math.round(at * TICKS), MaxStreamingBitrate: maxRate(),
         AudioStreamIndex: audio, SubtitleStreamIndex: sub, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true}});
+      let info = await ask(), src = info.MediaSources && info.MediaSources[0];
       if (this.run !== run) return;
-      const src = info.MediaSources && info.MediaSources[0];
       if (!src) throw new Error(info.ErrorCode || 'Keine Quelle');
       if (audio == null && sub == null) { // the languages from the settings
         const w = Logic.tracks(src.MediaStreams, {audio: opt('audio'), subs: opt('subs'), subLang: opt('subLang')}, src.DefaultAudioStreamIndex, src.DefaultSubtitleStreamIndex ?? -1);
-        if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) return this.play(item, at, w.audio, w.sub, plain);
+        if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) { audio = w.audio; sub = w.sub; info = await ask(); if (this.run !== run) return; src = info.MediaSources[0]; }
       }
       this.src = src; this.session = info.PlaySessionId; this.audio = audio ?? src.DefaultAudioStreamIndex; this.sub = sub ?? src.DefaultSubtitleStreamIndex ?? -1;
       this.method = src.TranscodingUrl ? 'Transcode' : 'DirectPlay';
@@ -223,18 +223,34 @@ const Video = {
   /** Choose the sound track or the subtitles; the film goes on where it is. */
   streams(type) {
     const au = type === 'Audio', cur = au ? this.audio : this.sub, at = () => this.v.currentTime;
-    const row = (i, t) => [t + (i === cur ? '  (jetzt)' : ''), () => { if (i !== cur) this.play(this.item, at(), au ? i : this.audio, au ? this.sub : i); }];
-    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type))]);
+    const text = i => i === -1 || (this.src.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === i) || {}).DeliveryMethod === 'External'; // not part of the picture: changes at once
+    const row = (i, t) => [t + (i === cur ? '  (jetzt)' : ''), () => { if (i === cur) return; if (!au && text(i) && text(cur)) { this.sub = i; this.subtitle(); } else this.play(this.item, at(), au ? i : this.audio, au ? this.sub : i); }];
+    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type)), !au && this.track && ['Versatz: ' + this.late(), () => this.shift()]].filter(Boolean));
+  },
+
+  /** Subtitles too early or too late: moves every line of this file. */
+  late() { return (this.off > 0 ? '+' : '') + this.off.toFixed(1).replace('.', ',') + ' s'; },
+  shift() {
+    const by = d => () => { this.off = d ? Math.round((this.off + d) * 10) / 10 : 0; this.timing(); this.shift(); };
+    menu('Untertitel-Versatz: ' + this.late(), '', [['0,5 s später', by(.5)], ['0,1 s später', by(.1)], ['0,1 s früher', by(-.1)], ['0,5 s früher', by(-.5)], this.off && ['Zurücksetzen', by(0)]].filter(Boolean));
+  },
+  timing() {
+    const l = this.track && this.track.track.cues; if (!l) return;
+    for (const c of [...l]) { c.was ??= [c.startTime, c.endTime]; c.startTime = Math.max(0, c.was[0] + this.off); c.endTime = Math.max(0, c.was[1] + this.off); }
   },
 
   async subtitle() {
+    if (this.track) { this.track.track.mode = 'disabled'; this.track.remove(); this.track = null; URL.revokeObjectURL(this.vtt); this.vtt = null; }
+    this.off = 0;
     const s = this.src.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === this.sub), v = this.v;
     if (!s || s.DeliveryMethod !== 'External' || !s.DeliveryUrl) return; // none, or already in the picture
     try {
       const r = await fetch(Logic.noKey(S.server + s.DeliveryUrl), {headers: {Authorization: auth()}});
       if (!r.ok) throw new Error();
-      const t = h('track', {kind: 'subtitles', src: this.vtt = URL.createObjectURL(new Blob([await r.text()], {type: 'text/vtt'})), default: true});
-      if (this.v === v) { v.append(t); t.track.mode = 'showing'; }
+      let x = await r.text(); if (x.includes('[Script Info]')) x = Logic.ass(x);
+      const t = h('track', {kind: 'subtitles', src: URL.createObjectURL(new Blob([x], {type: 'text/vtt'})), default: true});
+      if (this.v !== v || this.sub !== s.Index) return URL.revokeObjectURL(t.src); // closed or changed meanwhile
+      this.vtt = t.src; this.track = t; v.append(t); t.track.mode = 'showing';
     } catch { toast('Untertitel konnten nicht geladen werden.'); }
   },
 
@@ -258,7 +274,7 @@ const Video = {
           h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioB, this.subB, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
-    this.box.hidden = false;
+    this.box.hidden = false; this.box.dataset.subs = opt('subSize');
     document.body.classList.add('playing');
     v.onclick = () => this.toggle(); v.ondblclick = full;
     v.onplay = v.onpause = () => { setIcon(this.playB, v.paused ? 'play' : 'pause', v.paused ? 'Abspielen' : 'Pause'); this.wake(); if (this.timer) post('/Sessions/Playing/Progress', this.state()); };
@@ -341,7 +357,7 @@ const Video = {
     const s = this.src && this.session && this.state(), v = this.v;
     this.v = null; this.src = null; this.session = null; if (this.frames) this.frames.close(); this.frames = null; if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     if (this.hls) { this.hls.close(); this.hls = null; }
-    if (this.vtt) { URL.revokeObjectURL(this.vtt); this.vtt = null; }
+    if (this.vtt) { URL.revokeObjectURL(this.vtt); this.vtt = this.track = null; }
     v.onerror = v.onpause = v.ontimeupdate = v.onloadeddata = null; v.pause(); v.removeAttribute('src'); v.load();
     if (s) { await post('/Sessions/Playing/Stopped', s); if (s.PlayMethod === 'Transcode') api(`/Videos/ActiveEncodings?deviceId=${S.device}&playSessionId=${s.PlaySessionId}`, {method: 'DELETE'}).catch(() => {}); }
   },

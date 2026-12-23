@@ -230,6 +230,13 @@ public final class MainActivity extends Activity implements Nav {
     }
 
     @Override
+    public void searchFor(String text) {
+        if (!resumed) return; // another app is in front
+        openSearch();
+        if (top() instanceof SearchView) ((SearchView) top()).type(text);
+    }
+
+    @Override
     public void back() { onBackPressed(); }
 
     /** Musik tab with "Läuft gerade" open; nothing loaded = a short hint instead. */

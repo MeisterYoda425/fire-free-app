@@ -384,7 +384,37 @@ final class PhoneRemote extends Screen {
         back.setContentDescription("Zurück am Fernseher");
         PhoneLogin.tap(back, () -> key("Back"));
         f.addView(back, new FrameLayout.LayoutParams(Ui.dp(84), Ui.dp(44), Gravity.BOTTOM | Gravity.START));
+        text = pill("Text");
+        text.setContentDescription("Text für den Fernseher eintippen");
+        PhoneLogin.tap(text, this::write);
+        f.addView(text, new FrameLayout.LayoutParams(Ui.dp(84), Ui.dp(44), Gravity.BOTTOM | Gravity.END));
         return f;
+    }
+
+    private View text;
+
+    /** Typing here instead of with the arrows: lands in the open field on the TV, else in its search. */
+    private void write() {
+        android.widget.EditText in = new android.widget.EditText(a);
+        in.setHint("z. B. ein Filmtitel");
+        in.setSingleLine(true);
+        in.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        in.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(200)});
+        FrameLayout box = new FrameLayout(a);
+        box.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(20), 0);
+        box.addView(in);
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Am Fernseher eintippen").setView(box).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Senden", (x, w) -> sendText(in.getText().toString())).create();
+        in.setOnEditorActionListener((v, act, e) -> { sendText(in.getText().toString()); dlg.dismiss(); return true; });
+        dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dlg.show();
+        in.requestFocus();
+    }
+
+    private void sendText(String t) {
+        if (t.trim().isEmpty()) return;
+        try { command("/Sessions/" + sessionId + "/Command", new JSONObject().put("Name", "SendString").put("Arguments", new JSONObject().put("String", t.trim())).toString()); } catch (org.json.JSONException ignored) {}
     }
 
     private void key(String name) {
@@ -566,6 +596,7 @@ final class PhoneRemote extends Screen {
         }
         sessionId = se.optString("Id", sessionId);
         canPad = String.valueOf(se.opt("SupportedCommands")).contains("\"MoveUp\"");
+        text.setVisibility(String.valueOf(se.opt("SupportedCommands")).contains("\"SendString\"") ? VISIBLE : GONE);
         JSONObject np = se.optJSONObject("NowPlayingItem");
         if (np == null) {
             enable(false);
@@ -682,7 +713,7 @@ final class PhoneRemote extends Screen {
     private final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
     private boolean live = true; // false = nothing is playing on the device: no commands
     private void command(String path, String body) {
-        if (!live && !path.contains("/Command/")) return; // volume and arrows also work while nothing runs
+        if (!live && !path.contains("/Command/") && (body == null || !body.contains("\"SendString\""))) return; // volume, arrows and typing also work while nothing runs
         pending.incrementAndGet();
         cmd.execute(() -> {
             try { jf.http("POST", path, body, 6000); }

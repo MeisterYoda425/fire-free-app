@@ -44,6 +44,8 @@ interface Nav {
     void showOverlay(Overlay o);
     void closeOverlay();
     void openSearch();
+    /** The search with this text already typed in. */
+    default void searchFor(String text) {}
     void addServer();
 }
 

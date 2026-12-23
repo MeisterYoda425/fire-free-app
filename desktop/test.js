@@ -18,6 +18,12 @@ assert.deepStrictEqual([...s].sort(), ['s1', 's2', 's3', 's4', 's5']); assert.de
 
 assert.strictEqual(L.noKey('/v/master.m3u8?ApiKey=abc&x=1'), '/v/master.m3u8?x=1'); assert.strictEqual(L.noKey('/v?x=1&api_key=abc'), '/v?x=1'); assert.strictEqual(L.noKey('/v?x=1&ApiKey=a&y=2'), '/v?x=1&y=2');
 assert.strictEqual(L.noKey('/v?api_key=abc'), '/v');
+{
+  const x = L.ass(['[Script Info]', 'PlayResX: 1000', 'PlayResY: 500', 'Format: Name, Fontsize, Alignment', 'Style: Oben,20,8', 'Style: Unten,20,2', '[Events]', 'Format: Layer, Start, End, Style, Text',
+    'Dialogue: 0,0:01:02.50,0:01:04.00,Unten,{\\i1}Hallo{\\i0}, du\\Nda <3', 'Dialogue: 1,0:01:02.50,0:01:04.00,Unten,Hallo, du\\Nda <3', 'Dialogue: 0,0:00:01.00,0:00:02.00,Oben,Schild',
+    'Dialogue: 0,0:00:03.00,0:00:04.00,Unten,{\\pos(500,250)}Mitte', 'Dialogue: 0,0:00:03.00,0:00:04.00,Unten,{\\p1}m 0 0 l 1 1', 'Comment: 0,0:00:03.00,0:00:04.00,Unten,nein'].join('\r\n'));
+  assert.strictEqual(x, 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000 line:5%\nSchild\n\n00:00:03.000 --> 00:00:04.000 line:50% position:50%\nMitte\n\n00:01:02.500 --> 00:01:04.000\nHallo, du\nda &lt;3\n');
+}
 const ma = L.m3u8('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="hvc1.1,mp4a.40.2"\nmain.m3u8?ApiKey=q&a=1\n', 'http://h/videos/1/master.m3u8'); assert.deepStrictEqual([ma.codecs, ma.url], ['hvc1.1,mp4a.40.2', 'http://h/videos/1/main.m3u8?a=1']);
 const me = L.m3u8('#EXTM3U\n#EXT-X-MAP:URI="hls1/main/-1.mp4?ApiKey=q"\n#EXTINF:6.0,\nhls1/main/0.mp4\n#EXTINF:3.5, nodesc\nhls1/main/1.mp4\n#EXT-X-ENDLIST', 'http://h/videos/1/main.m3u8');
 assert.deepStrictEqual([me.init, me.segs.length, me.segs[1].start, me.duration], ['http://h/videos/1/hls1/main/-1.mp4', 2, 6, 9.5]);

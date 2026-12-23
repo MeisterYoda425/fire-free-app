@@ -138,7 +138,8 @@ const Remote = {
     // arrows for the TV: by themselves while nothing plays, else on demand
     let can = false, arrows = false;
     const way = (n, label, k) => { const b = icon(n, label, () => cmd(k)); b.classList.add(k); return b; };
-    const pad = h('div', {className: 'pad', hidden: true}, way('up', 'Hoch', 'MoveUp'), way('up', 'Links', 'MoveLeft'), h('button', {className: 'ok', onclick: () => cmd('Select')}, 'OK'), way('up', 'Rechts', 'MoveRight'), way('up', 'Runter', 'MoveDown'), h('button', {className: 'pill Back', onclick: () => cmd('Back')}, 'Zurück'));
+    const pad = h('div', {className: 'pad', hidden: true}, way('up', 'Hoch', 'MoveUp'), way('up', 'Links', 'MoveLeft'), h('button', {className: 'ok', onclick: () => cmd('Select')}, 'OK'), way('up', 'Rechts', 'MoveRight'), way('up', 'Runter', 'MoveDown'), h('button', {className: 'pill Back', onclick: () => cmd('Back')}, 'Zurück'),
+      h('button', {className: 'pill Text', title: 'Text für den Fernseher eintippen', onclick: () => enter('Am Fernseher eintippen', {hint: 'z. B. ein Filmtitel', max: 200, yes: 'Senden'}, t => cmd('SendString', {String: t}))}, 'Text'));
     const cross = pill('Steuerkreuz', () => { arrows = !arrows; shape(); }), shape = () => { const on = can && (arrows || !item); pad.hidden = !on; art.hidden = !item || on; cross.hidden = !can || !item; cross.classList.toggle('on', on); };
     const d = panel('Fernbedienung', pad, art, name, sub, h('div', {className: 'line'}, t0, bar, t1), keys, h('div', {className: 'line center'}, icon('quiet', 'Leiser', () => cmd('VolumeDown')), vol, h('span', {className: 'mute'}, 'Lautstärke'), icon('loud', 'Lauter', () => cmd('VolumeUp'))), tracks,
       h('div', {className: 'head'}, cross, pill('Anderes Gerät', async () => { d.close(); this.choose(true); }), pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));

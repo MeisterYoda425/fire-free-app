@@ -50,6 +50,10 @@ final class SearchView extends Screen implements Zoner.Host {
     private final Page page;
     private final Header header;
     private final EditText input;
+
+    /** Text typed on the phone. */
+    void type(String text) { input.setText(text); input.setSelection(input.length()); }
+
     private final LinearLayout box;
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), fieldZone = new Zoner.Zone("field"), listZone = new Zoner.Zone("list");
     private final Zoner.Zone chipZone = new Zoner.Zone("chips"); // recent searches / result filter (a row between the field and the list)

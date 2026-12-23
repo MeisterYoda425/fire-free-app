@@ -68,7 +68,7 @@ public final class PhoneActivity extends Activity implements Nav {
             P.top = in.getSystemWindowInsetTop();
             boolean kb = in.getSystemWindowInsetBottom() > Ui.dp(160); // keyboard open: hide bar + mini instead of lifting them over it
             if (!kb) P.bottom = in.getSystemWindowInsetBottom();
-            if (!built) { built = true; build(); openFromNotification(getIntent()); Handoff.openPending(this); } else placeBottom();
+            if (!built) { built = true; build(); shortcuts(); openFromNotification(getIntent()); Handoff.openPending(this); } else placeBottom();
             if (kb != keyboard) { keyboard = kb; chrome(chromeOn); }
             return in.consumeSystemWindowInsets();
         });
@@ -302,6 +302,26 @@ public final class PhoneActivity extends Activity implements Nav {
         if (built) openFromNotification(i);
     }
 
+    /** Long press on the app icon. */
+    private void shortcuts() {
+        if (android.os.Build.VERSION.SDK_INT < 25) return;
+        String[][] l = {{"search", "Suche"}, {"remote", "Fernbedienung"}, {"downloads", "Downloads"}};
+        View[] ico = {new Ico(this, Ico.SEARCH, 24), new PhoneNowIcon(this, PhoneNowIcon.CAST, 24), new Ico(this, Ico.DOWN, 24)};
+        java.util.List<android.content.pm.ShortcutInfo> out = new java.util.ArrayList<>();
+        for (int k = 0; k < l.length; k++) {
+            int n = Ui.dp(48);
+            View v = ico[k];
+            v.setBackground(Ui.oval(0xFF1A1A1E, 0, 0));
+            v.measure(View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY));
+            v.layout(0, 0, n, n);
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
+            v.draw(new android.graphics.Canvas(b));
+            out.add(new android.content.pm.ShortcutInfo.Builder(this, l[k][0]).setShortLabel(l[k][1]).setRank(k).setIcon(android.graphics.drawable.Icon.createWithBitmap(b))
+                    .setIntent(new android.content.Intent(android.content.Intent.ACTION_VIEW, null, this, PhoneActivity.class).putExtra("go", l[k][0])).build());
+        }
+        try { getSystemService(android.content.pm.ShortcutManager.class).setDynamicShortcuts(out); } catch (RuntimeException ignored) {} // some launchers refuse
+    }
+
     private void openFromNotification(android.content.Intent i) {
         if (i == null || !jf.connected()) return;
         if (MainActivity.OPEN.equals(i.getAction())) { // another app opens a title
@@ -312,6 +332,11 @@ public final class PhoneActivity extends Activity implements Nav {
             else openDetail(id);
             return;
         }
+        String go = i.getStringExtra("go"); // long press on the app icon
+        i.removeExtra("go");
+        if ("search".equals(go)) openSearch();
+        else if ("remote".equals(go)) PhoneRemote.open(this);
+        else if ("downloads".equals(go)) push(new PhoneDownloads(this, null));
         if (!i.getBooleanExtra("openNowPlaying", false)) return;
         i.removeExtra("openNowPlaying"); // once: a later recreate must not open it again
         openNowPlaying();
