@@ -25,7 +25,7 @@ final class TvKeyboard {
     private static final String[] LETTERS = {"1234567890ß", "qwertzuiopü", "asdfghjklöä", "yxcvbnm,.-@"};
     private static final String[] SIGNS = {"1234567890°", "!?\"§$%&/()=", "+*#'~:;_<>|", "[]{}\\^`´€@…"};
     private static final String[] DIGITS = {"123", "456", "789", "0"};
-    private static final int GAP = 8, KEY_W = (Ui.W - 2 * Dim.EDGE - 10 * GAP) / 11, KEY_H = 40; // 11 keys from page edge to page edge
+    private static final int KEY_W = 56, KEY_H = 36, GAP = 4;
 
     private final Activity act;
     private final EditText in;
@@ -65,9 +65,8 @@ final class TvKeyboard {
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setPadding(0, Ui.dp(44), 0, Ui.dp(24));
-        android.graphics.drawable.GradientDrawable fade = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0, 0xF0000000, 0xFF000000, 0xFF000000});
-        panel.setBackground(fade); // the page runs out into black, no box around the keys
+        panel.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+        panel.setBackground(Glass.menu(30)); // one frame like the bar at the top, the keys inside have none
         line = Ui.text(a, "", Dim.T_ROW, Ui.TEXT, Ui.MEDIUM);
         line.setSingleLine(true);
         line.setEllipsize(TextUtils.TruncateAt.START); // the end is where the typing happens
@@ -89,10 +88,15 @@ final class TvKeyboard {
         d.setContentView(panel);
         Window w = d.getWindow();
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); // null would make the corners black
-        w.setLayout(-1, -2);
+        w.setFormat(android.graphics.PixelFormat.TRANSLUCENT); // the theme's window is opaque: black corners
+        w.setLayout(-2, -2);
         w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        WindowManager.LayoutParams p = w.getAttributes();
+        p.y = Ui.dp(20);
+        w.setAttributes(p);
         this.done = done;
+        in.setSelection(in.length());
         fill();
         show();
         d.setOnDismissListener(x -> { if (open == this) open = null; });
@@ -125,10 +129,12 @@ final class TvKeyboard {
         if (!digits) {
             key(l, caps ? "abc" : "ABC", 1.5f, () -> { caps = !caps; signs = false; again(0); });
             key(l, signs ? "abc" : "#+=", 1.5f, () -> { signs = !signs; caps = false; again(1); });
-            key(l, "Leerzeichen", 3, () -> type(" "));
+            key(l, "←", 1, () -> move(-1)).setContentDescription("Im Text nach links");
+            key(l, "→", 1, () -> move(1)).setContentDescription("Im Text nach rechts");
+            key(l, "Leerzeichen", 2, () -> type(" "));
         }
-        key(l, "Löschen", 2.5f, this::delete).setOnLongClickListener(v -> { in.setText(""); show(); return true; });
-        key(l, "Fertig", 2.5f, this::finish);
+        key(l, "Löschen", digits ? 2.5f : 2, this::delete).setOnLongClickListener(v -> { in.setText(""); show(); return true; });
+        key(l, "Fertig", digits ? 2.5f : 2, this::finish);
     }
 
     private void again(int focus) {
@@ -153,9 +159,9 @@ final class TvKeyboard {
         TextView t = Ui.text(act, label, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setFocusable(true);
-        t.setBackground(Glass.pill(KEY_H));
+        if (android.os.Build.VERSION.SDK_INT >= 26) t.setDefaultFocusHighlightEnabled(false); // else a grey shade stays for a moment
         t.setOnFocusChangeListener((v, f) -> {
-            t.setBackground(f ? Ui.box(0xFFFFFFFF, KEY_H / 2f, 0, 0) : Glass.pill(KEY_H));
+            t.setBackground(f ? Ui.box(0xFFFFFFFF, KEY_H / 2f, 0, 0) : null);
             t.setTextColor(f ? 0xFF000000 : Ui.TEXT);
         });
         t.setOnClickListener(v -> r.run());
@@ -165,23 +171,34 @@ final class TvKeyboard {
         return t;
     }
 
+    private int at() { return Math.max(0, Math.min(in.getSelectionEnd(), in.length())); }
+
+    private void move(int by) {
+        Editable t = in.getText();
+        in.setSelection(by < 0 ? TextUtils.getOffsetBefore(t, at()) : TextUtils.getOffsetAfter(t, at()));
+        show();
+    }
+
     private void type(String s) {
-        in.getText().append(s);
+        int i = at();
+        in.getText().insert(i, s);
+        in.setSelection(Math.min(i + s.length(), in.length())); // a length limit may have refused it
         show();
     }
 
     private void delete() {
         Editable t = in.getText();
-        if (t.length() > 0) t.delete(TextUtils.getOffsetBefore(t, t.length()), t.length());
+        int i = at();
+        if (i > 0) t.delete(TextUtils.getOffsetBefore(t, i), i);
         show();
     }
 
     private void show() {
         CharSequence t = in.getText();
         boolean none = t.length() == 0;
-        line.setText(none ? in.getHint() : in.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod ? "•".repeat(t.length()) : t);
+        String x = in.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod ? "•".repeat(t.length()) : t.toString();
+        line.setText(none ? in.getHint() : x.substring(0, at()) + "|" + x.substring(at()));
         line.setTextColor(none ? Ui.INK3 : Ui.TEXT);
-        in.setSelection(t.length());
     }
 
     private void finish() {
