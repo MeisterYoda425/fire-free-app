@@ -175,6 +175,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private boolean lostByFocus;
     private int flashGen;
     private List<PlayerLogic.Cue> cues;
+    private List<PlayerLogic.Cue> echo;  // "Was hat er gesagt?": subtitles only for the part heard twice
+    private String echoFor = "";         // item and track they were asked for
+    private long echoUntil = -1;
     private Jf.Item next;
     // trickplay / chapter pictures while scrubbing
     private Trickplay trick;
@@ -992,6 +995,11 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 skipIdx = -1;
             });
         });
+        if (i.episode && i.seriesId != null && i.posTicks == 0) bg(() -> {
+            org.json.JSONObject o = pb.previousEpisode(i.seriesId, id), u = o == null ? null : o.optJSONObject("UserData");
+            if (u != null && !o.optString("Overview").isEmpty() && PlayerLogic.recapDue(u.optBoolean("Played"), u.optString("LastPlayedDate"), System.currentTimeMillis()))
+                ui.post(() -> { if (!left && id.equals(itemId)) showRecap(o); });
+        });
         if (i.episode && i.seriesId != null) {
             bg(() -> {
                 Jf.Item n = pb.nextEpisode(i.seriesId, id);
@@ -1540,7 +1548,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (episodes != null) { final View ev = episodes.view; ui.postDelayed(() -> root.removeView(ev), 300); episodes = null; } // the next item builds its own sheet
         if (trick != null) { trick.close(); trick = null; }
         osd.hidePreview();
-        info = null; plan = null; next = null; cues = null;
+        info = null; plan = null; next = null; cues = null; echo = null; echoFor = ""; echoUntil = -1;
+        hideRecap();
         osd.setNext(false);
         subSel = -1; audioSel = -1; burnedSub = false;
         opts.audioIndex = -1; opts.subtitleIndex = -1;
@@ -1583,6 +1592,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     };
 
     private void updateSubtitle(long pos) {
+        if (pos >= echoUntil) echoUntil = -1;
+        List<PlayerLogic.Cue> cues = this.cues != null ? this.cues : subSel < 0 && echoUntil >= 0 ? echo : null;
         int i = cues == null ? -1 : PlayerLogic.cueAt(cues, pos - subOffset);
         if (i == lastCue || lastCue == -3 && i < 0) return; // -3: the style sample stays for its 2.5 s
         lastCue = i;
@@ -1663,6 +1674,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (eng == null || !prepared) return;
         long base = pendingMs >= 0 ? pendingMs : posMs();
         pendingMs = PlayerLogic.clampSeek(base, deltaMs, durMs());
+        if (deltaMs == -10_000 && subSel < 0 && prefFlag(PhoneSettings.ECHO, true)) { echoUntil = Math.max(echoUntil, base); fetchEcho(); }
         if (!inPip) { osd.show(); osd.update(pendingMs, durMs(), speed); } // PiP buttons: no OSD in the small window
         ui.removeCallbacks(applySeek);
         ui.postDelayed(applySeek, SEEK_DELAY_MS); // one seek after the key stops repeating: HLS seeks would pile up
@@ -1778,7 +1790,17 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (kind == PlayerOsd.MORE) { moreMenu(); return; }
         if (kind == PlayerOsd.SLEEP) { sleepMenu(); return; }
         if (kind == PlayerOsd.CHAPTERS) {
-            head = "Kapitel";
+            head = "Kapitel und Szenen";
+            final String sk = "scenes_" + itemId, saved = jf.prefs.getString(sk, "");
+            final long here = posMs();
+            final String after = PlayerLogic.toggleScene(saved, here);
+            final boolean gone = after.length() < saved.length();
+            rows.add(PlayerOsd.Row.item(gone ? "Gemerkte Szene entfernen" : "Diese Szene merken", PlayerLogic.fmt(here), false, () -> {
+                jf.prefs.edit().putString(sk, after).apply();
+                flash(gone ? "Szene entfernt" : "Szene gemerkt");
+            }));
+            for (long ms : PlayerLogic.scenes(saved)) rows.add(PlayerOsd.Row.item("Gemerkte Szene", PlayerLogic.fmt(ms), false, () -> { osd.show(); seekTo(ms); }));
+            int marks = rows.size();
             long[] t = new long[info.chapters.size()];
             for (int i = 0; i < t.length; i++) t[i] = info.chapters.get(i).ticks;
             int cur = PlayerLogic.chapterAt(t, posMs() * PlayerLogic.TICKS_PER_MS);
@@ -1789,8 +1811,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 r.thumb = img == null ? "" : img;
                 rows.add(r);
             }
-            sel = cur;
-            if (rows.isEmpty()) { rows.add(PlayerOsd.Row.item("Keine Kapitel", null, false, null)); }
+            sel = cur < 0 ? 0 : marks + cur;
         } else if (kind == PlayerOsd.VOLUME) {
             volumeMenu();
             return;
@@ -1920,7 +1941,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     /** "Mehr": chapters, quality, sleep timer, stream info, picture size, volume. */
     private void moreMenu() {
         List<PlayerOsd.Row> rows = new ArrayList<>();
-        if (!info.chapters.isEmpty()) rows.add(sub("Kapitel", String.valueOf(info.chapters.size()), () -> menu(PlayerOsd.CHAPTERS)));
+        rows.add(sub("Kapitel und Szenen", info.chapters.isEmpty() ? null : String.valueOf(info.chapters.size()), () -> menu(PlayerOsd.CHAPTERS)));
         String q = plan.local ? "Offline" : quality == 0 ? "Automatisch" : quality == 1 ? "Original" : qualityHeight(quality) + "p";
         rows.add(sub("Qualität", q, () -> menu(PlayerOsd.QUALITY)));
         rows.add(sub("Einschlaftimer", sleepLabel(), () -> menu(PlayerOsd.SLEEP)));
@@ -2286,9 +2307,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         final String file = path;
         bg(() -> {
             try {
-                List<PlayerLogic.Cue> c = file != null
-                        ? PlayerLogic.parseSrt(new String(java.nio.file.Files.readAllBytes(new java.io.File(file).toPath()), java.nio.charset.StandardCharsets.UTF_8))
-                        : pb.subtitle(id, pl, index);
+                List<PlayerLogic.Cue> c = loadCues(id, pl, index, file);
                 ui.post(() -> { if (!left && subSel == index && id.equals(itemId)) { cues = c; lastCue = -2; } });
             } catch (Exception e) {
                 Log.w(TAG, "subtitle: " + e.getMessage());
@@ -2296,6 +2315,68 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             }
         });
     }
+
+    private List<PlayerLogic.Cue> loadCues(String id, Playback.Plan pl, int index, String file) throws Exception {
+        return file != null
+                ? PlayerLogic.parseSrt(new String(java.nio.file.Files.readAllBytes(new java.io.File(file).toPath()), java.nio.charset.StandardCharsets.UTF_8))
+                : pb.subtitle(id, pl, index);
+    }
+
+    private void fetchEcho() {
+        final Playback.Plan pl = plan;
+        if (pl == null) return;
+        String spoken = pl.audio.isEmpty() ? null : pl.audio.get(0).lang;
+        for (Playback.Stream s : pl.audio) if (audioSel >= 0 ? s.index == audioSel : s.isDefault) { spoken = s.lang; break; }
+        List<String> langs = new ArrayList<>(), titles = new ArrayList<>();
+        List<Boolean> forced = new ArrayList<>(), text = new ArrayList<>();
+        for (Playback.Stream s : pl.subs) { langs.add(s.lang); titles.add(s.title); forced.add(s.forced); text.add(s.text); }
+        int k = PlayerLogic.echoSubtitle(langs, forced, text, titles, spoken);
+        if (k < 0) return;
+        final Playback.Stream s = pl.subs.get(k);
+        final String id = itemId, key = id + ":" + s.index;
+        if (key.equals(echoFor)) return;
+        echoFor = key;
+        echo = null;
+        bg(() -> {
+            try {
+                List<PlayerLogic.Cue> c = loadCues(id, pl, s.index, s.path);
+                ui.post(() -> { if (!left && key.equals(echoFor)) { echo = c; lastCue = -2; } });
+            } catch (Exception e) {
+                Log.w(TAG, "echo: " + e.getMessage());
+                ui.post(() -> { if (key.equals(echoFor)) echoFor = ""; }); // the next jump back asks again
+            }
+        });
+    }
+
+    /** "Zuletzt passiert": what happened in the episode before, for whoever comes back after weeks. Takes no focus and leaves by itself. */
+    private void showRecap(org.json.JSONObject o) {
+        if (inPip || recap != null) return;
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(Ui.dp(18), Ui.dp(14), Ui.dp(18), Ui.dp(16));
+        v.setBackground(Glass.menu(16));
+        v.addView(Ui.text(this, "Zuletzt passiert", Dim.T_CAPTION, Ui.TEXT2, Ui.MEDIUM));
+        TextView name = Ui.text(this, "S" + o.optInt("ParentIndexNumber") + " F" + o.optInt("IndexNumber") + " · " + o.optString("Name"), Dim.T_BODY, Ui.TEXT, Ui.BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.addView(name);
+        TextView t = Ui.text(this, o.optString("Overview"), Dim.T_META, Ui.TEXT, Ui.REGULAR);
+        t.setMaxLines(6);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = Ui.dp(6);
+        v.addView(t, tl);
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(Ui.dp(360), -2, Gravity.TOP | Gravity.END);
+        l.topMargin = l.rightMargin = Ui.dp(touch ? 64 : Dim.EDGE);
+        root.addView(v, root.indexOfChild(osd.view), l);
+        recap = v;
+        v.setAlpha(0);
+        v.animate().alpha(1).setDuration(250).start();
+        ui.postDelayed(() -> { if (recap == v) hideRecap(); }, 15_000);
+    }
+
+    private View recap;
+    private void hideRecap() { if (recap != null) { root.removeView(recap); recap = null; } }
 
     /** A short message in the middle (3 s), over the picture. */
     private void flash(String t) {

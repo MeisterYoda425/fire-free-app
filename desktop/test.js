@@ -18,6 +18,19 @@ assert.deepStrictEqual([...s].sort(), ['s1', 's2', 's3', 's4', 's5']); assert.de
 
 assert.strictEqual(L.noKey('/v/master.m3u8?ApiKey=abc&x=1'), '/v/master.m3u8?x=1'); assert.strictEqual(L.noKey('/v?x=1&api_key=abc'), '/v?x=1'); assert.strictEqual(L.noKey('/v?x=1&ApiKey=a&y=2'), '/v?x=1&y=2');
 assert.strictEqual(L.noKey('/v?api_key=abc'), '/v');
+{ // arrow keys: two rows of cards, the second one shifted
+  const r = (left, top, w = 100, h = 50) => ({left, top, right: left + w, bottom: top + h}), l = [r(0, 0), r(110, 0), r(220, 0), r(60, 100), r(170, 100), r(0, 300)];
+  assert.strictEqual(L.near(l[0], l.map((x, i) => i ? x : r(-999, -999)), 'ArrowRight'), 1); assert.strictEqual(L.near(l[2], l.slice(0, 2), 'ArrowLeft'), 1);
+  assert.strictEqual(L.near(l[2], l, 'ArrowDown'), 4); assert.strictEqual(L.near(l[4], l, 'ArrowDown'), 5); assert.strictEqual(L.near(l[3], l, 'ArrowUp'), 1); assert.strictEqual(L.near(l[5], l, 'ArrowDown'), -1); assert.strictEqual(L.near(l[2], l.slice(3), 'ArrowRight'), -1);
+}
+assert.deepStrictEqual(L.scene(undefined, 9.4), [9]); assert.deepStrictEqual(L.scene([9], 2), [2, 9]); assert.deepStrictEqual(L.scene([2, 9], 10), [2]);
+{
+  const s = (Index, Language, x) => ({Type: 'Subtitle', Index, Language, DeliveryMethod: 'External', ...x}), a = {Type: 'Audio', Index: 1, Language: 'eng'};
+  assert.strictEqual(L.echo([a, s(2, 'eng', {DisplayTitle: 'Signs & Songs'}), s(3, 'ger'), s(4, 'eng')], 1).Index, 4);
+  assert.strictEqual(L.echo([a, s(3, 'ger'), s(4, 'eng', {DeliveryMethod: 'Encode'})], 1).Index, 3); assert.strictEqual(L.echo([a, s(4, 'eng', {IsForced: true})], 1), null);
+  const e = (Played, d) => ({Overview: 'x', UserData: {Played, LastPlayedDate: d}}), now = Date.parse('2026-12-23T00:00:00Z');
+  assert.ok(L.recapDue(e(true, '2026-12-01T00:00:00Z'), now)); assert.ok(!L.recapDue(e(true, '2026-12-20T00:00:00Z'), now)); assert.ok(!L.recapDue(e(true), now)); assert.ok(!L.recapDue(undefined, now)); assert.ok(!L.recapDue(e(false, '2026-12-01T00:00:00Z'), now));
+}
 {
   const x = L.ass(['[Script Info]', 'PlayResX: 1000', 'PlayResY: 500', 'Format: Name, Fontsize, Alignment', 'Style: Oben,20,8', 'Style: Unten,20,2', '[Events]', 'Format: Layer, Start, End, Style, Text',
     'Dialogue: 0,0:01:02.50,0:01:04.00,Unten,{\\i1}Hallo{\\i0}, du\\Nda <3', 'Dialogue: 1,0:01:02.50,0:01:04.00,Unten,Hallo, du\\Nda <3', 'Dialogue: 0,0:00:01.00,0:00:02.00,Oben,Schild',

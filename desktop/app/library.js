@@ -31,11 +31,16 @@ async function itemMenu(i) {
   menu(i.SeriesName || i.Name, i.SeriesName ? sub(i) : String(i.ProductionYear || ''), [[at(i) ? 'Fortsetzen' : 'Abspielen', () => playNow(i)], at(i) > 0 && ['Von vorn', () => Video.play(i, 0)], i.Type !== 'MusicVideo' && ['Details', () => open(i.Type === 'Episode' ? {Id: i.SeriesId} : i)],
     favRow(i), /^(Movie|Series)$/.test(i.Type) && [u.Likes ? 'Aus „Später ansehen“ entfernen' : 'Später ansehen', async () => { if (await setLater(i, !u.Likes)) route(); }], u.Played ? ['Als ungesehen markieren', seen(false)] : ['Als gesehen markieren', seen(true)],
     at(i) > 0 && ['Aus Weiterschauen entfernen', async () => { if (await change('POST', `/UserItems/${i.Id}/UserData?userId=${S.user}`, 'Aus Weiterschauen entfernt', {PlaybackPositionTicks: 0})) route(); }],
-    i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit]);
+    i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit && /^(Movie|Series)$/.test(i.Type) && ['Zur Sammlung hinzufügen', () => toCollection(i)], edit]);
 }
 /** "Später ansehen" is Jellyfin's like, as on phone and TV. */
 const setLater = (i, on) => change(on ? 'POST' : 'DELETE', `/UserItems/${i.Id}/Rating?userId=${S.user}${on ? '&likes=true' : ''}`, on ? 'Für später gemerkt' : 'Von der Liste genommen');
 
+async function toCollection(i) {
+  const l = await items(`includeItemTypes=BoxSet&${byName}`).catch(() => null); if (!l) return failed();
+  menu('Zur Sammlung hinzufügen', i.Name, [['Neue Sammlung', () => enter('Neue Sammlung', {hint: 'Name der Sammlung', yes: 'Erstellen'}, n => change('POST', `/Collections?name=${encodeURIComponent(n)}&ids=${i.Id}`, `„${n}“ erstellt`)), 'ok'],
+    ...l.map(b => [b.Name, () => change('POST', `/Collections/${b.Id}/Items?ids=${i.Id}`, `Zu „${b.Name}“ hinzugefügt`)])]);
+}
 async function toPlaylist(ids) {
   const fresh = () => enter('Neue Playlist', {hint: 'Name der Playlist', yes: 'Erstellen'}, async n => { const r = await change('POST', '/Playlists', null, {Name: n, UserId: S.user, MediaType: 'Audio', Ids: ids.slice(0, 100)}); if (r && await into(r.Id, ids.slice(100))) { pages.ix = null; toast(`„${n}“ erstellt`); if (location.hash.includes('Playlists')) route(); } });
   const into = async (id, l) => { for (let k = 0; k < l.length; k += 100) if (!await change('POST', `/Playlists/${id}/Items?userId=${S.user}&ids=${l.slice(k, k + 100)}`)) return false; return true; };
@@ -140,9 +145,15 @@ const Remote = {
     const way = (n, label, k) => { const b = icon(n, label, () => cmd(k)); b.classList.add(k); return b; };
     const pad = h('div', {className: 'pad', hidden: true}, way('up', 'Hoch', 'MoveUp'), way('up', 'Links', 'MoveLeft'), h('button', {className: 'ok', onclick: () => cmd('Select')}, 'OK'), way('up', 'Rechts', 'MoveRight'), way('up', 'Runter', 'MoveDown'), h('button', {className: 'pill Back', onclick: () => cmd('Back')}, 'Zurück'),
       h('button', {className: 'pill Text', title: 'Text für den Fernseher eintippen', onclick: () => enter('Am Fernseher eintippen', {hint: 'z. B. ein Filmtitel', max: 200, yes: 'Senden'}, t => cmd('SendString', {String: t}))}, 'Text'));
+    const here = pill('Hierher holen', async () => { // goes on where the other device is
+      const i = item, t = pos(); if (!i) return;
+      const x = await api(`/Items/${i.Id}?userId=${S.user}`).catch(() => null); if (!x) return toast('Das hat nicht geklappt.');
+      send('Playing/Stop'); d.close();
+      if (i.MediaType === 'Video') Video.play(x, t); else { Music.start([x], 0); Music.a.currentTime = t; }
+    });
     const cross = pill('Steuerkreuz', () => { arrows = !arrows; shape(); }), shape = () => { const on = can && (arrows || !item); pad.hidden = !on; art.hidden = !item || on; cross.hidden = !can || !item; cross.classList.toggle('on', on); };
     const d = panel('Fernbedienung', pad, art, name, sub, h('div', {className: 'line'}, t0, bar, t1), keys, h('div', {className: 'line center'}, icon('quiet', 'Leiser', () => cmd('VolumeDown')), vol, h('span', {className: 'mute'}, 'Lautstärke'), icon('loud', 'Lauter', () => cmd('VolumeUp'))), tracks,
-      h('div', {className: 'head'}, cross, pill('Anderes Gerät', async () => { d.close(); this.choose(true); }), pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
+      h('div', {className: 'head'}, cross, here, pill('Anderes Gerät', async () => { d.close(); this.choose(true); }), pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
     d.classList.add('remote');
     d.onkeydown = e => {
       const f = {' ': toggle, ArrowLeft: () => seek(pos() - 10), ArrowRight: () => seek(pos() + 10), ArrowUp: () => cmd('VolumeUp'), ArrowDown: () => cmd('VolumeDown')}[e.key];
@@ -176,6 +187,7 @@ const Remote = {
         if (n && n.Type !== 'Audio') api(`/Items/${n.Id}?userId=${S.user}`).then(x => { if (item && item.Id === n.Id && d.isConnected) { fr = frames(n.Id, x.Trickplay); if (fr) fr.all(pos); } }).catch(() => {});
         art.classList.toggle('square', !!n && n.Type === 'Audio');
         for (const b of [...keys.children, bar]) b.disabled = !n;
+        here.hidden = !n || n.Type === 'TvChannel';
       }
       can = !!s && (s.SupportedCommands || (s.Capabilities || {}).SupportedCommands || []).includes('MoveUp'); shape();
       name.textContent = !s ? 'Nicht mehr erreichbar' : n ? n.Name : 'Es läuft nichts';

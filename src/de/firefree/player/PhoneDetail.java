@@ -579,6 +579,7 @@ final class PhoneDetail extends Screen {
             if (item.seasonId != null && !item.seasonId.isEmpty()) rows.add(new String[] {"Zur Staffel", "season"});
         }
         if (item != null) rows.add(new String[] {"Teilen", "share"});
+        if (item != null && admin && !item.isEpisode()) rows.add(new String[] {"Zur Sammlung hinzufügen", "collect"});
         if (item != null && admin) rows.add(new String[] {"Bearbeiten", "edit"});
         if (rows.isEmpty()) return;
         a.showOverlay(new Sheet(a, rows));
@@ -616,6 +617,7 @@ final class PhoneDetail extends Screen {
                     act.closeOverlay();
                     if ("local".equals(row[1])) ThemeMusic.watch(act, trailerId, 0);
                     else if ("share".equals(row[1])) share();
+                    else if ("collect".equals(row[1])) PhoneTrackMenu.pickCollection(act, item.id);
                     else if ("edit".equals(row[1])) ItemEdit.menu(act, item.id, item.name, item.type);
                     else if ("series".equals(row[1])) act.openDetail(item.seriesId);
                     else if ("season".equals(row[1])) act.openDetail(item.seriesId, item.seasonId);

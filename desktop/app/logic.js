@@ -197,6 +197,25 @@ const Logic = (() => {
     return {audio, sub: l.length ? best(l).Index : -1};
   }
 
+  /** Arrow keys: index of the box next to `a` in a direction, -1 = none. Sideways stays in the row; up and down take the nearest row, there the closest box. */
+  function near(a, boxes, key) {
+    const side = key === 'ArrowLeft' || key === 'ArrowRight', back = key === 'ArrowLeft' || key === 'ArrowUp', [s, e, t, b] = side ? ['left', 'right', 'top', 'bottom'] : ['top', 'bottom', 'left', 'right'];
+    const l = boxes.map((r, i) => ({i, r, gap: back ? a[s] - r[e] : r[s] - a[e], off: Math.abs((r[t] + r[b]) - (a[t] + a[b]))})).filter(x => x.gap > -4 && (!side || Math.min(a[b], x.r[b]) - Math.max(a[t], x.r[t]) > 2));
+    if (!l.length) return -1;
+    const first = l.reduce((x, y) => y.gap < x.gap ? y : x);
+    return side ? first.i : l.filter(x => x.r.top < first.r.bottom && x.r.bottom > first.r.top).reduce((x, y) => y.off < x.off ? y : x).i;
+  }
+
+  /** Remembered scenes (seconds, in order); within 5 s of a mark the same click takes it away again. */
+  const scene = (l, t) => { const rest = (l || []).filter(x => Math.abs(x - t) >= 5); return rest.length < (l || []).length ? rest : [...rest, Math.round(t)].sort((a, b) => a - b); };
+  /** Subtitle for "Was hat er gesagt?": full text in the spoken language, else German. */
+  function echo(streams, audio) {
+    const heard = streams.find(s => s.Type === 'Audio' && s.Index === audio) || {}, l = streams.filter(s => s.Type === 'Subtitle' && s.DeliveryMethod === 'External' && !s.IsForced && !/sign|song|forced|erzwungen/i.test((s.Title || '') + (s.DisplayTitle || '')));
+    return l.find(s => heard.Language && s.Language === heard.Language) || l.find(s => speaks(s, 'de')) || null;
+  }
+  /** "Zuletzt passiert": the episode before was seen two weeks ago or longer. */
+  const recapDue = (e, now) => { const u = (e || {}).UserData || {}; return !!(u.Played && e.Overview && now - Date.parse(u.LastPlayedDate) >= 14 * 864e5); };
+
   // ---- music
   /** Loudness: volume 0.05..1 from Jellyfin's gain in dB; loud songs get quieter, quiet ones stay (AudioLogic.gainFactor). mode: '' off, 'track', 'album' */
   function gain(t, mode) {
@@ -371,6 +390,6 @@ const Logic = (() => {
   /** Name of an item's own big front picture (derivatives are wave forms), or undefined. */
   const freeArt = m => (((m || {}).files || []).filter(f => /\.(jpe?g|png)$/i.test(f.name) && f.source === 'original' && !/thumb|spectrogram/i.test(f.name) && +f.size > 0 && +f.size < 1e7)
     .sort((a, b) => /cover|front|folder/i.test(b.name) - /cover|front|folder/i.test(a.name) || b.size - a.size)[0] || {}).name;
-  return {ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
+  return {near, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

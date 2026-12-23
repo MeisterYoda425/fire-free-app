@@ -66,6 +66,9 @@ final class PhoneSearch extends Screen {
                 Math.round(Color.blue(x) * (1 - t) + Color.blue(y) * t));
     }
 
+    /** Searches for a text that comes from somewhere else (a song kept from the radio). */
+    void type(String text) { input.setText(text); input.setSelection(input.length()); }
+
     PhoneSearch(PhoneActivity a) {
         super(a);
         this.a = a;

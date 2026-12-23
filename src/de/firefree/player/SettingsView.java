@@ -106,6 +106,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         choice("Audiosprache", () -> PhoneSettings.langLabel(jf.prefs.getString(PhoneSettings.AUDIO_LANG, "")), () -> pickLang(PhoneSettings.AUDIO_LANG, "Audiosprache"));
         choice("Untertitelsprache", () -> PhoneSettings.langLabel(jf.prefs.getString(PhoneSettings.SUB_LANG, "")), () -> pickLang(PhoneSettings.SUB_LANG, "Untertitelsprache"));
         toggle("Nächste Folge automatisch", PhoneSettings.AUTOPLAY_NEXT, true);
+        toggle("Untertitel beim Zurückspringen", PhoneSettings.ECHO, true);
         choice("Intro überspringen", () -> PhoneSettings.INTRO_NAMES[clamp(jf.prefs.getInt(PhoneSettings.SKIP_INTRO, 0), 2)],
                 () -> pickInt("Intro überspringen", PhoneSettings.INTRO_NAMES, null, PhoneSettings.SKIP_INTRO, 0));
 

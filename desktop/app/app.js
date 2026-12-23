@@ -30,11 +30,11 @@ function toast(s) { const t = document.getElementById('toast'); t.textContent = 
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.4.7', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.4.8', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
-const DEFAULTS = {updates: true, quality: 0, audio: '', subs: '', subLang: '', subSize: '', autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
+const DEFAULTS = {updates: true, quality: 0, audio: '', subs: '', subLang: '', subSize: '', echo: true, autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: ''};
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
 const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); };
 
@@ -302,6 +302,7 @@ const pages = {
         choice('subs', 'Untertitel', [['', 'Wie am Server eingestellt'], ['forced', 'Nur erzwungene'], ['always', 'Immer'], ['off', 'Aus']]),
         choice('subLang', 'Untertitelsprache', langs('Egal'), 'Gilt für „Nur erzwungene“ und „Immer“'),
         choice('subSize', 'Größe der Untertitel', [['s', 'Klein'], ['', 'Normal'], ['l', 'Groß'], ['xl', 'Sehr groß']]),
+        toggle('echo', 'Untertitel beim Zurückspringen', '10 Sekunden zurück zeigt für diese Stelle, was gesagt wurde'),
         toggle('autoplay', 'Nächste Folge automatisch', 'Am Ende einer Folge startet die nächste von allein'),
         toggle('still', '„Schaust du noch?“', 'Fragt nach vier Folgen ohne Tastendruck nach'),
         choice('intro', 'Intro überspringen', [['button', 'Knopf zeigen'], ['auto', 'Automatisch'], ['off', 'Aus']])),
@@ -453,8 +454,15 @@ size(0);
 const sizer = () => [icon('minus', 'Kleiner', () => size(-1)), h('output', {className: 'size', value: S.size + ' %'}), icon('plus', 'Größer', () => size(1))];
 /** Pauses everything after that many minutes, 0 = off. */
 function sleep(min) {
-  clearTimeout(sleep.t); sleep.min = min; sleep.end = false; sleep.at = Date.now() + min * 60000;
-  if (min) sleep.t = setTimeout(() => { sleep.min = 0; Music.pause(); if (Video.v) Video.v.pause(); }, min * 60000);
+  clearTimeout(sleep.t); clearInterval(sleep.soft); if (sleep.back) sleep.back(); sleep.min = min; sleep.end = false; sleep.at = Date.now() + min * 60000;
+  if (min) sleep.t = setTimeout(() => { // the last 30 seconds get quieter
+    const l = [...Music.els, Music.air, Video.v].filter(Boolean).map(e => [e, e.volume]); let n = 30;
+    sleep.back = () => { sleep.back = null; for (const [e, v] of l) e.volume = v; };
+    sleep.soft = setInterval(() => {
+      if (--n > 0) { for (const [e, v] of l) e.volume = v * n / 30; return; }
+      clearInterval(sleep.soft); sleep.min = 0; Music.pause(); if (Video.v) Video.v.pause(); sleep.back();
+    }, 1000);
+  }, min * 60000 - 30000);
 }
 sleep.min = 0;
 async function logout() { await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
@@ -520,6 +528,7 @@ async function route() {
     const el = await (Object.hasOwn(pages, name) && typeof pages[name] === 'function' ? pages[name] : pages.home)(...arg);
     if (g !== turn) return;
     page.replaceChildren(...el.filter(Boolean)); page.dataset.at = location.hash; scrollTo(0, old);
+    if (arrowed && !page.contains(document.activeElement) && !document.getElementById('top').contains(document.activeElement)) { const l = targets(page), o = spots[location.hash] || {n: 0}, x = o.t && l.find(y => y.textContent === o.t) || l[o.n] || l[0]; if (x) hop(x, o.n > 0); }
   } catch (e) {
     if (g === turn && S.token) page.replaceChildren(h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, e.status ? e.message : S.server), pill('Erneut versuchen', route, true), Offline.map.size > 0 && pill('Offline-Musik', () => { location.hash = '#/music/Offline'; })));
   }
@@ -527,7 +536,34 @@ async function route() {
 addEventListener('scroll', () => document.body.classList.toggle('down', scrollY > 60), {passive: true});
 addEventListener('hashchange', () => { if (Video.v) Video.close(); else route(); });
 addEventListener('pagehide', () => { if (Video.src) fetch(S.server + '/Sessions/Playing/Stopped', {method: 'POST', keepalive: true, headers: {Authorization: auth(), 'Content-Type': 'application/json'}, body: JSON.stringify(Video.state())}); });
+// ---- arrow keys: from card to card, as with a remote control
+let arrowed = false; const spots = {}; // spots: where the cursor was on a page, for the way back
+addEventListener('pointerdown', () => { arrowed = false; });
+const targets = z => [...z.querySelectorAll('button,a[href],input,select,textarea')].filter(x => !x.disabled && x.tabIndex >= 0 && !x.closest('.row-head,[inert]') && x.getClientRects().length && getComputedStyle(x).visibility !== 'hidden');
+function hop(x, up) {
+  arrowed = true; x.focus({preventScroll: true}); x.scrollIntoView({block: up ? 'center' : 'nearest', inline: 'nearest', behavior: 'smooth'});
+  const page = document.getElementById('page'); if (page.contains(x)) spots[location.hash] = {n: targets(page).indexOf(x), t: x.textContent};
+}
+function arrows(e) {
+  const k = e.key, up = k === 'ArrowUp' || k === 'ArrowDown', x = document.activeElement, one = id => document.getElementById(id), panel = [...document.querySelectorAll('dialog[open]')].pop(), film = !panel && Video.v;
+  if (!/^Arrow/.test(k) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || x.tagName === 'TEXTAREA' || !up && /^(INPUT|SELECT)$/.test(x.tagName) && !/^(checkbox|radio|button)$/.test(x.type)) return false;
+  if (film && !up && (!arrowed || !Video.box.contains(x) || Video.box.classList.contains('idle'))) return false; // sideways still jumps 10 seconds
+  const now = !one('now').hidden, zones = panel ? [panel] : film ? [Video.box] : now ? [one('now')] : [one('top'), one('page'), one('mini')], at = zones.findIndex(z => z.contains(x) && z !== x);
+  if (at < 0) { // nothing chosen yet: the first thing in view
+    const z = film ? null : zones[zones.length > 1 ? 1 : 0], l = film ? [Video.playB] : targets(z).filter(y => { const r = y.getBoundingClientRect(); return r.bottom > (zones.length > 1 ? 60 : 0) && r.top < innerHeight; });
+    if (!l.length) return false;
+    hop(l[0], false); return true;
+  }
+  const from = x.getBoundingClientRect(), pick = z => { const l = targets(z).filter(y => y !== x), i = Logic.near(from, l.map(y => y.getBoundingClientRect()), k); return l[i]; };
+  let to = pick(zones[at]);
+  if (!to && up) for (let i = at + (k === 'ArrowUp' ? -1 : 1); zones[i] && !to; i += k === 'ArrowUp' ? -1 : 1) if (!zones[i].hidden) to = pick(zones[i]);
+  if (to) hop(to, up && at === 1);
+  else if (film && k === 'ArrowUp') { arrowed = false; x.blur(); }
+  else return !up; // at the end the page itself scrolls on
+  return true;
+}
 addEventListener('keydown', e => {
+  if (arrows(e)) { e.preventDefault(); if (Video.v) Video.wake(); return; }
   if ((e.ctrlKey || e.metaKey) && /^[-+=0]$/.test(e.key)) { e.preventDefault(); return size(e.key === '0' ? null : e.key === '-' ? -1 : 1); }
   if (document.querySelector('dialog[open]')) return; // Escape closes the panel by itself
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return;
@@ -535,10 +571,10 @@ addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === 'f' || e.key === '/') { e.preventDefault(); location.hash = '#/search'; return; }
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { if (v) Video.toggle(); else if (Music.t) Music.toggle(); else return; }
   else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowRight') Music.next(); else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowLeft') Music.back();
-  else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') v.currentTime -= 10; else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
+  else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') Video.back(); else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
   else if (e.key === '?') keys(); else if (v && e.key === 'n') Video.playNext(); else if (v && (e.key === '<' || e.key === '>')) Video.faster(e.key === '>' ? 1 : -1); else if (v && e.key === 'p') Video.pip(); else if (v && e.key === 'i') Video.stats();
   else if (v && e.key === 'f') full(); else if (e.key === 'm') { const q = !m.muted; for (const x of [...Music.els, Music.air, v]) if (x) x.muted = q; }
-  else if (e.key === 'Escape') { if (v) { if (!document.fullscreenElement) Video.close(); } else Music.open(false); } else return;
+  else if (e.key === 'Escape') { if (v) { if (!document.fullscreenElement) Video.close(); } else if (!document.getElementById('now').hidden) Music.open(false); else if (arrowed && location.hash.length > 2 && location.hash !== '#/home') history.back(); else return; } else return;
   if (v) Video.wake();
   e.preventDefault();
 });

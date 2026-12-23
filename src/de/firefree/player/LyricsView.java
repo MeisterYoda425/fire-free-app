@@ -38,6 +38,18 @@ final class LyricsView extends View {
     /** Called with the song position (ms, lyric time) of a tapped / confirmed line. */
     interface Seek { void to(long ms); }
     Seek onSeek;
+    /** A line held for half a second (its index). */
+    java.util.function.IntConsumer onHold;
+    private boolean held;
+    private final Runnable hold = this::holdLine;
+
+    private void holdLine() {
+        int i = lineAtY(downY);
+        if (!touching || dragging || i < 0 || onHold == null) return;
+        held = true;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        onHold.accept(i);
+    }
     private float vel, downX, downY, lastY;
     private boolean touching, dragging;
     private long browseAt;
@@ -143,7 +155,9 @@ final class LyricsView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                touching = true; dragging = false; vel = 0; sel = -1;
+                touching = true; dragging = false; held = false; vel = 0; sel = -1;
+                removeCallbacks(hold);
+                postDelayed(hold, 500);
                 downX = e.getX(); downY = lastY = e.getY();
                 vt = VelocityTracker.obtain();
                 vt.addMovement(e);
@@ -159,6 +173,7 @@ final class LyricsView extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 touching = false;
+                removeCallbacks(hold);
                 browseAt = android.os.SystemClock.uptimeMillis();
                 if (vt != null) {
                     vt.addMovement(e);
@@ -167,7 +182,7 @@ final class LyricsView extends View {
                     vt.recycle();
                     vt = null;
                 }
-                if (e.getActionMasked() == MotionEvent.ACTION_UP && !dragging && Math.abs(e.getX() - downX) < slop) {
+                if (e.getActionMasked() == MotionEvent.ACTION_UP && !dragging && !held && Math.abs(e.getX() - downX) < slop) {
                     if (pill.contains(e.getX(), e.getY()) && pill.width() > 0) follow();
                     else {
                         int i = lineAtY(e.getY());
@@ -299,6 +314,9 @@ final class LyricsView extends View {
         invalidate();
         kick();
     }
+
+    /** The line under the TV's cursor, -1 = none. */
+    int selected() { return sel; }
 
     /** Index of the line shown as current, -1 before the first. */
     int line() { return cur; }

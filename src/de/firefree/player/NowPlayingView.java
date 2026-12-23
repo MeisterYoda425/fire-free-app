@@ -205,7 +205,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             @Override public boolean live() { return ap.playing(); }
         });
         lyr.setTv(true); // LCD TV: pure white sung line with glow, everything else small and dim
-        lyr.onSeek = ms -> ap.seekTo(Math.max(0, ms - lyricOffsetMs));
+        lineLoop = new LineLoop(ap, lyr, () -> lyricOffsetMs, m -> android.widget.Toast.makeText(a, m, android.widget.Toast.LENGTH_SHORT).show());
+        lyr.onSeek = ms -> { lineLoop.stop(); ap.seekTo(Math.max(0, ms - lyricOffsetMs)); };
         lyr.setVisibility(GONE);
         LayoutParams lyp = new LayoutParams(-1, -1);
         lyp.topMargin = Ui.dp(Dim.S3 + Dim.CTRL + Dim.S1); // starts below the tab row: lines fade out there instead of sliding under the tabs
@@ -251,6 +252,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private LinearLayout ex;
     private IconView heart, more;
     private final PhoneFav.Listener favL = id -> paintHeart();
+    private LineLoop lineLoop;
+    private boolean okDown, okLong; // OK on a line: short jumps there, held repeats it
     private boolean lyrBrowse;
 
     private IconView roundBtn(int kind, Runnable r) {
@@ -272,6 +275,19 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         heart.setColor(fav ? 0xFF1ED760 : 0xFFF0F0F2);
     }
 
+    /** Songs kept from the radio: OK searches for one or takes it off the list. */
+    private void keptSongs() {
+        List<Overlays.Row> rows = new ArrayList<>();
+        for (String s : RadioPlayer.kept(jf)) rows.add(new Overlays.Row(s, null, () -> {
+            List<Overlays.Row> o = new ArrayList<>();
+            o.add(Overlays.Row.head(s));
+            o.add(new Overlays.Row("In Fire Free suchen", null, () -> host.nav().searchFor(s)));
+            o.add(new Overlays.Row("Aus der Liste entfernen", null, () -> RadioPlayer.keep(jf, s, false)));
+            host.nav().showOverlay(Overlays.menu(act, host.nav(), o, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+        }));
+        host.nav().showOverlay(Overlays.menu(act, host.nav(), rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+    }
+
     /** "···": tempo, sound, sleep timer, lyrics offset, then the track menu (next, queue, album, artist, favourite, playlist, radio). */
     private void moreMenu() {
         AudioPlayer.Track t = ap.current();
@@ -282,6 +298,14 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         rows.add(new Overlays.Row("Klang", null, () -> AudioPanels.tvSound(act, ap)));
         rows.add(new Overlays.Row(m == 0 ? "Schlaftimer" : m == 1 ? "Schlaftimer · " + AudioLogic.clock(ap.sleepLeftMs() + 999) : "Schlaftimer · Ende des Titels", null, () -> AudioPanels.tvSleep(act, ap)));
         if (book || ext) { // audiobooks, radio, podcasts: no song actions
+            if (live) {
+                List<String> kept = RadioPlayer.kept(jf);
+                if (!kept.isEmpty()) rows.add(0, new Overlays.Row("Gemerkte Lieder", String.valueOf(kept.size()), this::keptSongs));
+                if (t.title != null && !t.title.isEmpty() && !t.title.equals(t.artist)) rows.add(0, new Overlays.Row("Lied merken", null, () -> {
+                    RadioPlayer.keep(jf, t.title, true);
+                    android.widget.Toast.makeText(act, "Lied gemerkt", android.widget.Toast.LENGTH_SHORT).show();
+                }));
+            }
             rows.add(0, Overlays.Row.head(t.title));
             host.nav().showOverlay(Overlays.menu(act, host.nav(), rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
             return;
@@ -896,7 +920,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     boolean handleKey(KeyEvent e) {
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        if (lyrBrowse && !lyr.browsing()) lyrBrowse = false; // 3 s idle: back to following the song
+        if (lyrBrowse && !lyr.browsing() && !okDown) lyrBrowse = false; // 3 s idle: back to following the song
         if (k == KeyEvent.KEYCODE_BACK) {
             if (down) {
                 backDown = true;
@@ -920,11 +944,16 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             default:
         }
         if (lyrBrowse && (Dpad.isArrow(k) || Press.isOk(k))) { // lyrics: UP/DOWN move the line cursor, OK seeks, LEFT / UP at the top leave
+            if (Press.isOk(k)) {
+                if (down && e.getRepeatCount() == 0) { okDown = true; okLong = false; }
+                else if (down) { if (okDown && !okLong && lyr.selected() >= 0) { okLong = true; lineLoop.toggle(lyr.selected(), ""); lyr.follow(); } }
+                else { if (okDown && !okLong) lyr.key(KeyEvent.KEYCODE_DPAD_CENTER); okDown = false; lyrBrowse = false; }
+                return true;
+            }
             if (!down) return true;
             if (k == Dpad.LEFT) { lyr.follow(); lyrBrowse = false; playBtn.requestFocus(); }
             else if (k == Dpad.UP && lyr.atTop()) { lyr.follow(); lyrBrowse = false; tabs.get(tab).requestFocus(); }
             else if (k == Dpad.UP || k == Dpad.DOWN) lyr.key(k);
-            else if (Press.isOk(k) && e.getRepeatCount() == 0) { lyr.key(KeyEvent.KEYCODE_DPAD_CENTER); lyrBrowse = false; }
             return true;
         }
         if (!Dpad.isArrow(k)) return false;

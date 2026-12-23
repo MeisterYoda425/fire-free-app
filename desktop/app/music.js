@@ -134,6 +134,14 @@ const Music = {
   },
   reset() { this.pause(); this.air.pause(); this.t = null; this.list = []; localStorage.removeItem('firefree-queue'); document.getElementById('mini').hidden = true; document.body.classList.remove('music'); },
 
+  /** Right click on a line: plays it again and again; once more, a click on a line or another song ends it. */
+  again(l) {
+    if (this.loop) { this.loop = null; return toast('Wiederholung beendet'); }
+    const next = this.lines.find(x => x.at > l.at), off = this.off / 1000, from = Math.max(0, l.at - off);
+    this.loop = {id: this.t.Id, from, to: next ? next.at - off : from + 6}; this.free = 0; this.a.currentTime = from; toast('Zeile wird wiederholt. Nochmal rechts klicken beendet es.');
+    clearInterval(this.looping); this.looping = setInterval(() => { const o = this.loop; if (!o || !this.t || this.t.Id !== o.id) { this.loop = null; return clearInterval(this.looping); } if (this.a.currentTime >= o.to) this.a.currentTime = o.from; }, 60);
+  },
+
   // ---- sound: the equalizer and the picture need the song to run through the audio graph, so it is only built when one of them is used
   graph() {
     if (this.ctx) return;
@@ -211,7 +219,7 @@ const Music = {
     const box = document.getElementById('now'), t = this.t;
     if (box.hidden || !t) return;
     const lines = this.lines || [], synced = lines.some(l => l.at != null), book = isBook(t), top = (box.querySelector('.queue') || {}).scrollTop || 0, u = this.controls('big');
-    this.rows = lines.map(l => h(synced ? 'button' : 'p', {dir: 'auto', className: 'lyric', onclick: synced ? () => { this.free = 0; this.a.currentTime = Math.max(0, l.at - this.off / 1000); } : null}, ...(l.cues.length ? words(l) : [l.text || '♪'])));
+    this.rows = lines.map(l => h(synced ? 'button' : 'p', {dir: 'auto', className: 'lyric', oncontextmenu: synced ? e => { e.preventDefault(); this.again(l); } : null, onclick: synced ? () => { this.free = 0; this.loop = null; this.a.currentTime = Math.max(0, l.at - this.off / 1000); } : null}, ...(l.cues.length ? words(l) : [l.text || '♪'])));
     this.cur = null;
     const link = (id, text) => id ? h('a', {href: '#/item/' + id, onclick: () => this.open(false)}, text) : text, art = cover(t, 900);
     const views = t.url ? [] : book ? ['Kapitel', 'Lesezeichen'] : ['Liedtext', 'Als Nächstes', 'Visualizer'], empty = !book && this.lines && !lines.length;

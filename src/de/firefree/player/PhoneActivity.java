@@ -348,6 +348,7 @@ public final class PhoneActivity extends Activity implements Nav {
     void openSettings() { if (!(current() instanceof PhoneSettings)) push(new PhoneSettings(this)); }
     @Override public void openGrid(Grid spec) { push(new PhoneGrid(this, spec)); }
     @Override public void openSearch() { push(new PhoneSearch(this)); }
+    @Override public void searchFor(String text) { PhoneSearch p = new PhoneSearch(this); push(p); p.type(text); }
     @Override public void back() { onBackPressed(); }
 
     @Override public void showOverlay(Overlay o) {

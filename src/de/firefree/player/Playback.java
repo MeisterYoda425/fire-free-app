@@ -433,6 +433,15 @@ final class Playback {
         }
     }
 
+    /** The episode before this one, with description and watch state; null = none. */
+    JSONObject previousEpisode(String seriesId, String itemId) {
+        try {
+            JSONArray a = new JSONObject(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&IsMissing=false&AdjacentTo=" + itemId + "&Fields=Overview", null, 10_000)).optJSONArray("Items");
+            for (int i = 1; a != null && i < a.length(); i++) if (itemId.equals(a.getJSONObject(i).optString("Id"))) return a.getJSONObject(i - 1);
+        } catch (Exception e) { Log.w(TAG, "previous: " + e.getMessage()); }
+        return null;
+    }
+
     static final class Remote {
         String id, name, provider, format, lang;
     }

@@ -37,6 +37,14 @@ final class PhoneTrackMenu {
     static void show(PhoneActivity a, AudioPlayer.Track t, boolean trackRows, Runnable beforeNav, Consumer<PhoneSheet> extra) {
         AudioPlayer ap = AudioPlayer.get(a, a.jf);
         PhoneSheet s = PhoneSheet.of(a).header(t.isExternal() ? null : t.it, t.title, t.artist.isEmpty() ? t.album : t.artist);
+        if (t.isRadio()) {
+            java.util.List<String> kept = RadioPlayer.kept(a.jf);
+            if (t.title != null && !t.title.isEmpty() && !t.title.equals(t.artist)) s.row(PhoneNowIcon.PLUS, "Lied merken", t.title, () -> {
+                RadioPlayer.keep(a.jf, t.title, true);
+                say(a, "Lied gemerkt");
+            });
+            if (!kept.isEmpty()) s.row(PhoneNowIcon.QUEUE, "Gemerkte Lieder", kept.size() + " Titel", () -> showRadioSongs(a, beforeNav));
+        }
         if (trackRows && !t.isExternal()) { // radio / podcast: fake id, no album, artist, favourite, playlist or download
             s.row(PhoneNowIcon.NEXT_UP, "Als Nächstes abspielen", null, () -> {
                 if (ap.hasTrack()) ap.playNext(t); else single(ap, t);
@@ -147,19 +155,68 @@ final class PhoneTrackMenu {
         });
     }
 
+    private static void showRadioSongs(PhoneActivity a, Runnable beforeNav) {
+        PhoneSheet s = PhoneSheet.of(a);
+        for (String x : RadioPlayer.kept(a.jf)) s.row(PhoneNowIcon.RADIO, x, null, () -> {
+            PhoneSheet o = PhoneSheet.of(a);
+            o.row(PhoneNowIcon.QUEUE, "In Fire Free suchen", x, () -> { if (beforeNav != null) beforeNav.run(); a.searchFor(x); });
+            o.row(PhoneNowIcon.CLOSE, "Aus der Liste entfernen", null, () -> { RadioPlayer.keep(a.jf, x, false); say(a, "Entfernt"); });
+            o.show();
+        });
+        s.show();
+    }
+
+    /** Administrators: puts a film or series into a collection. */
+    static void pickCollection(PhoneActivity a, String itemId) {
+        IO.execute(() -> {
+            try {
+                org.json.JSONArray l = new org.json.JSONObject(a.jf.http("GET", collections(a.jf), null)).optJSONArray("Items");
+                a.runOnUiThread(() -> {
+                    PhoneSheet s = PhoneSheet.of(a);
+                    s.row(PhoneNowIcon.PLUS, "Neue Sammlung", null, () -> askName(a, "Neue Sammlung", "Name der Sammlung", n -> collect(a.jf, newCollection(n, itemId), n, m -> a.runOnUiThread(() -> say(a, m)))));
+                    for (int i = 0; l != null && i < l.length(); i++) {
+                        org.json.JSONObject o = l.optJSONObject(i);
+                        s.row(PhoneNowIcon.ALBUM, o.optString("Name"), null, () -> collect(a.jf, "/Collections/" + o.optString("Id") + "/Items?ids=" + itemId, o.optString("Name"), m -> a.runOnUiThread(() -> say(a, m))));
+                    }
+                    s.show();
+                });
+            } catch (Exception e) { a.runOnUiThread(() -> say(a, "Keine Verbindung zum Server.")); }
+        });
+    }
+
+    static String collections(Jf jf) { return "/Items?userId=" + jf.user() + "&Recursive=true&IncludeItemTypes=BoxSet&SortBy=SortName&EnableImages=false"; }
+    static String newCollection(String name, String itemId) { return "/Collections?name=" + android.net.Uri.encode(name) + "&ids=" + itemId; }
+
+    /** `say` gets the result, on a background thread. */
+    static void collect(Jf jf, String path, String name, Consumer<String> say) {
+        IO.execute(() -> {
+            String m;
+            try { jf.http("POST", path, null); m = "Zu „" + name + "“ hinzugefügt"; } catch (Exception e) { m = "Hinzufügen hat nicht geklappt."; }
+            say.accept(m);
+        });
+    }
+
     /** Asks for a name and creates a playlist with the tracks (ids may be empty). */
     static void newPlaylist(PhoneActivity a, java.util.List<String> ids) { newPlaylist(a, ids, null); }
 
     static void newPlaylist(PhoneActivity a, java.util.List<String> ids, Runnable done) {
+        askName(a, "Neue Playlist", "Name der Playlist", name -> IO.execute(() -> {
+            try { MusicApi mapi = new MusicApi(a.jf); mapi.createPlaylist(name, ids); mapi.dc().remove(mapi.key("m", "m_lists")); a.runOnUiThread(() -> { say(a, "Playlist \u201e" + name + "\u201c erstellt"); if (done != null) done.run(); }); }
+            catch (Exception e) { a.runOnUiThread(() -> say(a, "Erstellen hat nicht geklappt.")); }
+        }));
+    }
+
+    /** One line of text in a dialog; an empty one keeps it open. */
+    static void askName(PhoneActivity a, String title, String hint, java.util.function.Consumer<String> ok) {
         android.widget.EditText in = new android.widget.EditText(a);
-        in.setHint("Name der Playlist");
+        in.setHint(hint);
         in.setSingleLine(true);
         int pad = Ui.dp(20);
         android.widget.FrameLayout box = new android.widget.FrameLayout(a);
         box.setPadding(pad, Ui.dp(8), pad, 0);
         box.addView(in);
         android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Neue Playlist").setView(box)
+                .setTitle(title).setView(box)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Erstellen", null).create(); // listener set after show(): an empty name keeps the dialog open
         dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -168,10 +225,7 @@ final class PhoneTrackMenu {
             String name = in.getText().toString().trim();
             if (name.isEmpty()) { in.setError("Bitte einen Namen eingeben"); in.requestFocus(); return; }
             dlg.dismiss();
-            IO.execute(() -> {
-                try { MusicApi mapi = new MusicApi(a.jf); mapi.createPlaylist(name, ids); mapi.dc().remove(mapi.key("m", "m_lists")); a.runOnUiThread(() -> { say(a, "Playlist \u201e" + name + "\u201c erstellt"); if (done != null) done.run(); }); }
-                catch (Exception e) { a.runOnUiThread(() -> say(a, "Erstellen hat nicht geklappt.")); }
-            });
+            ok.accept(name);
         });
         in.requestFocus();
     }

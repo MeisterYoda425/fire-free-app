@@ -183,6 +183,36 @@ final class PlayerLogic {
         return -1;
     }
 
+    /** Remembered scenes of a title, "ms,ms,…" in order. Within 5 s of a mark the same tap takes it away again. */
+    static String toggleScene(String saved, long ms) {
+        java.util.TreeSet<Long> t = new java.util.TreeSet<>();
+        for (long x : scenes(saved)) t.add(x);
+        if (!t.removeIf(x -> Math.abs(x - ms) < 5000)) t.add(ms);
+        StringBuilder b = new StringBuilder();
+        for (long x : t) b.append(b.length() > 0 ? "," : "").append(x);
+        return b.toString();
+    }
+
+    static long[] scenes(String saved) {
+        return saved == null || !saved.matches("\\d{1,12}(,\\d{1,12})*") ? new long[0] : java.util.Arrays.stream(saved.split(",")).mapToLong(Long::parseLong).toArray();
+    }
+
+    /** Subtitle for "Was hat er gesagt?": full text in the spoken language, else German; no forced or signs-only track. -1 = none. */
+    static int echoSubtitle(List<String> langs, List<Boolean> forced, List<Boolean> text, List<String> titles, String spoken) {
+        for (String want : new String[] {spoken, "deu"})
+            for (int i = 0; i < langs.size(); i++)
+                if (text.get(i) && !forced.get(i) && sameLang(langs.get(i), want) && !String.valueOf(titles.get(i)).toLowerCase(java.util.Locale.ROOT).matches(".*(sign|song|forced|erzwungen).*")) return i;
+        return -1;
+    }
+
+    /** "Zuletzt passiert": the episode before was seen, and that is two weeks or more ago. `seen` = Jellyfin's LastPlayedDate (UTC). */
+    static boolean recapDue(boolean played, String seen, long now) {
+        if (!played || seen == null || seen.length() < 19) return false;
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        try { return now - f.parse(seen.substring(0, 19)).getTime() >= 14 * 86_400_000L; } catch (java.text.ParseException e) { return false; }
+    }
+
     /** Subtitle to show by default. mode: "always" / "forced" / anything else = none. Prefers a match in `lang`, then text over picture tracks. */
     static int pickSubtitle(List<String> langs, List<Boolean> forced, List<Boolean> text, String mode, String lang) {
         boolean always = "always".equals(mode), onlyForced = "forced".equals(mode);
@@ -377,6 +407,18 @@ final class PlayerLogic {
     }
 
     public static void main(String[] a) {
+        {
+            List<String> l = java.util.Arrays.asList("ger", "eng", "eng", "jpn"), t = java.util.Arrays.asList(null, "Signs & Songs", "Full", "");
+            List<Boolean> no = java.util.Arrays.asList(false, false, false, false), yes = java.util.Arrays.asList(true, true, true, false);
+            assert echoSubtitle(l, no, yes, t, "en") == 2 && echoSubtitle(l, no, yes, t, "deu") == 0;
+            assert echoSubtitle(l, no, yes, t, "jpn") == 0 : "picture subtitles do not count";
+            assert echoSubtitle(l, yes, yes, t, "eng") == -1 && echoSubtitle(l, no, yes, t, null) == 0;
+            long day = 86_400_000L, at = 1_798_000_000_000L; // 2026-12-23
+            assert toggleScene(null, 9000).equals("9000") && toggleScene("9000", 2000).equals("2000,9000") && toggleScene("2000,9000", 10_000).equals("2000");
+            assert toggleScene("2000", 2500).isEmpty() && scenes("").length == 0 && scenes("x,1").length == 0;
+            assert recapDue(true, "2026-12-01T10:00:00.1234567Z", at) && !recapDue(false, "2026-12-01T10:00:00Z", at);
+            assert !recapDue(true, "2026-12-20T10:00:00Z", at) && recapDue(true, "2026-12-20T10:00:00Z", at + 14 * day) && !recapDue(true, null, at) && !recapDue(true, "gestern, irgendwann", at);
+        }
         assert useExo(false, false) && !useExo(true, false) && !useExo(false, true) && !useExo(true, true);
         assert exoFallback(true, false, false) && !exoFallback(false, false, false) && !exoFallback(true, true, false) && !exoFallback(true, false, true);
         { float[] r = {60f, 59.94f, 50f, 24f, 23.976f}; assert bestRate(r, 23.976f, 60f) == 4; assert bestRate(r, 29.97f, 60f) == 1; assert bestRate(r, 25f, 60f) == 2; assert bestRate(new float[] {60f}, 23.976f, 60f) == -1; assert bestRate(new float[] {60f, 30f}, 30f, 60f) == 0; }

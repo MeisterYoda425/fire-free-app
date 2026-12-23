@@ -474,6 +474,9 @@ final class DetailView extends Screen implements Zoner.Host {
             Press.click(rnd, Focus.SCALE, .94f, this::playRandomEpisode);
             heroZone.v.add(rnd);
         }
+        if (item != null && !item.isEpisode()) io.execute(() -> {
+            try { if (AdminLogic.isAdmin(jf.http("GET", "/Users/Me", null))) ui.post(() -> { if (!destroyed) { admin = true; addDots(); } }); } catch (Exception ignored) {} // offline: no menu entry
+        });
     }
 
     private void paintLater() {
@@ -647,20 +650,47 @@ final class DetailView extends Screen implements Zoner.Host {
         return null;
     }
 
+    private boolean admin;
+
+    /** "···" beside the round buttons: the trailer, and for administrators the collections. */
+    private void addDots() {
+        if (dots != null) return;
+        dots = round(IconView.DOTS);
+        labelOnFocus(dots, "Mehr");
+        Press.click(dots, Focus.SCALE, .94f, () -> {
+            List<Overlays.Row> rows = new ArrayList<>();
+            if (trailerId != null) rows.add(new Overlays.Row("Trailer", null, () -> ThemeMusic.watch(act, trailerId, 0)));
+            if (admin) rows.add(new Overlays.Row("Zur Sammlung hinzufügen", null, this::pickCollection));
+            nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, 190 + MARGIN, 0, 300, 160));
+        });
+        heroZone.v.add(dots);
+    }
+
+    private void pickCollection() {
+        io.execute(() -> {
+            try {
+                JSONArray l = new JSONObject(jf.http("GET", PhoneTrackMenu.collections(jf), null)).optJSONArray("Items");
+                ui.post(() -> {
+                    if (destroyed) return;
+                    List<Overlays.Row> rows = new ArrayList<>();
+                    rows.add(new Overlays.Row("Neue Sammlung", "+", () -> TvKeyboard.ask(act, "Name der Sammlung", "", n -> { if (!n.trim().isEmpty()) PhoneTrackMenu.collect(jf, PhoneTrackMenu.newCollection(n.trim(), item.id), n.trim(), this::toast); })));
+                    for (int i = 0; l != null && i < l.length(); i++) {
+                        JSONObject o = l.optJSONObject(i);
+                        rows.add(new Overlays.Row(o.optString("Name"), null, () -> PhoneTrackMenu.collect(jf, "/Collections/" + o.optString("Id") + "/Items?ids=" + item.id, o.optString("Name"), this::toast)));
+                    }
+                    nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, 190 + MARGIN, 0, Dim.U88, Dim.MENU_MAX_H));
+                });
+            } catch (Exception e) { toast("Keine Verbindung zum Server."); }
+        });
+    }
+
+    private void toast(String m) { ui.post(() -> android.widget.Toast.makeText(act, m, android.widget.Toast.LENGTH_SHORT).show()); }
+
     private void showBonus(List<Jf.Item> list, JSONArray arr, JSONArray songs) {
         if (destroyed || list.isEmpty() && songs.length() == 0) return;
         // the first local trailer is also what "···" plays
         for (int i = 0; i < list.size() && trailerId == null; i++) { JSONObject bo = bonusObj(arr, list.get(i).id); if (bo != null && ("Trailer".equals(bo.optString("Type")) || "Trailer".equals(bo.optString("ExtraType")))) trailerId = list.get(i).id; } // by id: the rating filter can shorten `list` (TV-31)
-        if (trailerId != null && dots == null) {
-            dots = round(IconView.DOTS);
-            labelOnFocus(dots, "Trailer und mehr");
-            Press.click(dots, Focus.SCALE, .94f, () -> {
-                List<Overlays.Row> rows = new ArrayList<>();
-                rows.add(new Overlays.Row("Trailer", null, () -> ThemeMusic.watch(act, trailerId, 0)));
-                nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, 190 + MARGIN, 0, 300, 120));
-            });
-            heroZone.v.add(dots);
-        }
+        if (trailerId != null) addDots();
         LinearLayout sec = section("Bonusmaterial", 0);
         FocusRow r = row(sec, 12, 28);
         Zoner.Zone z = zone(sec, r);

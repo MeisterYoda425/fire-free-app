@@ -213,19 +213,33 @@ const Video = {
     this.parts = seg && seg.Items || [];
     this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0), 4000, this.frames); // the film itself first
     this.epsB.hidden = !it.SeriesId && !this.beside(1); setIcon(this.epsB, 'list', it.SeriesId ? 'Folgen' : 'Warteschlange'); this.prevB.hidden = !this.beside(-1);
-    const c = full && full.Chapters || []; this.chapB.hidden = c.length < 2;
+    this.chapB.hidden = false;
+    if (it.SeriesId && this.v.currentTime < 60 && !at(it)) { // back after weeks: what happened in the episode before
+      const l = (await api(`/Shows/${it.SeriesId}/Episodes?userId=${S.user}&isMissing=false&adjacentTo=${it.Id}&fields=Overview`).catch(() => ({Items: []}))).Items, e = l[l.findIndex(x => x.Id === it.Id) - 1];
+      if (this.run !== run || !Logic.recapDue(e, Date.now())) return;
+      const box = h('div', {className: 'recap'}, h('small', {}, 'Zuletzt passiert'), h('b', {}, `S${e.ParentIndexNumber ?? '?'} F${e.IndexNumber ?? '?'} · ${e.Name}`), h('p', {}, e.Overview));
+      this.box.append(box); setTimeout(() => box.remove(), 15000);
+    }
   },
 
   tracks() {
     const n = t => this.src.MediaStreams.filter(s => s.Type === t).length;
-    this.audioB.hidden = n('Audio') < 2; this.subB.hidden = !n('Subtitle');
+    this.audioB.hidden = !n('Audio'); this.subB.hidden = !n('Subtitle');
   },
   /** Choose the sound track or the subtitles; the film goes on where it is. */
   streams(type) {
     const au = type === 'Audio', cur = au ? this.audio : this.sub, at = () => this.v.currentTime;
     const text = i => i === -1 || (this.src.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === i) || {}).DeliveryMethod === 'External'; // not part of the picture: changes at once
     const row = (i, t) => [t + (i === cur ? '  (jetzt)' : ''), () => { if (i === cur) return; if (!au && text(i) && text(cur)) { this.sub = i; this.subtitle(); } else this.play(this.item, at(), au ? i : this.audio, au ? this.sub : i); }];
-    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type)), !au && this.track && ['Versatz: ' + this.late(), () => this.shift()]].filter(Boolean));
+    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type)), au && ['Nachtmodus: ' + (S.night ? 'An' : 'Aus'), () => { S.night = !S.night; save(); this.play(this.item, at(), this.audio, this.sub); }], !au && this.track && ['Versatz: ' + this.late(), () => this.shift()]].filter(Boolean));
+  },
+
+  /** Night mode: loud parts softer, voices louder. The limit follows the volume, which acts before the sound gets here. */
+  quiet(v) {
+    v.crossOrigin = 'anonymous'; // else a direct stream stays silent in the audio graph
+    const c = this.ac ??= new AudioContext(), k = c.createDynamicsCompressor(), g = c.createGain(), limit = () => { k.threshold.value = Math.max(-100, -42 + 20 * Math.log10(Math.max(.001, v.volume))); };
+    k.ratio.value = 8; k.knee.value = 20; k.attack.value = .005; k.release.value = .3; g.gain.value = 2;
+    c.createMediaElementSource(v).connect(k).connect(g).connect(c.destination); limit(); v.addEventListener('volumechange', limit); c.resume();
   },
 
   /** Subtitles too early or too late: moves every line of this file. */
@@ -239,16 +253,29 @@ const Video = {
     for (const c of [...l]) { c.was ??= [c.startTime, c.endTime]; c.startTime = Math.max(0, c.was[0] + this.off); c.endTime = Math.max(0, c.was[1] + this.off); }
   },
 
+  /** 10 seconds back; without subtitles the part heard twice shows them: "Was hat er gesagt?" */
+  async back() {
+    const v = this.v, t = v.currentTime; v.currentTime = Math.max(0, t - 10);
+    const s = this.src && this.sub === -1 && opt('echo') && Logic.echo(this.src.MediaStreams, this.audio); if (!s) return;
+    this.echoTo = Math.max(this.echoTo, t);
+    if (this.echo) { this.echo.track.mode = 'showing'; return; }
+    try { const e = await this.vttOf(s); if (this.v !== v || this.echo) return URL.revokeObjectURL(e.src); this.echo = e; e.onload = () => URL.revokeObjectURL(e.src); v.append(e); e.track.mode = this.sub === -1 && v.currentTime < this.echoTo ? 'showing' : 'hidden'; } catch {} // only a help
+  },
+
+  async vttOf(s) {
+    const r = await fetch(Logic.noKey(S.server + s.DeliveryUrl), {headers: {Authorization: auth()}});
+    if (!r.ok) throw new Error();
+    let x = await r.text(); if (x.includes('[Script Info]')) x = Logic.ass(x);
+    return h('track', {kind: 'subtitles', src: URL.createObjectURL(new Blob([x], {type: 'text/vtt'}))});
+  },
+
   async subtitle() {
     if (this.track) { this.track.track.mode = 'disabled'; this.track.remove(); this.track = null; URL.revokeObjectURL(this.vtt); this.vtt = null; }
     this.off = 0;
     const s = this.src.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === this.sub), v = this.v;
     if (!s || s.DeliveryMethod !== 'External' || !s.DeliveryUrl) return; // none, or already in the picture
     try {
-      const r = await fetch(Logic.noKey(S.server + s.DeliveryUrl), {headers: {Authorization: auth()}});
-      if (!r.ok) throw new Error();
-      let x = await r.text(); if (x.includes('[Script Info]')) x = Logic.ass(x);
-      const t = h('track', {kind: 'subtitles', src: URL.createObjectURL(new Blob([x], {type: 'text/vtt'})), default: true});
+      const t = await this.vttOf(s);
       if (this.v !== v || this.sub !== s.Index) return URL.revokeObjectURL(t.src); // closed or changed meanwhile
       this.vtt = t.src; this.track = t; v.append(t); t.track.mode = 'showing';
     } catch { toast('Untertitel konnten nicht geladen werden.'); }
@@ -261,7 +288,7 @@ const Video = {
     this.nextB = icon('next', item.SeriesId ? 'Nächste Folge' : 'Nächstes', () => this.playNext()); this.nextB.hidden = true; this.prevB = icon('prev', 'Zurück zum vorigen', () => this.playPrev()); this.prevB.hidden = true;
     this.bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { v.currentTime = +this.bar.value; }, onpointermove: e => this.peek(e), onpointerleave: () => { this.shot.hidden = true; }});
     this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span'));
-    this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = icon('marks', 'Kapitel', () => this.chapters()); this.chapB.hidden = true;
+    this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = icon('marks', 'Kapitel und Szenen', () => this.chapters()); this.chapB.hidden = true;
     this.rateB = h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.speed()}, '1×');
     this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, '');
     this.audioB = icon('audio', 'Tonspur', () => this.streams('Audio')); this.subB = icon('subs', 'Untertitel', () => this.streams('Subtitle')); this.audioB.hidden = this.subB.hidden = true;
@@ -270,10 +297,11 @@ const Video = {
     this.osd = h('div', {className: 'osd'},
       h('div', {className: 'osd-top'}, icon('back', 'Zurück', () => this.close()), h('b', {}, title)),
       h('div', {className: 'osd-bottom'}, this.shot, h('div', {className: 'line'}, this.now, this.bar, this.len),
-        h('div', {className: 'line'}, this.prevB, this.playB, icon('back10', '10 Sekunden zurück', () => { v.currentTime -= 10; }), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
+        h('div', {className: 'line'}, this.prevB, this.playB, icon('back10', '10 Sekunden zurück', () => this.back()), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
           h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioB, this.subB, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
+    this.echo = null; this.echoTo = 0; if (S.night) this.quiet(v);
     this.box.hidden = false; this.box.dataset.subs = opt('subSize');
     document.body.classList.add('playing');
     v.onclick = () => this.toggle(); v.ondblclick = full;
@@ -287,6 +315,7 @@ const Video = {
 
   time() {
     const v = this.v, t = v.currentTime, d = isFinite(v.duration) ? v.duration : (this.item.RunTimeTicks || 0) / TICKS;
+    if (this.echo && this.echo.track.mode === 'showing' && (t >= this.echoTo || this.sub !== -1)) { this.echo.track.mode = 'hidden'; this.echoTo = 0; }
     this.bar.max = d || 1; this.bar.value = t; fillBar(this.bar);
     this.now.textContent = Logic.time(t); this.len.textContent = '-' + Logic.time(d - t);
     const p = (this.parts || []).find(s => t >= s.StartTicks / TICKS && t < s.EndTicks / TICKS - 1), b = this.skip;
@@ -310,7 +339,11 @@ const Video = {
   faster(by) { const l = [.5, .75, 1, 1.25, 1.5, 1.75, 2], v = this.v; v.playbackRate = l[Math.min(l.length - 1, Math.max(0, l.indexOf(v.playbackRate) + by))]; this.rateB.textContent = String(v.playbackRate).replace('.', ',') + '×'; },
   speed() { menu('Tempo', '', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => [String(r).replace('.', ',') + '×' + (r === this.v.playbackRate ? '  (jetzt)' : ''), () => { this.v.playbackRate = r; this.faster(0); }])); },
   pip() { if (document.pictureInPictureElement) document.exitPictureInPicture(); else if (this.v.requestPictureInPicture) this.v.requestPictureInPicture().catch(() => toast('Bild im Bild geht hier nicht.')); },
-  chapters() { menu('Kapitel', '', this.full.Chapters.map((c, k) => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name || 'Kapitel ' + (k + 1)}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])); },
+  chapters() {
+    const id = this.item.Id, all = S.scenes || {}, l = all[id] || [], next = Logic.scene(l, this.v.currentTime), gone = next.length < l.length, c = this.full && this.full.Chapters || [];
+    menu('Kapitel und Szenen', '', [[gone ? 'Gemerkte Szene entfernen' : 'Diese Szene merken', () => { S.scenes = {...all, [id]: next}; if (!next.length) delete S.scenes[id]; save(); toast(gone ? 'Szene entfernt' : 'Szene gemerkt'); }, 'ok'],
+      ...l.map(t => [`${Logic.time(t)}  Gemerkte Szene`, () => { this.v.currentTime = t; }]), ...(c.length > 1 ? c : []).map((c, k) => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name || 'Kapitel ' + (k + 1)}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])]);
+  },
   async episodes() {
     if (!this.item.SeriesId) {
       const k = this.list.indexOf(this.item), from = Math.max(0, k - 5), d = panel('Warteschlange', ...this.list.slice(from, k + 60).map((t, n) => { const e = trackRow(t, () => { d.close(); if (t !== this.item) this.play(t, 0); }); e.classList.toggle('on', from + n === k); return e; }));
@@ -373,4 +406,4 @@ const Video = {
   },
 };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
-const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Leertaste', 'Abspielen oder Pause'], ['← →', '10 Sekunden zurück oder vor'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));
+const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Pfeiltasten', 'Durch Karten, Listen und Knöpfe bewegen'], ['Enter', 'Öffnen oder abspielen'], ['Esc', 'Zurück'], ['Leertaste', 'Abspielen oder Pause'], ['← → im Video', '10 Sekunden zurück oder vor'], ['↓ im Video', 'Zu den Knöpfen'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));

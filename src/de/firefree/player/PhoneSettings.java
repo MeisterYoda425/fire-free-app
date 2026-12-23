@@ -57,6 +57,8 @@ final class PhoneSettings extends Screen {
     static final String SLEEP_DEFAULT = "pref_sleep_default";
     /** pref_autoplay_next: Boolean, default true (next episode starts by itself). */
     static final String AUTOPLAY_NEXT = "pref_autoplay_next";
+    /** Boolean, default true: 10 seconds back shows the subtitles for that part. */
+    static final String ECHO = "pref_echo_subs";
     /** pref_skip_intro: Int. 0 = Button zeigen (default), 1 = automatisch überspringen, 2 = aus. */
     static final String SKIP_INTRO = "pref_skip_intro";
     /** pref_hero_autoplay: Boolean, default true (the start-page hero switches by itself). Read by HomeView / PhoneRows. */
@@ -257,6 +259,7 @@ final class PhoneSettings extends Screen {
         subLangV = row(play, "Untertitelsprache", () -> pickLang(SUB_LANG, "Untertitelsprache"));
         divider(play);
         switchRow(play, "Nächste Folge automatisch", "Die nächste Folge startet von allein", AUTOPLAY_NEXT, true);
+        switchRow(play, "Untertitel beim Zurückspringen", "10 Sekunden zurück zeigt für diese Stelle, was gesagt wurde", ECHO, true);
         divider(play);
         introV = row(play, "Intro überspringen", () -> pickInt("Intro überspringen", INTRO_NAMES, null, SKIP_INTRO, 0));
     }

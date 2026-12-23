@@ -145,7 +145,9 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         pane.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
         lyrOff = offsetPill();
         pane.addView(lyrOff, new LayoutParams(-2, Ui.dp(32), Gravity.TOP | Gravity.END));
-        lyr.onSeek = ms -> ap.seekTo(Math.max(0, ms - lyricOffsetMs)); // LyricsView scrolls on drag and seeks on a tapped line itself
+        LineLoop loop = new LineLoop(ap, lyr, () -> lyricOffsetMs, m -> PhoneTrackMenu.say(a, m));
+        lyr.onHold = i -> loop.toggle(i, "Nochmal halten beendet es.");
+        lyr.onSeek = ms -> { loop.stop(); ap.seekTo(Math.max(0, ms - lyricOffsetMs)); }; // LyricsView scrolls on drag and seeks on a tapped line itself
         viz = new Viz(a);
         viz.setVisibility(GONE);
         pane.addView(viz, new LayoutParams(-1, -1));

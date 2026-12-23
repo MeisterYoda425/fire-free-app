@@ -53,6 +53,19 @@ final class RadioPlayer {
         return cur;
     }
 
+    // songs kept from the radio: "Interpret - Titel" as the station sends it, newest first
+    static java.util.List<String> kept(Jf jf) {
+        String l = jf.prefs.getString("radio_songs", "");
+        return l.isEmpty() ? new java.util.ArrayList<>() : new java.util.ArrayList<>(java.util.Arrays.asList(l.split("\n")));
+    }
+
+    static void keep(Jf jf, String song, boolean on) {
+        java.util.List<String> l = kept(jf);
+        l.remove(song);
+        if (on) l.add(0, song);
+        jf.prefs.edit().putString("radio_songs", String.join("\n", l.subList(0, Math.min(l.size(), 100)))).apply();
+    }
+
     /** Current song from the stream (empty when the station sends none). */
     String song() {
         AudioPlayer.Track t = ap.current();
