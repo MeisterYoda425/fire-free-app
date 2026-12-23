@@ -565,7 +565,9 @@ final class Jf {
         c.setRequestProperty("Accept", "application/json");
         if (body != null) {
             c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
+            int pic = body.startsWith("data:image/") ? body.indexOf(";base64,") : -1; // a picture goes as bare base64 with its own type
+            c.setRequestProperty("Content-Type", pic > 0 ? body.substring(5, pic) : "application/json");
+            if (pic > 0) body = body.substring(pic + 8);
             try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
         } else if (method.equals("POST")) {
             c.setFixedLengthStreamingMode(0);

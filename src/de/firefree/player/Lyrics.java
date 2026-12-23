@@ -343,6 +343,7 @@ final class Lyrics {
                 + "Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. "
                 + "Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, "
                 + "nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. "
+                + "Sprachbilder müssen in der Zielsprache einen Sinn ergeben. Prüfe zum Schluss jede Zeile: Würde ein Muttersprachler das so sagen oder singen? Wenn nicht, formuliere sie neu, ohne den Sinn zu ändern. "
                 + "Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in "
                 + "lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. "
                 + "Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n" + in;
@@ -352,10 +353,12 @@ final class Lyrics {
         org.json.JSONObject req = new org.json.JSONObject()
                 .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
                 .put("generationConfig", new org.json.JSONObject()
+                        // the big model thinks for a minute by default, "low" answers in seconds; the small one gets the time instead
+                        .put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", model.contains("lite") ? "high" : "low"))
                         .put("responseMimeType", "application/json").put("responseSchema", new org.json.JSONObject().put("type", "ARRAY").put("items", item)));
         if (web) req.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
         String body = post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(),
-                "application/json; charset=UTF-8", key, 60_000);
+                "application/json; charset=UTF-8", key, 40_000);
         org.json.JSONArray parts = new org.json.JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
@@ -375,6 +378,40 @@ final class Lyrics {
         return r;
     }
 
+    /** Best first; "+web" may search the web, which free keys are refused at once. The big model is often overloaded, so the others join in. */
+    private static final String[] GEMINI = {"gemini-flash-latest+web", "gemini-flash-latest", "gemini-3.6-flash", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"};
+
+    private static void checkFirst() throws Exception {
+        java.util.concurrent.Callable<String> slow = () -> { Thread.sleep(5000); return "slow"; }, bad = () -> { throw new java.io.IOException("HTTP 503"); }, good = () -> "good",
+                key = () -> { throw new java.io.IOException("HTTP 400 key"); };
+        assert first(java.util.Arrays.asList(bad, slow, good), 50, 2000).equals("good"); // failed and slow ones are overtaken
+        for (List<java.util.concurrent.Callable<String>> c : java.util.Arrays.asList(java.util.Arrays.asList(bad, bad), java.util.Arrays.asList(key, good), java.util.Arrays.asList(slow)))
+            try { first(c, 50, 200); assert false; } catch (java.io.IOException x) { assert c.get(0) != key || x.getMessage().endsWith(" key"); }
+    }
+
+    /** The first good answer: the next try starts when one fails or after `wait` ms without an answer, the earlier ones keep running. A wrong key ends it. */
+    static <T> T first(List<java.util.concurrent.Callable<T>> tries, long wait, long max) throws Exception {
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "ff-gemini"); t.setDaemon(true); return t; });
+        java.util.concurrent.CompletionService<T> done = new java.util.concurrent.ExecutorCompletionService<>(ex);
+        long end = System.currentTimeMillis() + max, left;
+        Exception last = new java.net.SocketTimeoutException();
+        int next = 0, open = 0;
+        try {
+            while ((next < tries.size() || open > 0) && (left = end - System.currentTimeMillis()) > 0) {
+                if (next < tries.size()) { done.submit(tries.get(next++)); open++; }
+                java.util.concurrent.Future<T> f = done.poll(next < tries.size() ? Math.min(wait, left) : left, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (f == null) continue;
+                open--;
+                try { return f.get(); }
+                catch (java.util.concurrent.ExecutionException e) {
+                    last = e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+                    if (String.valueOf(last.getMessage()).endsWith(" key")) throw last;
+                }
+            }
+        } finally { ex.shutdownNow(); }
+        throw last;
+    }
+
     /** With a Gemini key: Gemini, and Google Translate only if Gemini fails (geminiNote says why). */
     Lyrics translated(String lang, String geminiKey, String song) throws Exception {
         geminiNote = null;
@@ -382,18 +419,24 @@ final class Lyrics {
             String tl = lang.matches("[a-z]{2,3}") ? lang : "de";
             List<String> lines = new ArrayList<>();
             for (String t : text) if (!t.isEmpty()) lines.add(t);
-            for (int k = 0; k < 3; k++) { // with web search, without it (free keys may not have it), then the small model when the big one is overloaded or used up
+            List<java.util.concurrent.Callable<Lyrics>> tries = new ArrayList<>();
+            for (String m : GEMINI) tries.add(() -> {
+                long t0 = System.currentTimeMillis();
+                String how = "ok";
                 try {
-                    String[] t = gemini(lines, tl, geminiKey, song, k < 2 ? "gemini-flash-latest" : "gemini-flash-lite-latest", k == 0);
+                    String[] t = gemini(lines, tl, geminiKey, song, m.replace("+web", ""), m.endsWith("+web"));
                     Lyrics r = t == null ? null : withText(t);
-                    if (r != null) { geminiNote = null; return r; }
-                    geminiNote = "Gemini lieferte nicht alle Zeilen";
-                } catch (java.io.IOException e) {
-                    String m = String.valueOf(e.getMessage());
-                    geminiNote = m.endsWith(" key") || m.contains("HTTP 403") ? "Gemini-Schlüssel ungültig" : m.contains("HTTP 429") ? "Gemini-Kontingent aufgebraucht" : "Gemini nicht erreichbar";
-                    if (m.endsWith(" key")) break;
-                } catch (Exception e) { geminiNote = "Gemini hat diesen Text abgelehnt"; }
-            }
+                    if (r == null) throw new java.io.IOException("few");
+                    return r;
+                } catch (Exception e) { how = e.getClass().getSimpleName() + (e instanceof java.io.IOException ? " " + e.getMessage() : ""); throw e; }
+                finally { android.util.Log.i("fflyrics", m + " " + how + " " + (System.currentTimeMillis() - t0) + " ms"); }
+            });
+            try { return first(tries, 5000, 45_000); }
+            catch (java.io.IOException e) {
+                String m = String.valueOf(e.getMessage());
+                geminiNote = m.endsWith(" key") || m.contains("HTTP 403") ? "Gemini-Schlüssel ungültig" : m.contains("HTTP 429") ? "Gemini-Kontingent aufgebraucht"
+                        : m.equals("few") ? "Gemini lieferte nicht alle Zeilen" : m.contains("HTTP 5") || e instanceof java.net.SocketTimeoutException ? "Gemini ist gerade überlastet" : "Gemini nicht erreichbar";
+            } catch (Exception e) { geminiNote = "Gemini hat diesen Text abgelehnt"; }
         }
         return translated(lang);
     }
@@ -489,7 +532,7 @@ final class Lyrics {
         }
     }
 
-    public static void main(String[] x) {
+    public static void main(String[] x) throws Exception {
         // Jellyfin-style cues: "eins zwei" lit 5.0-6.0 s ("eins "), 6.0-7.0 s ("zwei")
         long[][] ws = {{5000 * MS, 6000 * MS}, null, null}, we = {{6000 * MS, 7000 * MS}, null, null};
         int[][] cs = {{0, 5}, null, null}, ce = {{5, 9}, null, null};
@@ -557,6 +600,7 @@ final class Lyrics {
         assert java.util.Arrays.equals(fill(java.util.Arrays.asList("a", "b", "a", "c", "d", "e"), u, got), new String[] {"eins", "zwei", "eins", "drei", "vier", "e"}) : "chorus and one missing line";
         got.remove(3);
         assert fill(u, u, got) == null : "too many missing";
+        checkFirst();
         System.out.println("Lyrics OK");
     }
 }

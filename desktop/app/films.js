@@ -88,7 +88,12 @@ async function trailer(i) {
   l[0] ? Video.play(l[0], 0) : far ? h('a', {href: far.Url, target: '_blank', rel: 'noopener'}).click() : toast('Es gibt keinen Trailer.');
 }
 const trailerB = i => (i.LocalTrailerCount || (i.RemoteTrailers || []).length) ? pill('Trailer', () => trailer(i)) : null;
-const extras = async i => i.SpecialFeatureCount ? row('Extras', await api(`/Items/${i.Id}/SpecialFeatures?userId=${S.user}`).catch(() => []), 'wide still') : null;
+/** Extras and theme songs, like "Bonusmaterial" on the phone. */
+async function extras(i) {
+  const [l, t] = await Promise.all([i.SpecialFeatureCount ? api(`/Items/${i.Id}/SpecialFeatures?userId=${S.user}`).catch(() => []) : [], api(`/Items/${i.Id}/ThemeSongs?userId=${S.user}&inheritFromParent=true`).then(r => r.Items, () => [])]);
+  const own = {ImageTags: {}, AlbumId: i.SeriesId || i.Id, AlbumPrimaryImageTag: i.SeriesPrimaryImageTag || (i.ImageTags || {}).Primary}, list = t.map((x, k) => ({...x, ...(!(x.ImageTags || {}).Primary && own), Name: /^theme/i.test(x.Name) ? 'Titelmusik' + (t.length > 1 ? ' ' + (k + 1) : '') : x.Name, Artists: x.Artists && x.Artists.length ? x.Artists : [i.SeriesName || i.Name]}));
+  return [row('Extras', l, 'wide still'), strip('Titelmusik', list.map((x, k) => h('button', {className: 'card square', onclick: () => { Theme.stop(); Music.start(list, k); }}, h('span', {className: 'pic'}, img(cover(x))), h('b', {}, x.Name), h('small', {}, Logic.time((x.RunTimeTicks || 0) / TICKS)))))];
+}
 const laterB = i => { let on = !!(i.UserData || {}).Likes; const b = icon('clock', 'Später ansehen', async () => { if (await setLater(i, !on)) set(!on); }), set = x => { on = x; b.classList.toggle('on', on); b.ariaPressed = String(on); }; set(on); return b; };
 const chapterRow = i => (i.Chapters || []).length > 1 ? strip('Kapitel', i.Chapters.map((c, k) => h('button', {className: 'card wide still', onclick: () => Video.play(i, c.StartPositionTicks / TICKS)}, h('span', {className: 'pic'}, img(c.ImageTag ? `${S.server}/Items/${i.Id}/Images/Chapter/${k}?maxHeight=240&quality=80&tag=${c.ImageTag}` : '')), h('b', {}, c.Name || 'Kapitel ' + (k + 1)), h('small', {}, Logic.time(c.StartPositionTicks / TICKS))))) : null;
 function fileInfo(i) {

@@ -301,23 +301,25 @@ function soundPanel() {
 async function translate(lines, song) {
   const key = S.gemini, uniq = [...new Set(lines)]; // a chorus is sent once
   let why = '';
-  if (key) for (const [model, web] of [['gemini-flash-latest', true], ['gemini-flash-latest'], ['gemini-flash-lite-latest']]) try { // with web search, without it (free keys may not have it), then the small model when the big one is overloaded or used up
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {method: 'POST', signal: AbortSignal.timeout(60000), headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify({
-      contents: [{parts: [{text: `Übersetze den Liedtext von ${song} originalgetreu in die Sprache mit dem Code "de". ${web ? 'Suche zuerst im Internet, worum es in dem Lied geht und was Slang, Redewendungen, Namen und Anspielungen darin bedeuten. ' : ''}Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n${JSON.stringify(uniq.map((t, n) => ({n, t})))}`}]}],
+  // best first; with web search (free keys are refused at once), without, then other models join in when the big one is overloaded
+  const gemini = (model, web) => async () => {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {method: 'POST', signal: AbortSignal.timeout(40000), headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify({
+      contents: [{parts: [{text: `Übersetze den Liedtext von ${song} originalgetreu in die Sprache mit dem Code "de". ${web ? 'Suche zuerst im Internet, worum es in dem Lied geht und was Slang, Redewendungen, Namen und Anspielungen darin bedeuten. ' : ''}Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. Sprachbilder müssen in der Zielsprache einen Sinn ergeben. Prüfe zum Schluss jede Zeile: Würde ein Muttersprachler das so sagen oder singen? Wenn nicht, formuliere sie neu, ohne den Sinn zu ändern. Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n${JSON.stringify(uniq.map((t, n) => ({n, t})))}`}]}],
       ...(web && {tools: [{google_search: {}}]}),
-      generationConfig: {responseMimeType: 'application/json', responseSchema: {type: 'ARRAY', items: {type: 'OBJECT', properties: {n: {type: 'INTEGER'}, t: {type: 'STRING'}}, required: ['n', 't']}}}})});
+      generationConfig: {thinkingConfig: {thinkingLevel: model.includes('lite') ? 'high' : 'low'}, responseMimeType: 'application/json', responseSchema: {type: 'ARRAY', items: {type: 'OBJECT', properties: {n: {type: 'INTEGER'}, t: {type: 'STRING'}}, required: ['n', 't']}}}})});
     if (!r.ok) {
       const bad = (await r.text()).includes('API_KEY_INVALID');
-      why = bad || r.status === 403 ? 'Gemini-Schlüssel ungültig' : r.status === 429 ? 'Gemini-Kontingent aufgebraucht' : 'Gemini nicht erreichbar';
-      if (bad) break;
-      continue;
+      throw Object.assign(Error(bad || r.status === 403 ? 'Gemini-Schlüssel ungültig' : r.status === 429 ? 'Gemini-Kontingent aufgebraucht' : r.status >= 500 ? 'Gemini ist gerade überlastet' : 'Gemini nicht erreichbar'), {end: bad});
     }
     const parts = (((await r.json()).candidates || [])[0]?.content || {}).parts;
-    if (!parts) { why = 'Gemini hat diesen Text abgelehnt'; continue; }
+    if (!parts) throw Error('Gemini hat diesen Text abgelehnt');
     const t = Logic.fill(lines, uniq, JSON.parse(parts.map(p => p.text || '').join('')));
-    if (t) return t;
-    why = 'Gemini lieferte nicht alle Zeilen';
-  } catch (e) { why = e instanceof SyntaxError ? 'Gemini-Antwort unlesbar' : 'Gemini nicht erreichbar'; }
+    if (!t) throw Error('Gemini lieferte nicht alle Zeilen');
+    return t;
+  };
+  if (key) try {
+    return await Logic.first([gemini('gemini-flash-latest', true), gemini('gemini-flash-latest'), gemini('gemini-3.6-flash'), gemini('gemini-flash-lite-latest'), gemini('gemini-3.1-flash-lite')], 5000);
+  } catch (e) { why = e instanceof SyntaxError ? 'Gemini-Antwort unlesbar' : e.name === 'TimeoutError' ? 'Gemini ist gerade überlastet' : /^Gemini/.test(e.message) ? e.message : 'Gemini nicht erreichbar'; }
   if (why) toast(why + ', Google übersetzt.');
   const ask = async (l, from) => {
     const r = await fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=${from}&tl=de`, {method: 'POST', signal: AbortSignal.timeout(14000), body: new URLSearchParams(l.map(q => ['q', q]))});

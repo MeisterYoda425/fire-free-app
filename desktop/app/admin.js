@@ -208,7 +208,7 @@ const Admin = (() => {
   }
 
   // ---------------------------------------------------------------- forms: the whole object goes back with only the changed keys replaced, unknown keys survive
-  function form(spec, data, path, {wrap = x => x, warn, lists = {}, lock = []} = {}) {
+  function form(spec, data, path, {wrap = x => x, warn, lists = {}, lock = [], after = reload} = {}) {
     const made = [], parts = [];
     for (const f of Logic.fields(spec)) {
       if (f.type === 'h') { parts.push([f.label, []]); continue; }
@@ -221,7 +221,8 @@ const Admin = (() => {
         const known = opts.map(([x, t]) => [x, h('input', {type: 'checkbox', checked: (v || []).some(y => same(x, y))}), t]);
         el = h('div', {className: 'many'}, ...known.map(([, c, t]) => h('label', {}, c, t)));
         raw = () => [...(v || []).filter(y => !opts.some(o => same(o[0], y))), ...known.filter(k => k[1].checked).map(k => k[0])];
-      } else { const n = /[id]/.test(f.type); el = h('input', {className: 'field', type: n ? 'number' : 'text', value: v == null ? '' : Array.isArray(v) ? v.join(', ') : v, ...(n && {min: f.min, max: f.max, step: f.type === 'i' ? 1 : 'any', required: !f.nullable}), ...(f.key === 'ServerName' && {required: true})}); raw = () => el.value; }
+      } else if (f.key === 'Overview') { el = h('textarea', {className: 'field', rows: 6, value: v || ''}); raw = () => el.value;
+      } else { const n = /[id]/.test(f.type); el = h('input', {className: 'field', type: n ? 'number' : 'text', value: v == null ? '' : Array.isArray(v) ? v.join(', ') : v, ...(n && {min: f.min, max: f.max, step: f.type === 'i' ? 1 : 'any', required: !f.nullable}), ...(/^(Server)?Name$/.test(f.key) && {required: true})}); raw = () => el.value; }
       made.push({f, raw, was: JSON.stringify(raw())});
       parts.at(-1)[1].push(h(f.type === 'm' || f.type === 'f' ? 'div' : 'label', {className: 'set'}, h('span', {}, f.label), el));
     }
@@ -229,7 +230,7 @@ const Admin = (() => {
     const check = () => { save.disabled = !changed().length; };
     return h('form', {oninput: check, onchange: check, onsubmit: e => {
       e.preventDefault();
-      const l = changed(), out = {...data}, send = () => act('POST', path, 'Gespeichert', reload, wrap(out));
+      const l = changed(), out = {...data}, send = () => act('POST', path, 'Gespeichert', after, wrap(out));
       for (const m of l) out[m.f.key] = Logic.value(m.f, m.raw(), data[m.f.key]);
       const w = l.some(m => m.f.key === 'CorsHosts') ? 'Ohne „*“ oder die Adresse dieser App bei den CORS-Hosts kann Fire Free am PC den Server nicht mehr erreichen.' : warn;
       w ? ask('Änderungen speichern?', w, 'Speichern', send) : send();
@@ -447,5 +448,63 @@ const Admin = (() => {
     return [h('div', {className: 'settings admin'}, h('div', {className: 'head'}, h('a', {className: 'round', href: up, title: 'Zurück', ariaLabel: 'Zurück'}, svg('back')), h('h1', {}, g ? g[0] : one ? one[0] : 'Server')),
       g && h('div', {className: 'head'}, ...g[1].map(t => pill(NAMES[t], () => go(name, t), t === view))), mine)];
   }
-  return {allowed, page, reset: () => { admin = stat = null; }};
+  // ---------------------------------------------------------------- one title: details, pictures, identify (ItemEdit.java)
+  const TYPES = {Primary: 'Poster', Backdrop: 'Hintergrund', Logo: 'Logo', Thumb: 'Vorschaubild', Banner: 'Banner'};
+  const get = (path, o) => api(path, o).catch(e => { toast(why(e)); return null; });
+  function edit(i) {
+    const fresh = all => act('POST', `/Items/${i.Id}/Refresh?recursive=true&metadataRefreshMode=FullRefresh&imageRefreshMode=FullRefresh&replaceAllMetadata=${all}&replaceAllImages=${all}`, 'Der Server lädt die Angaben neu');
+    menu(i.Name, 'Bearbeiten', [['Angaben', () => details(i)], ['Bilder', () => pictures(i)], /^(Movie|Series|BoxSet|Person|MusicAlbum|MusicArtist|MusicVideo|Book)$/.test(i.Type) && ['Identifizieren', () => identify(i)],
+      ['Fehlende Angaben laden', () => fresh(false)], ['Alles neu laden', () => ask('Alles neu laden?', `Angaben und Bilder von „${i.Name}“ werden ersetzt, auch eigene Änderungen.`, 'Neu laden', () => fresh(true)), 'bad']]);
+  }
+  async function details(i) {
+    const o = await get(`/Items/${i.Id}?userId=${S.user}`), spec = Logic.itemSpec(i.Type);
+    if (!o) return;
+    for (const f of Logic.fields(spec)) if (f.key && !(f.key in o)) o[f.key] = null; // an empty field can be filled in, too
+    const d = panel('Angaben', form(spec, o, '/Items/' + i.Id, {after: () => { d.close(); route(); }}));
+    d.classList.add('folgen');
+  }
+  async function pictures(i) {
+    const l = await get(`/Items/${i.Id}/Images`), at = `/Items/${i.Id}/Images/`;
+    if (!l) return;
+    const again = () => { d.close(); route(); pictures(i); };
+    const own = t => h('input', {type: 'file', accept: 'image/jpeg,image/png,image/webp', onchange() {
+      const f = this.files[0], r = new FileReader();
+      if (!f || f.size > 20 << 20) return f && toast('Bitte ein Bild bis 20 MB wählen.');
+      r.onload = () => fetch(S.server + at + t, {method: 'POST', headers: {Authorization: auth(), 'Content-Type': f.type}, body: r.result.split(',')[1]}).then(x => { if (!x.ok) throw 0; toast('Bild gespeichert'); again(); }).catch(() => toast('Das Bild wurde nicht angenommen.'));
+      r.readAsDataURL(f);
+    }}).click();
+    const d = panel('Bilder', h('p', {}, i.Name), h('div', {className: 'rows pics'}, ...Object.entries(TYPES).map(([t, n]) => {
+      const of = l.filter(x => x.ImageType === t), x = of[0];
+      return item(n, x ? `${x.Width} × ${x.Height}` + (of.length > 1 ? ` · ${of.length} Bilder` : '') : 'Keins vorhanden', x ? img(`${S.server}${at}${t}?maxHeight=180&quality=85&tag=${x.ImageTag}`) : '', () => menu(n, i.Name, [['Im Internet suchen', () => search(i, t, again)], ['Eigenes Bild wählen', () => own(t)],
+        x && [of.length > 1 ? 'Erstes Bild löschen' : 'Löschen', () => ask('Bild löschen?', n + ' wird vom Server entfernt.', 'Löschen', () => act('DELETE', at + t + (t === 'Backdrop' ? '/0' : ''), 'Gelöscht', again)), 'bad']]));
+    })));
+  }
+  // small versions, straight from the provider (no token goes there)
+  const small = (thumb, url) => /^https:/.test(thumb || '') ? thumb : url.replace('image.tmdb.org/t/p/original/', 'image.tmdb.org/t/p/w342/');
+  async function search(i, t, again) {
+    const box = h('div', {className: 'found ' + t}, note('Sucht …')), d = panel(TYPES[t] + ' suchen', box);
+    d.classList.add('folgen');
+    const r = await get(`/Items/${i.Id}/RemoteImages?type=${t}&limit=60&includeAllLanguages=true`), l = r && r.Images || [];
+    box.replaceChildren(...l.length ? l.filter(x => /^http/.test(x.Url)).map(x => h('button', {title: 'Übernehmen', onclick: () => act('POST', `/Items/${i.Id}/RemoteImages/Download?type=${t}&imageUrl=${E(x.Url)}`, 'Bild übernommen', () => { d.close(); again(); })},
+      img(small(x.ThumbnailUrl, x.Url)), h('small', {}, [x.Width && `${x.Width} × ${x.Height}`, x.ProviderName, x.Language].filter(Boolean).join(' · ')))) : [note('Dafür wurde nichts gefunden.')]);
+  }
+  async function identify(i) {
+    const box = h('div', {className: 'rows'}), f = h('input', {className: 'field', value: i.Name + (i.ProductionYear ? ` (${i.ProductionYear})` : ''), required: true, maxLength: 200, ariaLabel: 'Titel (Jahr) oder IMDb-Nummer', placeholder: 'Titel (Jahr) oder IMDb-Nummer'});
+    let run = 0;
+    const go = async () => {
+      const my = ++run; box.replaceChildren(note('Sucht …'));
+      const l = await get('/Items/RemoteSearch/' + i.Type, {method: 'POST', body: {SearchInfo: Logic.identity(f.value), ItemId: i.Id}});
+      if (my !== run) return;
+      box.replaceChildren(...l && l.length ? l.map(x => {
+        const n = x.Name + (x.ProductionYear ? ` (${x.ProductionYear})` : '');
+        return h('button', {className: 'set hit', onclick: () => ask(`Als „${n}“ zuordnen?`, `Angaben und Bilder von „${i.Name}“ werden ersetzt.`, 'Zuordnen', () => { toast('Der Server lädt die Angaben …'); act('POST', `/Items/RemoteSearch/Apply/${i.Id}?replaceAllImages=true`, 'Zugeordnet', () => { d.close(); route(); }, x); })},
+          img(x.ImageUrl && small('', x.ImageUrl)), h('span', {}, n, h('small', {}, [x.SearchProviderName, x.Overview].filter(Boolean).join(' · '))));
+      }) : [note('Kein Treffer. Versuch es mit dem Originaltitel oder ohne Jahr.')]);
+    };
+    const d = panel('Identifizieren', h('form', {className: 'line', onsubmit: e => { e.preventDefault(); go(); }}, f, h('button', {className: 'pill on'}, 'Suchen')), box);
+    d.classList.add('folgen');
+    go();
+  }
+
+  return {allowed, edit, page, reset: () => { admin = stat = null; }};
 })();

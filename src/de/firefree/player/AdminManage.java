@@ -79,7 +79,7 @@ final class AdminManage {
                 return o.toString();
             }
             case PhoneAdmin.LIBOPT: return jf.http("GET", "/Library/VirtualFolders", null);
-            default: return null;
+            default: return ItemEdit.fetch(p, tab);
         }
     }
 
@@ -101,7 +101,8 @@ final class AdminManage {
             case PhoneAdmin.BACKUPS: backups(new JSONArray(json)); return true;
             case PhoneAdmin.POLICY: policy(new JSONObject(json)); return true;
             case PhoneAdmin.LIBOPT: libOptions(new JSONArray(json)); return true;
-            default: return false;
+            case PhoneAdmin.ITEM: item(new JSONObject(json)); return true;
+            default: return ItemEdit.render(p, tab, json);
         }
     }
 
@@ -110,6 +111,15 @@ final class AdminManage {
     private void config(String json, String path, String spec, String warn, boolean network) throws Exception {
         if (network) p.note("Achtung: falsche Werte hier sperren dich vom Server aus.", ORANGE);
         form = new AdminForm(p, AdminLogic.fields(spec), new JSONObject(json), path, JSONObject::toString, warn, false);
+        form.render();
+    }
+
+    /** Details of one title: the whole object goes back to the server, so whatever is not shown here stays as it is. */
+    private void item(JSONObject it) throws Exception {
+        List<AdminLogic.Field> l = AdminLogic.fields(AdminLogic.itemSpec(it.optString("Type")));
+        for (AdminLogic.Field f : l) if (!it.has(f.key)) it.put(f.key, JSONObject.NULL); // an empty field can be filled in, too
+        form = new AdminForm(p, l, it, "/Items/" + enc(p.arg), JSONObject::toString, null, false);
+        form.onSaved = () -> ItemEdit.changed = p.arg;
         form.render();
     }
 

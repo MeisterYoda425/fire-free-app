@@ -297,6 +297,7 @@ final class PhoneDetail extends Screen {
         else if (episode && it.seriesId != null) loadEpisodes(it.seriesId, it.seasonId, it.id);
         if (set) loadCollection(id, false);
         else if (!series) loadCollectionOfFilm();
+        loadAdmin();
         loadBonus(); // episodes: only the series' theme songs come out of it
         if (!episode) { buildCast(o); loadSimilar(); }
         buildInfo(it, o);
@@ -411,7 +412,10 @@ final class PhoneDetail extends Screen {
             LinearLayout.LayoutParams ptp = new LinearLayout.LayoutParams(-2, -2);
             ptp.leftMargin = d(P.S1);
             pl.addView(playText, ptp);
-            btns.addView(pl, new LinearLayout.LayoutParams(0, d(P.CTA), 1f));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, d(P.CTA)), brp = (LinearLayout.LayoutParams) btns.getLayoutParams(); // a line of its own: next to four round buttons "Fortsetzen · S5 E12" has no room
+            plp.topMargin = brp.topMargin;
+            brp.topMargin = d(10);
+            txt.addView(pl, txt.indexOfChild(btns), plp);
             PhoneLogin.tap(pl, () -> {
                 if (series) {
                     if (nextEp != null) ThemeMusic.watch(a, nextEp.id, nextEp.posTicks); else { ThemeMusic.stop(); Play.next(a, jf, a, id); }
@@ -422,7 +426,6 @@ final class PhoneDetail extends Screen {
             cast.setBackground(Glass.circle());
             cast.setContentDescription("Abspielen auf …");
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(d(P.CTA), d(P.CTA));
-            cp.leftMargin = d(10);
             btns.addView(cast, cp);
             PhoneLogin.tap(cast, () -> PhoneRemote.castItem(a, it, series ? nextEp : null));
         } else btns.addView(new View(a), new LinearLayout.LayoutParams(0, d(P.CTA), 1f));
@@ -572,6 +575,7 @@ final class PhoneDetail extends Screen {
             if (item.seasonId != null && !item.seasonId.isEmpty()) rows.add(new String[] {"Zur Staffel", "season"});
         }
         if (item != null) rows.add(new String[] {"Teilen", "share"});
+        if (item != null && admin) rows.add(new String[] {"Bearbeiten", "edit"});
         if (rows.isEmpty()) return;
         a.showOverlay(new Sheet(a, rows));
     }
@@ -608,6 +612,7 @@ final class PhoneDetail extends Screen {
                     act.closeOverlay();
                     if ("local".equals(row[1])) ThemeMusic.watch(act, trailerId, 0);
                     else if ("share".equals(row[1])) share();
+                    else if ("edit".equals(row[1])) ItemEdit.menu(act, item.id, item.name, item.type);
                     else if ("series".equals(row[1])) act.openDetail(item.seriesId);
                     else if ("season".equals(row[1])) act.openDetail(item.seriesId, item.seasonId);
                     else try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(item.remoteTrailer))); } catch (Exception ignored) {}
@@ -738,6 +743,12 @@ final class PhoneDetail extends Screen {
             if (skipSelf) for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id.equals(id)) list.remove(i);
             ui.post(() -> posterRow("In dieser Sammlung", 1, list));
         }, () -> failSection("In dieser Sammlung", 1, () -> loadCollection(setId, skipSelf)));
+    }
+
+    private static volatile boolean admin; // may edit titles; asked with every page, so a changed right shows
+
+    private void loadAdmin() {
+        tryIo(() -> { boolean ok = AdminLogic.isAdmin(jf.http("GET", "/Users/Me", null)); admin = ok; if (ok) ui.post(() -> dotsBtn.setVisibility(VISIBLE)); }, () -> {});
     }
 
     private void loadBonus() {
@@ -1263,6 +1274,11 @@ final class PhoneDetail extends Screen {
     private void startTheme() { if (item != null) ThemeMusic.play(getContext(), jf, item.id, item.seriesId); }
     @Override void pause() { Press.reset(); shown = false; trailer.stop(); ThemeMusic.leave(); }
     @Override void resume() {
+        if (id.equals(ItemEdit.changed)) { // edited just now: a fresh page
+            ItemEdit.changed = null;
+            ui.post(() -> { a.back(); a.openDetail(id); });
+            return;
+        }
         shown = true;
         if (loaded) { startTheme(); startTrailer(); }
         windowSoon();

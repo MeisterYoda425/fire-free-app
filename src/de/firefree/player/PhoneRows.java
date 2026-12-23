@@ -410,6 +410,14 @@ final class PhoneRows {
                 top.addView(av, alp);
                 tap(av, a::openSettings, null);
             }
+            PhoneNowIcon remote = new PhoneNowIcon(act, PhoneNowIcon.CAST, 20);
+            remote.setColor(0xFFF0F0F2);
+            remote.setBackground(Glass.circle());
+            remote.setContentDescription("Fernbedienung");
+            LayoutParams rlp = new LayoutParams(Ui.dp(P.CTRL), Ui.dp(P.CTRL), Gravity.CENTER_VERTICAL | Gravity.END);
+            rlp.rightMargin = 2 * Ui.dp(P.CTRL + 8);
+            top.addView(remote, rlp);
+            tap(remote, () -> PhoneRemote.open(a), null);
             LayoutParams topLp = new LayoutParams(-1, Ui.dp(P.CTRL), Gravity.TOP);
             topLp.topMargin = P.top + Ui.dp(P.TOP_GAP);
             topLp.leftMargin = topLp.rightMargin = Ui.dp(P.EDGE);

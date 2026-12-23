@@ -75,7 +75,8 @@ Fire Free Player ist in reinem Java mit Android-Views gebaut, ohne Gradle und oh
 | 🎵 **Musik wie Spotify** | Zeitsynchrone Liedtexte mit Wort-für-Wort-Füllung, Warteschlange zum Ziehen und Wischen, Wischen am Mini-Player wechselt den Song, Musikvideos im Player, lückenlos, Crossfade, Equalizer, ReplayGain, Smart Shuffle, Mixe. |
 | 📻 **Radio, Podcasts, Hörbücher** | Internetradio, Podcasts und Hörbücher mit Kapiteln und eigener Geschwindigkeit, alles im selben Player. |
 | 🚗 **Android Auto** | Bibliothek durchsuchen, Playlists öffnen, Radio, Zufall, Wiederholen, Herz, Liedtextzeile. |
-| 📱➜📺 **Vom Handy aufs TV** | Musik oder Film per Tippen an den Fernseher schicken. Danach wird das Handy zur Fernbedienung, auch der Mini-Player. |
+| 📱➜📺 **Vom Handy aufs TV** | Musik oder Film per Tippen an den Fernseher schicken. Danach wird das Handy zur Fernbedienung, mit Steuerkreuz, Lautstärketasten und Vorschaubildern. |
+| ✏️ **Titel bearbeiten** | Administratoren ändern Angaben und Bilder oder ordnen falsch erkannte Titel neu zu, am Handy und am PC. |
 | ⏰ **Wecker** | Mit Lieblingssongs, einer Playlist oder Radio wecken. |
 | ⬇️ **Offline** | Musik, Filme und Folgen herunterladen, smarte Downloads, Offline-Modus ohne Server. |
 | 📶 **Mobile Daten sparen** | Musik im Mobilfunk auf 320 bis 64 kbit/s umrechnen lassen. |
@@ -126,7 +127,7 @@ Der Signierschlüssel `player.keystore` entsteht beim ersten Bauen lokal und wir
 
 ## Datenschutz
 
-Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB, dem Radio-Verzeichnis und den Podcast-Feeds. Tippst du auf „Liedtext übersetzen“, gehen die Textzeilen des Liedes an Google Übersetzer oder, wenn du dafür einen eigenen Schlüssel hinterlegt hast, samt Titel und Künstler an Google Gemini, das dazu auch im Internet suchen darf. Serverdaten sind nicht dabei. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header an deinen Server. Er wird nie geloggt und nie an andere Dienste geschickt. Keine Werbung, kein Tracking.
+Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB, dem Radio-Verzeichnis und den Podcast-Feeds. Bei der Bildersuche für einen Titel lädt sie die Vorschaubilder direkt vom Anbieter, zum Beispiel TMDB oder TheTVDB. Tippst du auf „Liedtext übersetzen“, gehen die Textzeilen des Liedes an Google Übersetzer oder, wenn du dafür einen eigenen Schlüssel hinterlegt hast, samt Titel und Künstler an Google Gemini, das dazu auch im Internet suchen darf. Serverdaten sind nicht dabei. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header an deinen Server. Er wird nie geloggt und nie an andere Dienste geschickt. Keine Werbung, kein Tracking.
 
 ---
 

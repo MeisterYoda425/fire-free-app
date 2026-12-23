@@ -186,11 +186,12 @@ final class AdminForm {
                 String init = cur == null ? "" : cur instanceof List ? String.join(", ", ((List<?>) cur).toArray(new String[0])) : String.valueOf(cur);
                 int it = f.type.equals("i") ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED
                         : f.type.equals("d") ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED : InputType.TYPE_CLASS_TEXT;
-                p.prompt(f.label, "", init, it, 1024, "Übernehmen", txt -> {
+                boolean text = f.key.equals("Overview");
+                p.prompt(f.label, "", init, text ? it | InputType.TYPE_TEXT_FLAG_MULTI_LINE : it, text ? 20_000 : 1024, "Übernehmen", txt -> {
                     String[] err = {null};
                     AdminLogic.parseValue(f, txt, err);
                     if (err[0] != null) return err[0];
-                    if (f.key.equals("ServerName") && txt.trim().isEmpty()) return "Der Name darf nicht leer sein";
+                    if ((f.key.equals("ServerName") || f.key.equals("Name")) && txt.trim().isEmpty()) return "Der Name darf nicht leer sein";
                     return null;
                 }, txt -> {
                     Object v = AdminLogic.parseValue(f, txt, new String[1]);

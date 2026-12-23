@@ -354,6 +354,29 @@ public final class PhoneActivity extends Activity implements Nav {
         host.addView(new PhoneLogin(this, () -> { host.removeAllViews(); goTab(0); }), new FrameLayout.LayoutParams(-1, -1));
     }
 
+    private java.util.function.Consumer<android.net.Uri> picked;
+
+    /** Lets the user choose a file; `ok` gets it. */
+    void pick(String mime, java.util.function.Consumer<android.net.Uri> ok) {
+        picked = ok;
+        try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime), 71); }
+        catch (Exception e) { PhoneTrackMenu.say(this, "Keine App zum Auswählen gefunden"); }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == 71 && result == RESULT_OK && data != null && data.getData() != null && picked != null) picked.accept(data.getData());
+        if (code == 71) picked = null;
+    }
+
+    /** While the remote is open, the phone's volume keys turn the TV up and down. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        Screen s = current();
+        return s instanceof PhoneRemote && s.handleKey(e) || super.dispatchKeyEvent(e);
+    }
+
     @Override
     public void onBackPressed() {
         if (overlay != null) { if (overlay instanceof PhoneSheet.Ov) ((PhoneSheet.Ov) overlay).dismiss(); else closeOverlay(); return; }

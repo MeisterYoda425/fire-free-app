@@ -34,13 +34,13 @@ import org.json.JSONObject;
 final class PhoneAdmin extends Screen {
     /** Sub-pages (what a tab shows); POLICY / LIBOPT are stand-alone editors (arg = user / library id). */
     static final int QUICK = 0, DASH = 1, SESSIONS = 2, TASKS = 3, ACTIVITY = 4, USERS = 5, LIBS = 6, STATS = 7, DEVICES = 8, PLUGINS = 9, LOGS = 10,
-            CFG = 11, ENC = 12, NET = 13, CATALOG = 14, REPOS = 15, KEYS = 16, BACKUPS = 17, POLICY = 18, LIBOPT = 19, POWER = 20;
+            CFG = 11, ENC = 12, NET = 13, CATALOG = 14, REPOS = 15, KEYS = 16, BACKUPS = 17, POLICY = 18, LIBOPT = 19, POWER = 20, ITEM = 21, PICS = 22, IDENT = 23, FINDPIC = 24;
     /** Merged pages with pill tabs on top. */
     static final int PG_CONTENT = 30, PG_PEOPLE = 31, PG_PLUGINS = 32, PG_SETTINGS = 33, PG_MAINT = 34;
     private static final String[] PAGE_TITLES = {"Inhalte", "Nutzer & Geräte", "Plugins", "Einstellungen", "Wartung"};
     private static final int[][] PAGE_TABS = {{LIBS, STATS}, {USERS, DEVICES, SESSIONS}, {PLUGINS, CATALOG, REPOS}, {CFG, ENC, NET, KEYS, BACKUPS}, {TASKS, LOGS, ACTIVITY, POWER}};
     private static final String[] TAB_NAMES = {"Quick Connect", "Server", "Sitzungen", "Aufgaben", "Aktivität", "Benutzer", "Bibliotheken", "Statistik", "Geräte", "Installiert", "Protokolle",
-            "Allgemein", "Wiedergabe", "Netzwerk", "Katalog", "Repositories", "API-Schlüssel", "Backups", "Rechte", "Bibliothek", "Neustart"};
+            "Allgemein", "Wiedergabe", "Netzwerk", "Katalog", "Repositories", "API-Schlüssel", "Backups", "Rechte", "Bibliothek", "Neustart", "Angaben", "Bilder", "Identifizieren", "Bild suchen"};
     private static final int RED = 0xFFFF6B6B, ORANGE = 0xFFFFB454, GREEN = 0xFF1ED760;
 
     final PhoneActivity a;
@@ -89,7 +89,7 @@ final class PhoneAdmin extends Screen {
         page.content.addView(col, new LinearLayout.LayoutParams(-1, -2));
         String title = pageIdx >= 0 ? PAGE_TITLES[pageIdx] : mode == POLICY ? "Rechte" : mode == LIBOPT ? "Bibliothek" : mode == DASH ? "Server" : TAB_NAMES[mode];
         col.addView(Ui.text(act, title, P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
-        if (argName != null && (mode == POLICY || mode == LIBOPT)) {
+        if (argName != null && (mode == POLICY || mode == LIBOPT || mode >= ITEM && mode < PG_CONTENT)) {
             TextView sub = Ui.text(act, argName, P.T_BODY, Ui.INK3, Ui.REGULAR);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
@@ -971,7 +971,9 @@ final class PhoneAdmin extends Screen {
         EditText in = new EditText(a);
         in.setInputType(inputType);
         in.setFilters(new InputFilter[] {new InputFilter.LengthFilter(maxLen)});
-        in.setSingleLine(true);
+        boolean multi = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        in.setSingleLine(!multi);
+        if (multi) in.setMaxLines(9);
         in.setHint(hint);
         in.setHintTextColor(Ui.INK3);
         in.setTextColor(Ui.TEXT);
@@ -979,8 +981,8 @@ final class PhoneAdmin extends Screen {
         in.setSelection(in.getText().length());
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(P.T_BODY));
         in.setBackground(Ui.box(0xFF000000, 12, Ui.LINE, Math.max(1, d(1))));
-        in.setPadding(d(14), 0, d(14), 0);
-        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, d(48));
+        in.setPadding(d(14), multi ? d(10) : 0, d(14), multi ? d(10) : 0);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, multi ? -2 : d(48));
         il.topMargin = d(P.S2);
         panel.addView(in, il);
         TextView err = Ui.text(a, "", P.T_CAPTION, RED, Ui.MEDIUM);

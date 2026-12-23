@@ -63,4 +63,11 @@ assert(L.allowed(12, {Type: 'Episode'}, 6) && !L.allowed(12, {Type: 'Episode'}, 
 }
 { const at = (d, hh, mm) => new Date(2026, 11, d, hh, mm); // 21 December 2026 is a Monday
   assert(L.alarm('07:00', 'all', at(21, 7, 0)) && L.alarm('07:00', 'work', at(21, 7, 1)) && !L.alarm('07:00', 'work', at(21, 7, 2)) && !L.alarm('07:00', 'end', at(21, 7, 0)) && L.alarm('07:00', 'end', at(26, 7, 0)) && !L.alarm('', 'all', at(21, 0, 0)) && !L.alarm('07:00', 'all', at(21, 6, 59))); }
-console.log('logic ok');
+(async () => { // the first good answer wins, a wrong key ends it
+  const bad = async () => { throw Error('503'); }, slow = () => new Promise(r => setTimeout(r, 300, 'slow')), good = async () => 'good', key = async () => { throw Object.assign(Error('key'), {end: true}); };
+  assert.equal(await L.first([bad, slow, good], 20), 'good'); assert.equal(await L.first([slow, bad], 20), 'slow');
+  await assert.rejects(L.first([bad, bad], 20), /503/); await assert.rejects(L.first([key, good], 20), /key/);
+  assert.deepEqual(L.identity('Heat (1995)'), {Name: 'Heat', Year: 1995}); assert.deepEqual(L.identity(' 1917 '), {Name: '1917'}); assert.deepEqual(L.identity('tt1375666'), {ProviderIds: {Imdb: 'tt1375666'}});
+  for (const t of ['Movie', 'Series', 'Episode', 'Season']) assert(L.fields(L.itemSpec(t)).every(f => f.type === 'h' || f.key && f.label && f.type), t);
+  console.log('logic ok');
+})();

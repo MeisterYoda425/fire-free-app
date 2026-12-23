@@ -244,10 +244,11 @@ final class Remote {
     }
 
     private static void postCapabilities(Jf j) throws Exception {
-        String[] cmds = {"DisplayContent", "SetAudioStreamIndex", "SetSubtitleStreamIndex", "VolumeUp", "VolumeDown", "SetVolume"};
+        java.util.List<String> cmds = new java.util.ArrayList<>(java.util.Arrays.asList("DisplayContent", "SetAudioStreamIndex", "SetSubtitleStreamIndex", "VolumeUp", "VolumeDown", "SetVolume"));
+        if (PhoneActivity.isTv(j.ctx)) java.util.Collections.addAll(cmds, RemoteMsg.KEYS); // the arrow pad of a remote
         JSONObject o = new JSONObject()
                 .put("PlayableMediaTypes", new JSONArray().put("Video").put("Audio"))
-                .put("SupportedCommands", new JSONArray(java.util.Arrays.asList(cmds)))
+                .put("SupportedCommands", new JSONArray(cmds))
                 .put("SupportsMediaControl", true)
                 .put("SupportsPersistentIdentifier", false);
         j.http("POST", "/Sessions/Capabilities/Full", o.toString());
@@ -255,6 +256,8 @@ final class Remote {
 
     // ------------------------------------------------------------------ commands (main thread)
     private static Target current() { Target v = video; return v != null ? v : audio; }
+
+    private static final java.util.concurrent.ExecutorService KEYS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-keys"); t.setDaemon(true); return t; });
 
     private static void handle(RemoteMsg.Cmd c) {
         try {
@@ -264,6 +267,9 @@ final class Remote {
                 case RemoteMsg.DISPLAY: { Nav n = nav; if (n != null) n.openDetail(c.ids.get(0)); break; }
                 case RemoteMsg.AUDIO: { Target t = video; if (t != null) t.audio(c.index); break; }
                 case RemoteMsg.SUBTITLE: { Target t = video; if (t != null) t.subtitle(c.index); break; }
+                case RemoteMsg.KEY: if (jf != null && PhoneActivity.isTv(jf.ctx)) KEYS.execute(() -> {
+                    try { new android.app.Instrumentation().sendKeyDownUpSync(c.value); } catch (Exception e) { Log.w(TAG, "key: " + e.getClass().getSimpleName()); } // another app is in front: Android refuses
+                }); break;
                 case RemoteMsg.VOL_UP: case RemoteMsg.VOL_DOWN: case RemoteMsg.VOL_SET: volume(c); break;
                 default: break;
             }

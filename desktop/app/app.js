@@ -283,11 +283,11 @@ const pages = {
     if (i.Type === 'Series') {
       const [eps, next, like] = await Promise.all([episodes(id), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0]), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
       const now = next || eps.find(e => !e.UserData.Played) || eps[0];
-      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, now), castRow(i), await extras(i), row('Ähnliche Serien', like, 'poster')];
+      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, now), castRow(i), ...await extras(i), row('Ähnliche Serien', like, 'poster')];
     }
-    if (i.Type === 'BoxSet') return [heroBox(i, [fav]), grid(await items(`parentId=${id}&${byName}`), 'poster')];
+    if (i.Type === 'BoxSet') return [heroBox(i, [fav, icon('more', 'Mehr', () => itemMenu(i))]), grid(await items(`parentId=${id}&${byName}`), 'poster')];
     const [like, eps] = await Promise.all([api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []), i.Type === 'Episode' && i.SeriesId ? episodes(i.SeriesId).catch(() => []) : []]);
-    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, i), castRow(i), chapterRow(i), await extras(i), row('Ähnliche Titel', like, 'poster')];
+    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, i), castRow(i), chapterRow(i), ...await extras(i), row('Ähnliche Titel', like, 'poster')];
   },
 };
 

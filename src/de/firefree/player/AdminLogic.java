@@ -357,6 +357,14 @@ final class AdminLogic {
         }
     }
 
+    static String itemSpec(String type) {
+        return "Name|Titel|s\nOriginalTitle|Originaltitel|s\nOverview|Beschreibung|s\n"
+                + ("Episode".equals(type) ? "ParentIndexNumber|Staffel|i|0..9999?\nIndexNumber|Folge|i|0..99999?\n" : "Season".equals(type) ? "IndexNumber|Staffel|i|0..9999?\n" : "")
+                + "ProductionYear|Jahr|i|1800..2200?\nCommunityRating|Bewertung (0 bis 10)|d|0..10?\nOfficialRating|Altersfreigabe|s\n"
+                + ("Series".equals(type) ? "Status|Status|p|=Unbekannt;Continuing=Läuft noch;Ended=Beendet\n" : "")
+                + "Genres|Genres, mit Komma getrennt|l\nTags|Schlagwörter, mit Komma getrennt|l\nLockData|Vor Überschreiben schützen|b";
+    }
+
     /** Spec: one line per field "key|label|type|extra"; "#Title" = heading. extra: i/d "min..max" (+"?" = may be empty), p/m "value=Name;value=Name". */
     static List<Field> fields(String spec) {
         List<Field> out = new ArrayList<>();

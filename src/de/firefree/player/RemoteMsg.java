@@ -14,7 +14,7 @@ import org.json.JSONObject;
 final class RemoteMsg {
     private RemoteMsg() {}
 
-    static final int KEEPALIVE = 1, PLAY = 2, STATE = 3, DISPLAY = 4, AUDIO = 5, SUBTITLE = 6, VOL_UP = 7, VOL_DOWN = 8, VOL_SET = 9;
+    static final int KEEPALIVE = 1, PLAY = 2, STATE = 3, DISPLAY = 4, AUDIO = 5, SUBTITLE = 6, VOL_UP = 7, VOL_DOWN = 8, VOL_SET = 9, KEY = 10;
     static final int MAX_IDS = 200;
 
     static final class Cmd {
@@ -23,7 +23,7 @@ final class RemoteMsg {
         List<String> ids = new ArrayList<>();
         long ticks;                // Play: StartPositionTicks, Seek: SeekPositionTicks
         int index, startIndex;     // stream index (subtitle -1 = off), Play: StartIndex
-        int value;                 // KeepAlive seconds, SetVolume percent
+        int value;                 // KeepAlive seconds, SetVolume percent, KEY: Android key code
     }
 
     /** 32 hex digits (Jellyfin writes ids like that) or the dashed form 8-4-4-4-12. */
@@ -49,6 +49,10 @@ final class RemoteMsg {
     private static long longOf(Object o, long def) {
         try { return o instanceof Number ? ((Number) o).longValue() : Long.parseLong(String.valueOf(o).trim()); } catch (Exception e) { return def; }
     }
+
+    /** Arrow pad of a remote: command names and the key each one presses. */
+    static final String[] KEYS = {"MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Select", "Back"};
+    private static final int[] CODES = {19, 20, 21, 22, 23, 4}; // KeyEvent.KEYCODE_DPAD_UP … DPAD_CENTER, KEYCODE_BACK
 
     static Cmd parse(String json) {
         try {
@@ -110,6 +114,10 @@ final class RemoteMsg {
                             c.index = i;
                             return c;
                         }
+                        case "MoveUp": case "MoveDown": case "MoveLeft": case "MoveRight": case "Select": case "Back":
+                            c.kind = KEY;
+                            c.value = CODES[java.util.Arrays.asList(KEYS).indexOf(n)];
+                            return c;
                         case "VolumeUp": c.kind = VOL_UP; return c;
                         case "VolumeDown": c.kind = VOL_DOWN; return c;
                         case "SetVolume": {
@@ -173,10 +181,12 @@ final class RemoteMsg {
         assert parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"SetAudioStreamIndex\",\"Arguments\":{\"Index\":\"abc\"}}}") == null;
         assert parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"VolumeUp\"}}").kind == VOL_UP;
         assert parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"VolumeDown\"}}").kind == VOL_DOWN;
+        c = parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"Back\"}}");
+        assert c.kind == KEY && c.value == 4 && KEYS.length == CODES.length;
         c = parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"SetVolume\",\"Arguments\":{\"Volume\":\"40\"}}}");
         assert c.kind == VOL_SET && c.value == 40;
         assert parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"SetVolume\",\"Arguments\":{\"Volume\":\"400\"}}}") == null;
-        for (String n : new String[] {"MoveUp", "Select", "GoHome", "SendString", "DisplayMessage", "TakeScreenshot", "PlayMediaSource", "SetRepeatMode"})
+        for (String n : new String[] {"GoHome", "SendString", "DisplayMessage", "TakeScreenshot", "PlayMediaSource", "SetRepeatMode"})
             assert parse("{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"" + n + "\"}}") == null : n;
 
         for (String s : new String[] {"", "x", "[]", "{}", "null", "{\"MessageType\":\"Sessions\",\"Data\":[]}", "{\"MessageType\":\"UserDataChanged\"}",

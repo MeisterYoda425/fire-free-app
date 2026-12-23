@@ -17,19 +17,21 @@ async function radio(i) {
 const trackActions = t => [['Als Nächstes abspielen', () => Music.add([t], true)], ['Zur Warteschlange hinzufügen', () => Music.add([t])], t.AlbumId && ['Zum Album', () => open({Id: t.AlbumId})],
   ...(t.ArtistItems || []).slice(0, 4).map(a => [t.ArtistItems.length > 1 ? 'Zu ' + a.Name : 'Zum Künstler', () => open(a)]), favRow(t), ['Zur Playlist hinzufügen', () => toPlaylist([t.Id])], ['Radio starten', () => radio(t)], Offline.row([t])];
 /** Menu of anything with a cover: right click on a card, or the dots on its page. */
-function itemMenu(i) {
+async function itemMenu(i) {
+  const edit = await Admin.allowed() && ['Bearbeiten', () => Admin.edit(i)];
   const u = i.UserData || {}, music = /^(MusicAlbum|MusicArtist|Playlist)$/.test(i.Type), all = f => async () => { const l = await tracksOf(i).catch(() => null); l ? f(l) : failed(); };
   if (i.Type === 'Audio') return menu(i.Name, (i.Artists || []).join(', '), trackActions(i));
   if (music) return menu(i.Name, sub(i), [['Abspielen', all(l => Music.start(l, 0))], ['Zufällig abspielen', all(l => Music.start(l, 0, true))], ['Als Nächstes abspielen', all(l => Music.add(l, true))], ['Zur Warteschlange hinzufügen', all(l => Music.add(l))],
-    favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Offline speichern', all(l => Offline.add(l))], ['Radio starten', () => radio(i)],
+    favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Offline speichern', all(l => Offline.add(l))], ['Radio starten', () => radio(i)], i.Type !== 'Playlist' && edit,
     i.Type === 'Playlist' && ['Umbenennen', () => enter('Playlist umbenennen', {value: i.Name, yes: 'Umbenennen'}, async n => { if (await change('POST', '/Playlists/' + i.Id, 'Umbenannt', {Name: n})) route(); })],
     i.Type === 'Playlist' && ['Playlist löschen', () => ask(`„${i.Name}“ löschen?`, 'Die Playlist wird vom Server gelöscht. Die Lieder selbst bleiben. Das lässt sich nicht rückgängig machen.', 'Löschen', async () => { if (await change('DELETE', '/Items/' + i.Id, 'Playlist gelöscht')) { pages.ix = null; location.hash.includes(i.Id) ? location.hash = '#/music/Playlists' : route(); } }), 'bad']]);
-  if (!/^(Movie|Series|Episode|MusicVideo|Video)$/.test(i.Type)) return open(i);
+  if (!/^(Movie|Series|Episode|MusicVideo|Video|BoxSet)$/.test(i.Type)) return open(i);
+  if (i.Type === 'BoxSet') return edit ? menu(i.Name, 'Sammlung', [['Öffnen', () => open(i)], edit]) : open(i);
   const seen = on => async () => { if (await change(on ? 'POST' : 'DELETE', `/UserPlayedItems/${i.Id}?userId=${S.user}`, on ? 'Als gesehen markiert' : 'Als ungesehen markiert')) route(); };
   menu(i.SeriesName || i.Name, i.SeriesName ? sub(i) : String(i.ProductionYear || ''), [[at(i) ? 'Fortsetzen' : 'Abspielen', () => playNow(i)], at(i) > 0 && ['Von vorn', () => Video.play(i, 0)], i.Type !== 'MusicVideo' && ['Details', () => open(i.Type === 'Episode' ? {Id: i.SeriesId} : i)],
     favRow(i), /^(Movie|Series)$/.test(i.Type) && [u.Likes ? 'Aus „Später ansehen“ entfernen' : 'Später ansehen', async () => { if (await setLater(i, !u.Likes)) route(); }], u.Played ? ['Als ungesehen markieren', seen(false)] : ['Als gesehen markieren', seen(true)],
     at(i) > 0 && ['Aus Weiterschauen entfernen', async () => { if (await change('POST', `/UserItems/${i.Id}/UserData?userId=${S.user}`, 'Aus Weiterschauen entfernt', {PlaybackPositionTicks: 0})) route(); }],
-    i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))]]);
+    i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit]);
 }
 /** "Später ansehen" is Jellyfin's like, as on phone and TV. */
 const setLater = (i, on) => change(on ? 'POST' : 'DELETE', `/UserItems/${i.Id}/Rating?userId=${S.user}${on ? '&likes=true' : ''}`, on ? 'Für später gemerkt' : 'Von der Liste genommen');
@@ -133,11 +135,18 @@ const Remote = {
     const bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { held = true; fillBar(bar); t0.textContent = Logic.time(bar.value * run); if (fr) fr.at(still, bar.value * run); }, onchange: () => { held = false; if (fr) setTimeout(() => { if (!held && fr) { fr.rest(); still.hidden = true; } }, 1500); seek(bar.value * run); }});
     const vol = h('input', {type: 'range', min: 0, max: 100, value: 50, ariaLabel: 'Lautstärke', oninput: () => { fillBar(vol); mine = now() + 2500; clearTimeout(louder); louder = setTimeout(() => cmd('SetVolume', {Volume: vol.value}), 150); }});
     const keys = h('div', {className: 'keys'}, icon('prev', 'Zurück', () => send('Playing/PreviousTrack')), icon('back10', '10 Sekunden zurück', () => seek(pos() - 10)), go, icon('fwd10', '10 Sekunden vor', () => seek(pos() + 10)), icon('next', 'Weiter', () => send('Playing/NextTrack')));
-    const d = panel('Fernbedienung', art, name, sub, h('div', {className: 'line'}, t0, bar, t1), keys, h('div', {className: 'line center'}, icon('quiet', 'Leiser', () => cmd('VolumeDown')), vol, h('span', {className: 'mute'}, 'Lautstärke'), icon('loud', 'Lauter', () => cmd('VolumeUp'))), tracks,
-      h('div', {className: 'head'}, pill('Anderes Gerät', async () => { d.close(); this.choose(true); }), pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
+    // arrows for the TV: by themselves while nothing plays, else on demand
+    let can = false, arrows = false;
+    const way = (n, label, k) => { const b = icon(n, label, () => cmd(k)); b.classList.add(k); return b; };
+    const pad = h('div', {className: 'pad', hidden: true}, way('up', 'Hoch', 'MoveUp'), way('up', 'Links', 'MoveLeft'), h('button', {className: 'ok', onclick: () => cmd('Select')}, 'OK'), way('up', 'Rechts', 'MoveRight'), way('up', 'Runter', 'MoveDown'), h('button', {className: 'pill Back', onclick: () => cmd('Back')}, 'Zurück'));
+    const cross = pill('Steuerkreuz', () => { arrows = !arrows; shape(); }), shape = () => { const on = can && (arrows || !item); pad.hidden = !on; art.hidden = !item || on; cross.hidden = !can || !item; cross.classList.toggle('on', on); };
+    const d = panel('Fernbedienung', pad, art, name, sub, h('div', {className: 'line'}, t0, bar, t1), keys, h('div', {className: 'line center'}, icon('quiet', 'Leiser', () => cmd('VolumeDown')), vol, h('span', {className: 'mute'}, 'Lautstärke'), icon('loud', 'Lauter', () => cmd('VolumeUp'))), tracks,
+      h('div', {className: 'head'}, cross, pill('Anderes Gerät', async () => { d.close(); this.choose(true); }), pill('Stopp', () => send('Playing/Stop')), pill('Fertig', () => d.close(), true)));
     d.classList.add('remote');
     d.onkeydown = e => {
       const f = {' ': toggle, ArrowLeft: () => seek(pos() - 10), ArrowRight: () => seek(pos() + 10), ArrowUp: () => cmd('VolumeUp'), ArrowDown: () => cmd('VolumeDown')}[e.key];
+      const k = !pad.hidden && {ArrowLeft: 'MoveLeft', ArrowRight: 'MoveRight', ArrowUp: 'MoveUp', ArrowDown: 'MoveDown', Backspace: 'Back'}[e.key];
+      if (k && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); e.stopPropagation(); return cmd(k); }
       if (!f || !item || /INPUT|SELECT/.test(e.target.tagName)) return;
       e.preventDefault(); e.stopPropagation(); f();
     };
@@ -164,9 +173,10 @@ const Remote = {
         if (fr) fr.close();
         fr = null; still.hidden = true; art.append(still);
         if (n && n.Type !== 'Audio') api(`/Items/${n.Id}?userId=${S.user}`).then(x => { if (item && item.Id === n.Id && d.isConnected) { fr = frames(n.Id, x.Trickplay); if (fr) fr.all(pos); } }).catch(() => {});
-        art.hidden = !n; art.classList.toggle('square', !!n && n.Type === 'Audio');
+        art.classList.toggle('square', !!n && n.Type === 'Audio');
         for (const b of [...keys.children, bar]) b.disabled = !n;
       }
+      can = !!s && (s.SupportedCommands || (s.Capabilities || {}).SupportedCommands || []).includes('MoveUp'); shape();
       name.textContent = !s ? 'Nicht mehr erreichbar' : n ? n.Name : 'Es läuft nichts';
       sub.textContent = [n && (n.SeriesName ? `${n.SeriesName} · S${n.ParentIndexNumber} E${n.IndexNumber}` : (n.Artists || []).join(', ')), s && s.DeviceName].filter(Boolean).join(' · ');
       run = n && n.RunTimeTicks / TICKS || 0;

@@ -184,6 +184,19 @@ const Logic = (() => {
   }
   /** Splits a line at its word times; every character lands in exactly one part. */
   /** Gemini's answers (by number in `uniq`) for every line; a few missing ones stay as sung, null when more than a fifth is missing. */
+  // the first good answer: the next try starts when one fails or after `wait` ms without an answer, the earlier ones keep running; an error with `end` stops it
+  const first = (tries, wait) => new Promise((ok, no) => {
+    let next = 0, open = 0, timer;
+    const go = last => {
+      clearTimeout(timer);
+      if (next >= tries.length) return open || no(last);
+      open++;
+      tries[next++]().then(v => { clearTimeout(timer); next = tries.length; ok(v); }, e => { open--; if (e.end) { next = tries.length; no(e); } else go(e); });
+      if (next < tries.length) timer = setTimeout(go, wait);
+    };
+    go();
+  });
+
   const fill = (lines, uniq, got) => {
     const m = new Map(got.filter(x => x && uniq[x.n] !== undefined && String(x.t || '').trim()).map(x => [uniq[x.n], String(x.t)]));
     return m.size * 5 < uniq.length * 4 ? null : lines.map(l => m.get(l) ?? l);
@@ -236,6 +249,16 @@ const Logic = (() => {
       return f;
     });
   }
+  /** Fields of one title (AdminLogic.itemSpec). */
+  const itemSpec = type => '#\nName|Titel|s\nOriginalTitle|Originaltitel|s\nOverview|Beschreibung|s\n'
+    + (type === 'Episode' ? 'ParentIndexNumber|Staffel|i|0..9999?\nIndexNumber|Folge|i|0..99999?\n' : type === 'Season' ? 'IndexNumber|Staffel|i|0..9999?\n' : '')
+    + 'ProductionYear|Jahr|i|1800..2200?\nCommunityRating|Bewertung (0 bis 10)|d|0..10?\nOfficialRating|Altersfreigabe|s\n'
+    + (type === 'Series' ? 'Status|Status|p|=Unbekannt;Continuing=Läuft noch;Ended=Beendet\n' : '') + 'Genres|Genres, mit Komma getrennt|l\nTags|Schlagwörter, mit Komma getrennt|l\nLockData|Vor Überschreiben schützen|b';
+  /** "Titel (2010)" or "tt1375666" -> the server's search terms. */
+  function identity(text) {
+    const t = text.trim(), m = t.match(/^(.+?)\s*\((\d{4})\)$/);
+    return /^tt\d{5,10}$/.test(t) ? {ProviderIds: {Imdb: t}} : m ? {Name: m[1], Year: +m[2]} : {Name: t};
+  }
   /** Value of a form control -> value for the server; `was` is what the server had. */
   function value(f, raw, was) {
     if (f.type === 'i' || f.type === 'd') return raw === '' ? null : +raw;
@@ -276,6 +299,6 @@ const Logic = (() => {
     return `Transcodierung: Video ${c(t.IsVideoDirect, t.VideoCodec)} · Audio ${c(t.IsAudioDirect, t.AudioCodec)}` + (t.Bitrate ? ` · ${(t.Bitrate / 1e6).toFixed(1).replace('.', ',')} Mbit/s` : '') + (hw && hw !== 'none' ? ' · ' + hw.toUpperCase() : '') + (r.length ? '\nGrund: ' + r.join(', ') : '');
   }
   const activity = (f, e) => { const t = e.Type || ''; return f === 'Fehler' ? /^(Error|Critical|Fatal|Warning)$/.test(e.Severity) || /Failed|Locked/.test(t) : f === 'Anmeldungen' ? /^(Authentication|Session)|Locked/.test(t) : f === 'Wiedergabe' ? t.includes('Playback') : true; };
-  return {fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
+  return {first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
