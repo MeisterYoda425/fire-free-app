@@ -201,7 +201,7 @@ final class PlayerLogic {
     static int echoSubtitle(List<String> langs, List<Boolean> forced, List<Boolean> text, List<String> titles, String spoken) {
         for (String want : new String[] {spoken, "deu"})
             for (int i = 0; i < langs.size(); i++)
-                if (text.get(i) && !forced.get(i) && sameLang(langs.get(i), want) && !String.valueOf(titles.get(i)).toLowerCase(java.util.Locale.ROOT).matches(".*(sign|song|forced|erzwungen).*")) return i;
+                if (text.get(i) && !forced.get(i) && sameLang(langs.get(i), want) && !String.valueOf(titles.get(i)).toLowerCase(java.util.Locale.ROOT).matches(".*(sign|song|forc|erzwungen).*")) return i;
         return -1;
     }
 

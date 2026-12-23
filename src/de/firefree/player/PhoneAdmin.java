@@ -217,10 +217,11 @@ final class PhoneAdmin extends Screen {
     }
 
     void fail(Exception e) {
+        android.util.Log.w("ffadmin", "tab " + tab, e);
         String m = e.getMessage() == null ? "" : e.getMessage();
         LinearLayout to = mode == DASH ? dashBox : body;
         to.removeAllViews();
-        note(to, m.startsWith("HTTP") ? "Der Server hat abgelehnt (" + m + ")." : "Server nicht erreichbar.", RED);
+        note(to, m.startsWith("HTTP") ? "Der Server hat abgelehnt (" + m + ")." : e instanceof java.io.IOException ? "Server nicht erreichbar." : "Die Seite ließ sich nicht anzeigen (" + e.getClass().getSimpleName() + ").", RED);
     }
 
     static String reason(Exception e) { return AdminLogic.quickError(e.getMessage()); }

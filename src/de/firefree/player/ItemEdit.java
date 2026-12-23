@@ -57,7 +57,7 @@ final class ItemEdit {
 
     // ------------------------------------------------------------------ pages
     static String fetch(PhoneAdmin p, int tab) throws Exception {
-        String[] g = p.arg.split("\\|");
+        String[] g = String.valueOf(p.arg).split("\\|"); // every admin page asks here first, most have no title
         switch (tab) {
             case PhoneAdmin.ITEM: case PhoneAdmin.IDENT: return p.jf.http("GET", "/Items/" + g[0] + "?userId=" + p.jf.user(), null);
             case PhoneAdmin.PICS: return p.jf.http("GET", "/Items/" + g[0] + "/Images", null);

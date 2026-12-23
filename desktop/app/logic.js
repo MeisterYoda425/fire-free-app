@@ -210,7 +210,7 @@ const Logic = (() => {
   const scene = (l, t) => { const rest = (l || []).filter(x => Math.abs(x - t) >= 5); return rest.length < (l || []).length ? rest : [...rest, Math.round(t)].sort((a, b) => a - b); };
   /** Subtitle for "Was hat er gesagt?": full text in the spoken language, else German. */
   function echo(streams, audio) {
-    const heard = streams.find(s => s.Type === 'Audio' && s.Index === audio) || {}, l = streams.filter(s => s.Type === 'Subtitle' && s.DeliveryMethod === 'External' && !s.IsForced && !/sign|song|forced|erzwungen/i.test((s.Title || '') + (s.DisplayTitle || '')));
+    const heard = streams.find(s => s.Type === 'Audio' && s.Index === audio) || {}, l = streams.filter(s => s.Type === 'Subtitle' && s.DeliveryMethod === 'External' && !s.IsForced && !/sign|song|forc|erzwungen/i.test((s.Title || '') + (s.DisplayTitle || '')));
     return l.find(s => heard.Language && s.Language === heard.Language) || l.find(s => speaks(s, 'de')) || null;
   }
   /** "Zuletzt passiert": the episode before was seen two weeks ago or longer. */
