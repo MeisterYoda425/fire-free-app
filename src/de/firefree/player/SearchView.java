@@ -54,6 +54,10 @@ final class SearchView extends Screen implements Zoner.Host {
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), fieldZone = new Zoner.Zone("field"), listZone = new Zoner.Zone("list");
     private final Zoner.Zone chipZone = new Zoner.Zone("chips"); // recent searches / result filter (a row between the field and the list)
     private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik", "Neu"};
+    private static final String[] MUSIC = {"MusicArtist", "MusicAlbum", "Audio", "Playlist"}, MUSIC_HEAD = {"Künstler", "Alben", "Songs", "Playlists"};
+    private static final int[] MAX = {4, 8, 30, 6};
+    private final Zoner.Zone musicZone = new Zoner.Zone("music").cols(1); // the music under the films in "Alle"
+    private Zoner.Zone into = listZone; // zone the next line() belongs to
     private int filter;
     private List<Jf.Item> lastItems = new ArrayList<>();
     private List<org.json.JSONObject> lastPeople = new ArrayList<>(), lastSongs = new ArrayList<>(), lastLyr = new ArrayList<>();
@@ -90,7 +94,7 @@ final class SearchView extends Screen implements Zoner.Host {
         addView(t, tl);
 
         input = new EditText(a);
-        input.setHint("Filme, Serien");
+        input.setHint("Filme, Serien, Musik");
         input.setHintTextColor(Ui.INK3);
         input.setTextColor(Ui.TEXT);
         input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(Dim.T_BODY));
@@ -122,7 +126,7 @@ final class SearchView extends Screen implements Zoner.Host {
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
         header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
-        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0) query(); }));
+        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0 && (input.isFocused() || listZone.v.isEmpty())) query(); })); // never rebuild the list under the focus
         showGenres();
     }
 
@@ -131,10 +135,10 @@ final class SearchView extends Screen implements Zoner.Host {
 
     /** Fuzzy songs of the local index (downloaded ones when the server is out), as item JSON. */
     private List<org.json.JSONObject> musicHits(String term, boolean off) {
-        List<org.json.JSONObject> out = new ArrayList<>();
+        List<org.json.JSONObject> out = new ArrayList<>(); // artists, albums, songs, playlists; each keeps its "Type"
         SearchIndex ix = off ? SearchIndex.Net.downloaded(act) : SearchIndex.Net.CUR;
         if (ix == null) return out;
-        for (SearchIndex.E e : ix.search(term, "Audio", 30)) try { out.add(new org.json.JSONObject(e.json)); } catch (Exception ignored) {}
+        for (int t = 0; t < MUSIC.length; t++) for (SearchIndex.E e : ix.search(term, MUSIC[t], MAX[t])) try { out.add(new org.json.JSONObject(e.json)); } catch (Exception ignored) {}
         return out;
     }
 
@@ -180,6 +184,8 @@ final class SearchView extends Screen implements Zoner.Host {
     private void reset() {
         box.removeAllViews();
         listZone.v.clear();
+        musicZone.v.clear();
+        into = listZone;
         chipZone.v.clear();
         chipZone.last = 0;
         pics.clear();
@@ -329,20 +335,35 @@ final class SearchView extends Screen implements Zoner.Host {
             listZone.v.add(c.focus);
             pics.add(c.pic);
         }
+        if (filter == 0 && !(lastSongs.isEmpty() && lastLyr.isEmpty())) { into = musicZone; showMusic(); }
         windowSoon();
     }
 
     /** Filter "Musik": songs (fuzzy, local index; downloaded ones offline) and "Songtexte"; OK plays. One row per line. */
     private void showMusic() {
-        listZone.cols(1);
+        into.cols(1);
         if (lastSongs.isEmpty() && lastLyr.isEmpty()) {
             box.addView(Ui.text(act, "Keine Treffer.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
             return;
         }
-        if (!lastSongs.isEmpty()) box.addView(Ui.text(act, offline ? "Heruntergeladen" : "Songs", Dim.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-2, -2));
-        for (org.json.JSONObject o : lastSongs) {
-            AudioPlayer.Track t = AudioPlayer.Track.of(o);
-            musicRow(t, t.title, t.artist.isEmpty() ? t.album : t.album.isEmpty() ? t.artist : t.artist + " \u00b7 " + t.album);
+        for (int t = 0; t < MUSIC.length; t++) {
+            boolean head = false;
+            for (org.json.JSONObject o : lastSongs) {
+                if (!MUSIC[t].equals(o.optString("Type", "Audio"))) continue;
+                if (!head) {
+                    head = true;
+                    LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
+                    hl.topMargin = into.v.isEmpty() && into == listZone ? 0 : Ui.dp(Dim.U20);
+                    box.addView(Ui.text(act, offline ? "Heruntergeladen" : MUSIC_HEAD[t], Dim.T_ROW, Ui.TEXT, Ui.BOLD), hl);
+                }
+                if (t == 2) {
+                    AudioPlayer.Track tr = AudioPlayer.Track.of(o);
+                    musicRow(tr, tr.title, tr.artist.isEmpty() ? tr.album : tr.album.isEmpty() ? tr.artist : tr.artist + " \u00b7 " + tr.album);
+                    continue;
+                }
+                final int kind = t == 0 ? AlbumView.ARTIST : t == 1 ? AlbumView.ALBUM : AlbumView.PLAYLIST;
+                line(o.optString("Name"), t == 1 ? o.optString("AlbumArtist") : t == 0 ? "Künstler" : "Playlist", () -> { remember(); ((MainActivity) act).openMusic(kind, o); });
+            }
         }
         if (!lastLyr.isEmpty() && !offline) {
             TextView h = Ui.text(act, "Songtexte", Dim.T_ROW, Ui.TEXT, Ui.BOLD);
@@ -414,7 +435,7 @@ final class SearchView extends Screen implements Zoner.Host {
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = Ui.dp(Dim.U8);
         box.addView(r, rl);
-        listZone.v.add(r);
+        into.v.add(r);
     }
 
     /** Filter "Personen": round photos with names, 7 per line; OK opens the filmography grid. */
@@ -498,12 +519,13 @@ final class SearchView extends Screen implements Zoner.Host {
         out.add(fieldZone);
         if (!chipZone.v.isEmpty()) out.add(chipZone);
         out.add(listZone);
+        out.add(musicZone);
         return out;
     }
 
     @Override
     public void reveal(Zoner.Zone z, int idx, boolean vertical) {
-        if (z != listZone) { if (vertical) page.glideTo(0); return; }
+        if (z != listZone && z != musicZone) { if (vertical) page.glideTo(0); return; }
         if (idx < 0) return;
         View v = z.v.get(idx), c = v;
         int top = 0;

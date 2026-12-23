@@ -179,6 +179,13 @@ public final class MainActivity extends Activity implements Nav {
         if (resumed) home.resume();
     }
 
+    /** Album, artist or playlist (AlbumView kinds) as a page of its own. */
+    void openMusic(int kind, org.json.JSONObject item) {
+        AlbumScreen s = new AlbumScreen(this, jf, kind, item);
+        push(s);
+        s.firstFocus();
+    }
+
     private void push(Screen s) {
         closeOverlay();
         Screen old = top();

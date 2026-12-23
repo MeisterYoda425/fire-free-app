@@ -175,10 +175,11 @@ final class SearchIndex {
 
         private static volatile Runnable waiting;
 
-        /** Like ensure; `ready` runs once (background thread) when the very first index arrives, so a search typed before it can be repeated. */
+        /** For a search page that opens: asks the server again after two minutes, so a song just loaded is found. `ready` runs (background thread) with the stored and again with the new index, so a search typed meanwhile can be repeated. */
         static void ensure(Jf jf, Runnable ready) {
-            waiting = CUR == null ? ready : null;
-            ensure(jf, false);
+            boolean old = System.currentTimeMillis() - loaded > 120_000L;
+            waiting = old ? ready : null;
+            ensure(jf, old);
         }
 
         static boolean ready() { return CUR != null && !CUR.all.isEmpty(); }
@@ -194,13 +195,12 @@ final class SearchIndex {
                         @Override public void data(String json, boolean cached) {
                             try { CUR = parse(json); loaded = System.currentTimeMillis(); } catch (Exception ignored) { return; }
                             Runnable r = waiting;
-                            waiting = null;
                             if (r != null) r.run();
                         }
                         @Override public void fail(boolean hadCache) {}
                     });
                 } catch (Throwable ignored) {
-                } finally { busy = false; }
+                } finally { busy = false; waiting = null; }
             }, "ff-searchindex");
             t.setDaemon(true);
             t.start();
