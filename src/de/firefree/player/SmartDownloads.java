@@ -82,7 +82,7 @@ final class SmartDownloads {
         for (String sid : series) {
             if (!DownloadLogic.safeId(sid)) continue;
             try {
-            List<Jf.Item> eps = Jf.parse(jf.http("GET", "/Shows/" + sid + "/Episodes?userId=" + jf.user() + Jf.FIELDS, null, 20_000));
+            List<Jf.Item> eps = Jf.parse(jf.http("GET", "/Shows/" + sid + "/Episodes?userId=" + jf.user() + "&IsMissing=false" + Jf.FIELDS, null, 20_000));
             List<String> order = new ArrayList<>();
             Set<String> played = new HashSet<>(), have = new HashSet<>();
             List<DownloadLogic.Entry> entries = new ArrayList<>();

@@ -71,6 +71,15 @@ final class PhoneSheet {
     /** A custom view instead of the rows (the Klang-Reise picker). */
     PhoneSheet body(View v) { body = v; return this; }
 
+    private static final int TITLE = 1001;
+    private View top;
+
+    /** A view above the rows. */
+    PhoneSheet top(View v) { top = v; return this; }
+
+    /** A small heading between the rows. */
+    void title(String s) { rows.add(new R(TITLE, s, null, null)); }
+
     R row(int icon, String label, String small, Runnable action) {
         R r = new R(icon, label, small, action);
         rows.add(r);
@@ -142,7 +151,13 @@ final class PhoneSheet {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, Ui.dp(6), 0, 0);
         if (body != null) col.addView(body, new LinearLayout.LayoutParams(-1, -2));
-        else for (R r : rows) col.addView(line(r), new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        else {
+            if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
+            for (R r : rows) {
+                if (r.action == null && r.icon == TITLE) { TextView t = Ui.text(a, r.label, P.T_META, Ui.INK3, Ui.BOLD); t.setPadding(Ui.dp(P.EDGE), Ui.dp(14), Ui.dp(P.EDGE), Ui.dp(4)); col.addView(t); }
+                else col.addView(line(r), new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+            }
+        }
         ScrollView sv = new ScrollView(a);
         sv.setVerticalScrollBarEnabled(false);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);

@@ -58,7 +58,8 @@ final class Glass extends Drawable {
     /** Black fade behind floating controls: solid at one edge, gone at the other, no visible border. */
     static Drawable fade(boolean top) {
         return new android.graphics.drawable.GradientDrawable(top ? android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
-                : android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xE6000000, 0xE6000000, 0x99000000, 0});
+                : android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, top ? new int[] {0xE6000000, 0xE6000000, 0xE6000000, 0xCC000000, 0} // dark over the whole bar, soft only below it
+                : new int[] {0xE6000000, 0xE6000000, 0x99000000, 0});
     }
 
     /** Round glass button. */

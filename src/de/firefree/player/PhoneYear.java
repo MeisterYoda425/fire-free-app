@@ -37,7 +37,7 @@ import org.json.JSONObject;
 
 /**
  * "Dein Jahr": full-screen story pages (like a year-end wrap-up) built from what the signed-in user played this year.
- * Tap right / left = next / back, hold = pause, swipe down = close, ~7 s per page. The numbers come from YearLogic.
+ * The songs of the year play along (ThemeMusic.song). Tap right / left = next / back, hold = pause, swipe down = close, ~7 s per page. The numbers come from YearLogic.
  */
 final class PhoneYear extends Screen {
     private static final int PAGE_MS = 7000;
@@ -65,7 +65,265 @@ final class PhoneYear extends Screen {
     private final Runnable holdRun = () -> { hold = true; setPaused(true); };
 
     // page ids
-    private static final int INTRO = 0, HOURS = 1, FILM = 2, SERIES = 3, CHRONO = 4, BINGE = 5, MUSIC = 6, FIRST = 7, ARTISTS = 8, DECADES = 9, GENRES = 10, MONTH = 11, TYPE = 12, SUMMARY = 13, NOTHING = 14;
+    private static final int INTRO = 0, HOURS = 1, FILM = 2, SERIES = 3, CHRONO = 4, BINGE = 5, MUSIC = 6, FIRST = 7, ARTISTS = 8, DECADES = 9, GENRES = 10, MONTH = 11, TYPE = 12, SUMMARY = 13, NOTHING = 14, QUIZ = 15, TRAVEL = 16;
+
+    // ------------------------------------------------------------------ the user's own songs play along
+    private static final String MUTE = "pref_year_mute";
+    private List<JSONObject> songs = new ArrayList<>(); // of this year, most played first
+    private final List<Object[]> taps = new ArrayList<>(); // {View, Runnable} of the shown page
+    private final Ico sound;
+
+    private static List<JSONObject> songs(Jf jf, int year, TimeZone tz) throws Exception {
+        long from = YearLogic.yearStart(year, tz), to = YearLogic.yearStart(year + 1, tz);
+        JSONArray arr = new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&Recursive=true&IncludeItemTypes=Audio" + jf.musicScope()
+                + "&Filters=IsPlayed&SortBy=PlayCount&SortOrder=Descending&Limit=400&EnableUserData=true&EnableImageTypes=Primary&ImageTypeLimit=1", null, 30000)).optJSONArray("Items");
+        List<JSONObject> l = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i), ud = o.optJSONObject("UserData");
+            long last = ud == null ? 0 : YearLogic.ms(ud.optString("LastPlayedDate", null));
+            if (last >= from && last < to) l.add(o);
+        }
+        return l;
+    }
+
+    private JSONObject songOf(String artist) {
+        for (JSONObject o : songs) {
+            JSONArray n = o.optJSONArray("Artists");
+            if (artist.equals(o.optString("AlbumArtist"))) return o;
+            for (int i = 0; n != null && i < n.length(); i++) if (artist.equals(n.optString(i))) return o;
+        }
+        return null;
+    }
+
+    private void play(JSONObject o) {
+        if (o != null && !jf.prefs.getBoolean(MUTE, false)) ThemeMusic.song(a, jf, o.optString("Id"), o.optLong("RunTimeTicks") / 10000 * 35 / 100);
+    }
+
+    /** The song of the shown page: the first song and the top artist get their own, else the favourites take turns (a new one every other page). */
+    private void soundtrack() {
+        if (idx < 0 || songs.isEmpty() || destroyed) return;
+        int id = pages.get(idx);
+        JSONObject o = null;
+        if (id == QUIZ) return; // no hint
+        if (id == FILM || id == SERIES || id == BINGE) { titleMusic(id == FILM ? res.topMovie : id == BINGE ? res.binge : show(0)); return; }
+        if (id == ARTISTS) o = songOf(res.topArtists.get(0).name);
+        else if (id == FIRST) for (JSONObject s : songs) if (s.optString("Name").equals(res.firstSong.name)) { o = s; break; }
+        play(o != null ? o : songs.get(idx / 2 % Math.min(8, songs.size())));
+    }
+
+    // ------------------------------------------------------------------ full-screen posters without text, with the real logo of the title
+    private static final java.util.Map<String, String> POSTERS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The best textless poster the server's picture sources know (TMDB, Fanart), else the title's own one. Worker thread. */
+    private static String poster(Jf jf, String id) {
+        String u = POSTERS.get(id);
+        if (u != null) return u;
+        u = Jf.img(new Jf.Item(), id, "Primary", null, "maxHeight=1920").url;
+        try {
+            JSONArray l = new JSONObject(jf.http("GET", "/Items/" + id + "/RemoteImages?type=Primary&includeAllLanguages=true&limit=200", null, 20000)).optJSONArray("Images");
+            double best = -1;
+            for (int i = 0; l != null && i < l.length(); i++) {
+                JSONObject o = l.getJSONObject(i);
+                String url = o.optString("Url");
+                if (!o.isNull("Language") && !o.optString("Language").isEmpty() || !url.startsWith("https://") || o.optInt("Height") <= o.optInt("Width")) continue;
+                double v = (o.optInt("Height") >= 1400 ? 100 : 0) + o.optDouble("CommunityRating", 0);
+                if (v > best) { best = v; u = url.replace("/original/", "/w1280/"); } // TMDB: sharp enough for a phone, a fraction of the bytes
+            }
+        } catch (Exception ignored) {}
+        POSTERS.put(id, u);
+        return u;
+    }
+
+    /** One picture over the whole page, slowly coming closer; the next one fades in over it. Dark only where the text stands. */
+    private final class Poster extends FrameLayout {
+        private String want;
+
+        Poster() {
+            super(a);
+            View sh = new View(a);
+            sh.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x73000000, 0x00000000, 0x00000000, 0xA6000000, 0xF2000000}));
+            addView(sh, new LayoutParams(-1, -1));
+        }
+
+        void title(String id) {
+            want = id;
+            String u = POSTERS.get(id);
+            if (u != null) { load(id, u); return; }
+            io.execute(() -> { String f = poster(jf, id); ui.post(() -> load(id, f)); });
+        }
+
+        void load(String id, String url) {
+            want = id;
+            Img.get(a, url, b -> {
+                if (b == null || destroyed || !id.equals(want)) return;
+                android.widget.ImageView v = new android.widget.ImageView(a);
+                v.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                v.setImageBitmap(b);
+                v.setAlpha(0f);
+                addView(v, getChildCount() - 1, new LayoutParams(-1, -1)); // below the shade
+                v.animate().alpha(1f).setDuration(600).withEndAction(() -> { while (getChildCount() > 2 && getChildAt(0) != v) removeViewAt(0); }).start();
+                ValueAnimator z = ValueAnimator.ofFloat(1f, 1.08f).setDuration(16000);
+                z.setInterpolator(new LinearInterpolator());
+                z.addUpdateListener(x -> { if (!v.isAttachedToWindow() && v.getAlpha() == 1f) z.cancel(); v.setScaleX((float) x.getAnimatedValue()); v.setScaleY((float) x.getAnimatedValue()); });
+                z.start();
+            });
+        }
+    }
+
+    private Poster back;
+
+    /** The title's logo; its name in big letters until it is there or when it has none. */
+    private FrameLayout logo(YearLogic.Stat s, boolean ask) {
+        FrameLayout f = new FrameLayout(a);
+        TextView t = big(s.name, s.name.length() > 18 ? 34 : 44);
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        f.addView(t, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        if (!ask) return f;
+        Img.get(a, Jf.img(new Jf.Item(), s.picId, "Logo", null, "maxWidth=900").url, b -> {
+            if (b == null || destroyed) return;
+            android.widget.ImageView v = new android.widget.ImageView(a);
+            v.setImageBitmap(b);
+            v.setContentDescription(s.name);
+            float k = Math.min(Ui.dp(270) / (float) b.getWidth(), Ui.dp(110) / (float) b.getHeight());
+            f.removeAllViews();
+            f.addView(v, new FrameLayout.LayoutParams(Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), Gravity.BOTTOM));
+        });
+        return f;
+    }
+
+    /** Ranking as a gallery: the first fills the page, a touch on a small picture brings another one, with its music. */
+    private LinearLayout gallery(String kick, List<YearLogic.Stat> l, boolean artists) {
+        LinearLayout c = col(Gravity.BOTTOM);
+        final TextView rank = kicker(kick);
+        final FrameLayout name = new FrameLayout(a);
+        final TextView line = Ui.text(a, "", 19, Ui.TEXT, Ui.MEDIUM);
+        c.addView(rank);
+        c.addView(name, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(12); }});
+        c.addView(line, lp(12));
+        LinearLayout strip = new LinearLayout(a);
+        strip.setClipChildren(false);
+        final List<RoundImage> small = new ArrayList<>();
+        final boolean[] touched = {false};
+        final java.util.function.IntConsumer pick = i -> {
+            YearLogic.Stat s = l.get(i);
+            JSONObject song = artists ? songOf(s.name) : null;
+            JSONArray who = song == null ? null : song.optJSONArray("ArtistItems");
+            String artist = who == null || who.length() == 0 ? null : who.optJSONObject(0).optString("Id");
+            if (!artists) back.title(s.picId);
+            else back.load("a" + i, artist == null ? pic(s, 1200).url : Jf.img(new Jf.Item(), artist, "Primary", null, "maxHeight=1600").url);
+            rank.setText((kick + "  ·  Platz " + (i + 1)).toUpperCase(Locale.GERMANY));
+            name.removeAllViews();
+            name.addView(logo(s, !artists), new FrameLayout.LayoutParams(-1, -2));
+            line.setText(artists ? YearLogic.duration(Math.round(s.value)) + "  ·  " + num(s.count) + (s.count == 1 ? " Wiedergabe" : " Wiedergaben") : num(s.count) + (s.count == 1 ? " Folge" : " Folgen"));
+            for (View v : new View[] {name, line}) { v.setAlpha(0f); v.setTranslationY(Ui.dp(14)); v.animate().alpha(1f).translationY(0).setDuration(450).setInterpolator(Press.EASE).start(); }
+            for (int k = 0; k < small.size(); k++) small.get(k).animate().alpha(k == i ? 1f : .5f).scaleX(k == i ? 1f : .86f).scaleY(k == i ? 1f : .86f).setDuration(250).start();
+            if (touched[0]) { if (artists) play(song); else titleMusic(s); }
+        };
+        int n = l.size(), gap = Ui.dp(10), w = (a.getResources().getDisplayMetrics().widthPixels - Ui.dp(56) - gap * 4) / 5;
+        for (int i = 0; i < n; i++) {
+            final int at = i;
+            RoundImage p = cover(l.get(i), artists ? w / 2f / a.getResources().getDisplayMetrics().density : 8);
+            p.setContentDescription(l.get(i).name);
+            small.add(p);
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(w, artists ? w : w * 3 / 2);
+            if (i > 0) pl.leftMargin = gap;
+            strip.addView(p, pl);
+            taps.add(new Object[] {p, (Runnable) () -> { touched[0] = true; pick.accept(at); if (timer != null) timer.setCurrentPlayTime(0); }});
+        }
+        c.addView(strip, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(26); }});
+        final int page = idx;
+        for (int i = 0; i < n; i++) { // shows all of them by itself until somebody touches one
+            final int at = i;
+            Runnable next = () -> { if (!destroyed && idx == page && !touched[0] && name.isAttachedToWindow()) pick.accept(at); };
+            if (i == 0) pick.accept(0); else ui.postDelayed(next, i * (long) time(SERIES) / n);
+        }
+        return c;
+    }
+
+    private void titleMusic(YearLogic.Stat s) { if (s.picId != null && !jf.prefs.getBoolean(MUTE, false)) ThemeMusic.title(a, jf, s.picId); }
+
+    /** Numbers like windows: the picture of a title moves inside the letters. */
+    private TextView window(TextView t, YearLogic.Stat s) {
+        if (s == null || s.picId == null) return t;
+        Img.get(a, Jf.img(new Jf.Item(), s.picId, "Backdrop", null, "maxWidth=1280").url, raw -> {
+            if (raw == null || destroyed) return;
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(raw.getWidth(), raw.getHeight(), android.graphics.Bitmap.Config.ARGB_8888); // lifted: dark scenes stay readable on black (a colour filter on the text itself is ignored)
+            android.graphics.Bitmap soft = raw.getConfig() == android.graphics.Bitmap.Config.HARDWARE ? raw.copy(android.graphics.Bitmap.Config.ARGB_8888, false) : raw;
+            android.graphics.Paint lift = new android.graphics.Paint();
+            lift.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[] {1.1f, 0, 0, 0, 125, 0, 1.1f, 0, 0, 125, 0, 0, 1.1f, 0, 125, 0, 0, 0, 1, 0}));
+            new android.graphics.Canvas(b).drawBitmap(soft, 0, 0, lift);
+            android.graphics.BitmapShader sh = new android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.MIRROR, android.graphics.Shader.TileMode.MIRROR);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            t.getPaint().setShader(sh);
+            ValueAnimator v = ValueAnimator.ofFloat(0f, 1f).setDuration(20000);
+            v.setInterpolator(new LinearInterpolator());
+            v.addUpdateListener(x -> {
+                float k = Math.max(t.getWidth() * 1.35f / b.getWidth(), t.getHeight() * 1.1f / b.getHeight());
+                m.setScale(k, k);
+                m.postTranslate((t.getWidth() - b.getWidth() * k) * (float) x.getAnimatedValue(), (t.getHeight() - b.getHeight() * k) / 2f);
+                sh.setLocalMatrix(m);
+                t.invalidate();
+                if (destroyed) v.cancel();
+            });
+            t.addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View x) {}
+                @Override public void onViewDetachedFromWindow(View x) { v.cancel(); }
+            });
+            v.start();
+        });
+        return t;
+    }
+
+    private YearLogic.Stat show(int k) { List<YearLogic.Stat> s = res.topSeries; return s.isEmpty() ? res.topMovie : s.get(k % s.size()); }
+
+    private void muted(boolean m) {
+        jf.prefs.edit().putBoolean(MUTE, m).apply();
+        sound.setAlpha(m ? .35f : 1f);
+        sound.setContentDescription(m ? "Musik an" : "Musik aus");
+        if (m) ThemeMusic.stop(); else soundtrack();
+    }
+
+    /** Guess the first of `top`; the answer plays. */
+    private LinearLayout quiz(String question, List<YearLogic.Stat> top, float radius, java.util.function.Consumer<YearLogic.Stat> answer) {
+        LinearLayout c = col(Gravity.BOTTOM);
+        c.addView(kicker("Rate mal"));
+        TextView t = big(question, 32);
+        c.addView(t, lp(10));
+        List<YearLogic.Stat> l = new ArrayList<>(top.subList(0, Math.min(4, top.size())));
+        final YearLogic.Stat right = l.get(0);
+        java.util.Collections.shuffle(l);
+        final List<LinearLayout> rows = new ArrayList<>();
+        for (final YearLogic.Stat s : l) {
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(16), Ui.dp(8));
+            row.setBackground(Ui.box(0x26FFFFFF, 20, 0, 0));
+            row.addView(cover(s, radius), new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
+            TextView n = Ui.text(a, s.name, 19, Ui.TEXT, Ui.BOLD);
+            n.setSingleLine(true);
+            n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            n.setPadding(Ui.dp(14), 0, 0, 0);
+            row.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
+            rows.add(row);
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+            rl.topMargin = Ui.dp(rows.size() == 1 ? 24 : 10);
+            c.addView(row, rl);
+            taps.add(new Object[] {row, (Runnable) () -> {
+                if (t.getTag() != null) return;
+                t.setTag(true);
+                t.setText(s == right ? "Richtig!" : "Knapp daneben: " + right.name);
+                for (int i = 0; i < rows.size(); i++) {
+                    boolean ok = l.get(i) == right;
+                    rows.get(i).animate().alpha(ok ? 1f : .4f).setDuration(250).start();
+                    if (ok) { rows.get(i).setBackground(Ui.box(0xFFFFFFFF, 20, 0, 0)); ((TextView) rows.get(i).getChildAt(1)).setTextColor(0xFF000000); }
+                }
+                answer.accept(right);
+                if (timer != null) timer.setCurrentPlayTime(timer.getDuration() - 6000);
+            }});
+        }
+        return c;
+    }
 
     // ------------------------------------------------------------------ entry points
     static void open(PhoneActivity a) { a.push(new PhoneYear(a)); }
@@ -136,11 +394,29 @@ final class PhoneYear extends Screen {
         cl.rightMargin = Ui.dp(8);
         addView(close, cl);
 
+        sound = new Ico(a, Ico.SOUND, 20);
+        LayoutParams sl = new LayoutParams(Ui.dp(44), Ui.dp(44), Gravity.TOP | Gravity.END);
+        sl.topMargin = P.top + Ui.dp(18);
+        sl.rightMargin = Ui.dp(52);
+        addView(sound, sl);
+        boolean m = jf.prefs.getBoolean(MUTE, false);
+        sound.setAlpha(m ? .35f : 1f);
+        sound.setContentDescription(m ? "Musik an" : "Musik aus");
+
         io.execute(() -> {
             YearLogic.Result r = null;
             try { r = load(); } catch (Throwable ignored) {}
             final YearLogic.Result fr = r;
             ui.post(() -> { if (!destroyed) loaded(fr); });
+            try {
+                List<JSONObject> l = songs(jf, year, tz);
+                ui.post(() -> { if (!destroyed) { songs = l; soundtrack(); } });
+            } catch (Throwable ignored) {} // the story also works without music
+            if (r == null) return;
+            List<YearLogic.Stat> l = new ArrayList<>(r.topSeries); // posters ready before their page comes
+            if (r.binge != null) l.add(0, r.binge);
+            if (r.topMovie != null) l.add(0, r.topMovie);
+            for (YearLogic.Stat s : l) if (s.picId != null && !destroyed) { String u = poster(jf, s.picId); ui.post(() -> { if (!destroyed) Img.get(a, u, b -> {}); }); }
         });
     }
 
@@ -161,9 +437,11 @@ final class PhoneYear extends Screen {
             if (r.topMovie != null) pages.add(FILM);
             if (!r.topSeries.isEmpty()) pages.add(SERIES);
             if (r.binge != null && r.bingeCount >= 3) pages.add(BINGE);
+            if (r.oldest != null) pages.add(TRAVEL);
             if (YearLogic.chrono(r.hours) != null) pages.add(CHRONO);
             if (r.songs > 0) pages.add(MUSIC);
             if (r.firstSong != null && r.songs >= 3) pages.add(FIRST);
+            if (r.topArtists.size() >= 3) pages.add(QUIZ);
             if (!r.topArtists.isEmpty()) pages.add(ARTISTS);
             int dn = 0;
             for (YearLogic.Stat d : r.decades) dn += d.count;
@@ -198,7 +476,10 @@ final class PhoneYear extends Screen {
         final View old = cur;
         shareBtn = null;
         shareCard = null;
+        back = null;
+        taps.clear();
         cur = build(pages.get(i));
+        soundtrack();
         stage.addView(cur, new FrameLayout.LayoutParams(-1, -1));
         cur.setAlpha(0f);
         cur.setScaleX(1.05f); cur.setScaleY(1.05f); // the new page settles in while the old one recedes
@@ -206,10 +487,11 @@ final class PhoneYear extends Screen {
         if (old != null) old.animate().alpha(0f).scaleX(.95f).scaleY(.95f).setDuration(380).withEndAction(() -> stage.removeView(old)).start();
         reveal(cur);
         close.bringToFront();
+        sound.bringToFront();
         bars.bringToFront();
         if (i < pages.size() - 1) {
             final View f = fills.get(i);
-            timer = ValueAnimator.ofFloat(0f, 1f).setDuration(PAGE_MS);
+            timer = ValueAnimator.ofFloat(0f, 1f).setDuration(time(pages.get(i)));
             timer.setInterpolator(new LinearInterpolator());
             timer.addUpdateListener(v -> f.setScaleX((float) v.getAnimatedValue()));
             final ValueAnimator mine = timer;
@@ -222,6 +504,9 @@ final class PhoneYear extends Screen {
             if (hold || drag) timer.pause();
         } else fills.get(i).setScaleX(1f);
     }
+
+    /** Guessing and trailers need more time. */
+    private static int time(int id) { return id == QUIZ || id == SERIES || id == ARTISTS ? 15000 : id == FILM || id == BINGE ? 10000 : PAGE_MS; }
 
     private void next() { if (idx < pages.size() - 1) show(idx + 1, false); }
 
@@ -274,6 +559,9 @@ final class PhoneYear extends Screen {
     }
 
     private void countUp(TextView t, long target, String suffix) {
+        t.setSingleLine(true);
+        int digits = num(target).length();
+        if (digits > 4) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * 4.2f / digits); // "18.377" stays on one line
         if (target <= 0) { t.setText("0" + suffix); return; }
         ValueAnimator v = ValueAnimator.ofFloat(0f, 1f).setDuration(1400);
         v.setStartDelay(260);
@@ -298,15 +586,39 @@ final class PhoneYear extends Screen {
             case FIRST: art = res.firstSong; break;
             case ARTISTS: art = res.topArtists.isEmpty() ? null : res.topArtists.get(0); break;
             case SUMMARY: art = res.topMovie != null ? res.topMovie : res.topAlbum; break;
-            case CHRONO: mood = 0xFF3B5CFF; break;
-            case DECADES: mood = 0xFF16A89A; break;
-            case GENRES: mood = 0xFFC02E8A; break;
-            case TYPE: mood = 0xFF7A4DFF; break;
+            case CHRONO: mood = 0xFF3B5CFF; art = show(1); break;
+            case DECADES: mood = 0xFF16A89A; mosaic = covers(); break;
+            case GENRES: mood = 0xFFC02E8A; art = show(2); break;
+            case QUIZ: mosaic = covers(); break;
+            case TYPE: mood = 0xFF7A4DFF; mosaic = covers(); break;
+            case MONTH: art = show(3); break;
             default: break;
         }
+        boolean full = id == FILM || id == SERIES || id == BINGE || id == ARTISTS || id == TRAVEL;
         Veil veil = new Veil(a, mood);
-        page.addView(veil, new FrameLayout.LayoutParams(-1, -1));
-        if (art != null && art.picId != null) veil.load(pic(art, 400).url);
+        if (id == TRAVEL) { // two pictures share the page: the oldest on top, the newest below
+            LinearLayout two = new LinearLayout(a);
+            two.setOrientation(LinearLayout.VERTICAL);
+            for (YearLogic.Stat t : new YearLogic.Stat[] {res.oldest, res.newest}) {
+                Poster p = new Poster();
+                p.title(t.picId);
+                p.setClipChildren(true);
+                LinearLayout w = new LinearLayout(a);
+                w.setOrientation(LinearLayout.VERTICAL);
+                w.setGravity(Gravity.BOTTOM);
+                w.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x33000000, 0xE6000000}));
+                w.setPadding(Ui.dp(28), 0, Ui.dp(28), Ui.dp(t == res.newest ? 40 : 18));
+                TextView n = big("0", 76);
+                w.addView(n);
+                n.setText(t.sub); // a year: no counting, no thousands dot
+                w.addView(Ui.text(a, t.name, 19, Ui.TEXT, Ui.MEDIUM), lp(2));
+                p.addView(w, new FrameLayout.LayoutParams(-1, -1));
+                two.addView(p, new LinearLayout.LayoutParams(-1, 0, 1f));
+            }
+            page.addView(two, new FrameLayout.LayoutParams(-1, -1));
+        } else if (full) page.addView(back = new Poster(), new FrameLayout.LayoutParams(-1, -1));
+        else page.addView(veil, new FrameLayout.LayoutParams(-1, -1));
+        if (!full && art != null && art.picId != null) veil.load(pic(art, 400).url);
         if (mosaic != null && mosaic.size() >= 3 && id != SUMMARY) {
             page.addView(new Mosaic(a, mosaic), new FrameLayout.LayoutParams(-1, -1));
             View scrim = new View(a);
@@ -318,15 +630,17 @@ final class PhoneYear extends Screen {
             case INTRO: c = intro(); break;
             case HOURS: c = hours(); break;
             case FILM: c = film(); break;
-            case SERIES: c = series(); break;
+            case SERIES: c = gallery("Deine Serien", res.topSeries, false); break;
             case CHRONO: c = chrono(); break;
             case BINGE: c = binge(); break;
             case MUSIC: c = music(); break;
             case FIRST: c = first(); break;
-            case ARTISTS: c = artists(); break;
+            case QUIZ: c = quiz("Wen hast du am meisten gehört?", res.topArtists, 26, s -> play(songOf(s.name))); break;
+            case ARTISTS: c = gallery("Deine Künstler", res.topArtists, true); break;
             case DECADES: c = decades(); break;
             case GENRES: c = genres(); break;
             case MONTH: c = month(); break;
+            case TRAVEL: c = travel(); break;
             case TYPE: c = type(); break;
             case SUMMARY: c = summary(); break;
             default: c = nothing(); break;
@@ -374,7 +688,7 @@ final class PhoneYear extends Screen {
         k.setTextColor(ORANGE);
         c.addView(k);
         c.addView(Ui.text(a, "Dein Jahr", 40, Ui.TEXT, Ui.MEDIUM), lp(14));
-        c.addView(big(String.valueOf(year), 128), lp(0));
+        c.addView(window(big(String.valueOf(year), 128), show(0)), lp(0));
         c.addView(Ui.text(a, "Was du gesehen und gehört hast.", 18, Ui.TEXT2, Ui.REGULAR), lp(18));
         return c;
     }
@@ -394,6 +708,7 @@ final class PhoneYear extends Screen {
         c.addView(kicker("Du hast geschaut"));
         TextView n = big("0", 140);
         c.addView(n, lp(6));
+        window(n, show(1));
         countUp(n, hrs ? Math.round(min / 60.0) : min, "");
         c.addView(Ui.text(a, hrs ? "Stunden Filme und Serien" : "Minuten Filme und Serien", 24, Ui.TEXT, Ui.MEDIUM), lp(0));
         c.addView(Ui.text(a, YearLogic.compareVideo(min), 17, 0xFFFFB38F, Ui.REGULAR), lp(16));
@@ -403,45 +718,10 @@ final class PhoneYear extends Screen {
 
     private LinearLayout film() {
         LinearLayout c = col(Gravity.BOTTOM);
-        c.addView(kicker("Dein Top-Film"));
-        RoundImage p = cover(res.topMovie, 10);
-        lift(p, 10, 16);
-        c.addView(p, new LinearLayout.LayoutParams(Ui.dp(176), Ui.dp(264)) {{ topMargin = Ui.dp(18); }});
-        p.setScaleX(.92f); p.setScaleY(.92f);
-        p.animate().scaleX(1f).scaleY(1f).setStartDelay(250).setDuration(1400).setInterpolator(Press.EASE).start();
-        TextView nm = big(res.topMovie.name, 34);
-        nm.setMaxLines(3);
-        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        c.addView(nm, lp(24));
-        c.addView(Ui.text(a, res.topMovie.count > 1 ? "Du hast ihn mehrfach gesehen." : "Dein meistgesehener Film.", 16, Ui.TEXT2, Ui.REGULAR), lp(10));
-        return c;
-    }
-
-    private LinearLayout series() {
-        LinearLayout c = col(Gravity.BOTTOM);
-        c.addView(kicker("Deine Top-Serien"));
-        int n = res.topSeries.size();
-        FrameLayout fan = new FrameLayout(a);
-        fan.setClipChildren(false);
-        int pw = Ui.dp(96), ph = Ui.dp(144), step = Ui.dp(58);
-        for (int i = n - 1; i >= 0; i--) { // rank 1 last = in front
-            RoundImage p = cover(res.topSeries.get(i), 8);
-            lift(p, 8, 10 - i);
-            FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(pw, ph);
-            l.leftMargin = i * step;
-            fan.addView(p, l);
-            float rot = (i - (n - 1) / 2f) * 3.5f;
-            p.setRotation(rot);
-            p.setTranslationY(Ui.dp(70));
-            p.setAlpha(0f);
-            p.animate().translationY(Math.abs(i - (n - 1) / 2f) * Ui.dp(5)).alpha(1f).setStartDelay(260 + i * 120L).setDuration(900).setInterpolator(Press.EASE).start();
-        }
-        c.addView(fan, new LinearLayout.LayoutParams(-1, ph + Ui.dp(14)) {{ topMargin = Ui.dp(22); }});
-        double max = res.topSeries.get(0).value;
-        for (int i = 0; i < n; i++) {
-            YearLogic.Stat s = res.topSeries.get(i);
-            c.addView(rankRow(i + 1, s.name, s.count + (s.count == 1 ? " Folge" : " Folgen"), s.value / max), new LinearLayout.LayoutParams(-1, -2));
-        }
+        back.title(res.topMovie.picId);
+        c.addView(kicker("Dein Film des Jahres"));
+        c.addView(logo(res.topMovie, true), new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(12); }});
+        c.addView(Ui.text(a, res.topMovie.count > 1 ? "Den hast du mehrfach gesehen." : "Kein Film lief bei dir öfter.", 19, Ui.TEXT, Ui.MEDIUM), lp(14));
         return c;
     }
 
@@ -514,25 +794,13 @@ final class PhoneYear extends Screen {
 
     private LinearLayout binge() {
         LinearLayout c = col(Gravity.BOTTOM);
-        c.addView(kicker("Dein Binge"));
+        back.title(res.binge.picId);
+        c.addView(kicker("Dein längster Tag  ·  " + YearLogic.dayLabel(res.bingeMs, tz)));
         TextView n = big("0", 140);
         c.addView(n, lp(6));
         countUp(n, res.bingeCount, "");
         c.addView(Ui.text(a, "Folgen an einem Tag", 24, Ui.TEXT, Ui.MEDIUM), lp(0));
-        LinearLayout row = new LinearLayout(a);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        RoundImage p = cover(res.binge, 6);
-        lift(p, 6, 8);
-        row.addView(p, new LinearLayout.LayoutParams(Ui.dp(62), Ui.dp(93)));
-        LinearLayout tx = new LinearLayout(a);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        TextView nm = Ui.text(a, res.binge.name, 20, Ui.TEXT, Ui.BOLD);
-        nm.setMaxLines(2);
-        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tx.addView(nm, new LinearLayout.LayoutParams(-2, -2));
-        tx.addView(Ui.text(a, "am " + YearLogic.dayLabel(res.bingeMs, tz), 14, Ui.TEXT2, Ui.REGULAR), lp(4));
-        row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = Ui.dp(16); }});
-        c.addView(row, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(30); }});
+        c.addView(logo(res.binge, true), new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(22); }});
         return c;
     }
 
@@ -541,6 +809,7 @@ final class PhoneYear extends Screen {
         c.addView(kicker("Du hast gehört"));
         TextView n = big("0", 108);
         c.addView(n, lp(6));
+        window(n, res.topMovie != null ? res.topMovie : show(0));
         countUp(n, res.audioMin, "");
         c.addView(Ui.text(a, "Minuten Musik", 24, Ui.TEXT, Ui.MEDIUM), lp(0));
         c.addView(Ui.text(a, YearLogic.compareMusic(res.audioMin), 17, 0xFFFFB38F, Ui.REGULAR), lp(14));
@@ -590,31 +859,6 @@ final class PhoneYear extends Screen {
         return c;
     }
 
-    private LinearLayout artists() {
-        LinearLayout c = col(Gravity.BOTTOM);
-        c.addView(kicker("Deine Top-Künstler"));
-        for (int i = 0; i < res.topArtists.size(); i++) {
-            YearLogic.Stat s = res.topArtists.get(i);
-            LinearLayout row = new LinearLayout(a);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(Ui.text(a, String.valueOf(i + 1), i == 0 ? 40 : 26, i == 0 ? ORANGE : Ui.INK3, Ui.BOLD), new LinearLayout.LayoutParams(Ui.dp(38), -2));
-            int sz = i == 0 ? 76 : 50;
-            RoundImage p = cover(s, sz / 2f);
-            lift(p, sz / 2f, i == 0 ? 12 : 6);
-            row.addView(p, new LinearLayout.LayoutParams(Ui.dp(sz), Ui.dp(sz)));
-            LinearLayout tx = new LinearLayout(a);
-            tx.setOrientation(LinearLayout.VERTICAL);
-            TextView nm = Ui.text(a, s.name, i == 0 ? 28 : 19, Ui.TEXT, Ui.BOLD);
-            nm.setSingleLine(true);
-            nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            tx.addView(nm, new LinearLayout.LayoutParams(-2, -2));
-            tx.addView(Ui.text(a, num(s.count) + (s.count == 1 ? " Wiedergabe" : " Wiedergaben") + "  ·  " + YearLogic.duration(Math.round(s.value)), 13, Ui.TEXT2, Ui.REGULAR), lp(3));
-            row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = Ui.dp(14); }});
-            c.addView(row, lp(i == 0 ? 24 : 16));
-        }
-        return c;
-    }
-
     private LinearLayout decades() {
         LinearLayout c = col(Gravity.BOTTOM);
         int best = 0;
@@ -657,31 +901,48 @@ final class PhoneYear extends Screen {
         return c;
     }
 
+    /** The year as a wall: every month wears the picture of what it belonged to, the strongest one glows. */
     private LinearLayout month() {
         LinearLayout c = col(Gravity.BOTTOM);
-        c.addView(kicker("Dein Monat"));
-        c.addView(big(YearLogic.MONTHS[res.bestMonth], 60), lp(10));
-        int n = res.months[res.bestMonth];
-        c.addView(Ui.text(a, num(n) + " Titel gesehen oder gehört, in keinem Monat mehr.", 15, Ui.TEXT2, Ui.REGULAR), lp(12));
-        LinearLayout chart = new LinearLayout(a);
-        chart.setGravity(Gravity.BOTTOM);
-        int max = Math.max(1, n);
-        String[] ab = {"J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"};
-        for (int i = 0; i < 12; i++) {
-            LinearLayout b = new LinearLayout(a);
-            b.setOrientation(LinearLayout.VERTICAL);
-            b.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            View bar = new View(a);
-            bar.setBackground(Ui.box(i == res.bestMonth ? 0xFFFFFFFF : 0x33FFFFFF, 3, 0, 0));
-            int h = Math.max(Ui.dp(4), Math.round(Ui.dp(130) * res.months[i] / (float) max));
-            b.addView(bar, new LinearLayout.LayoutParams(Ui.dp(14), h));
-            bar.setPivotY(h);
-            bar.setScaleY(0);
-            bar.animate().scaleY(1f).setStartDelay(450 + i * 55L).setDuration(800).setInterpolator(Press.EASE).start();
-            b.addView(Ui.text(a, ab[i], 11, i == res.bestMonth ? Ui.TEXT : Ui.INK3, Ui.BOLD), lp(8));
-            chart.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(kicker("Deine Monate"));
+        c.addView(big("Am meisten im " + YearLogic.MONTHS[res.bestMonth], 34), lp(8));
+        int gap = Ui.dp(8), w = (a.getResources().getDisplayMetrics().widthPixels - Ui.dp(56) - gap * 3) / 4;
+        for (int row = 0; row < 3; row++) {
+            LinearLayout l = new LinearLayout(a);
+            for (int k = 0; k < 4; k++) {
+                final int m = row * 4 + k;
+                YearLogic.Stat f = res.faces[m];
+                FrameLayout t = new FrameLayout(a);
+                RoundImage p = cover(f, 10);
+                t.setBackground(Ui.box(0x14FFFFFF, 10, 0, 0));
+                t.addView(p, new FrameLayout.LayoutParams(-1, -1));
+                View sh = new View(a);
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x00000000, 0xD9000000});
+                g.setCornerRadius(Ui.dp(10));
+                sh.setBackground(g);
+                t.addView(sh, new FrameLayout.LayoutParams(-1, -1));
+                TextView n = Ui.text(a, YearLogic.MONTHS[m].substring(0, 3), 13, Ui.TEXT, Ui.BOLD);
+                n.setPadding(Ui.dp(8), 0, 0, Ui.dp(6));
+                t.addView(n, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM));
+                t.setContentDescription(YearLogic.MONTHS[m] + (f == null ? "" : ": " + f.name));
+                float end = f == null ? .35f : m == res.bestMonth ? 1f : .8f;
+                t.setAlpha(0f); t.setScaleX(.8f); t.setScaleY(.8f);
+                t.animate().alpha(end).scaleX(m == res.bestMonth ? 1.05f : 1f).scaleY(m == res.bestMonth ? 1.05f : 1f).setStartDelay(150 + m * 70L).setDuration(420).setInterpolator(Press.EASE).start();
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(w, w * 4 / 3);
+                if (k > 0) tl.leftMargin = gap;
+                l.addView(t, tl);
+            }
+            l.setClipChildren(false);
+            c.addView(l, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(10); }});
         }
-        c.addView(chart, new LinearLayout.LayoutParams(-1, Ui.dp(160)) {{ topMargin = Ui.dp(36); }});
+        c.setClipChildren(false);
+        return c;
+    }
+
+    private LinearLayout travel() {
+        LinearLayout c = col(Gravity.TOP);
+        c.setPadding(c.getPaddingLeft(), Ui.dp(112), c.getPaddingRight(), 0);
+        c.addView(kicker("Deine Zeitreise"));
         return c;
     }
 
@@ -719,9 +980,24 @@ final class PhoneYear extends Screen {
         b.setGravity(Gravity.CENTER);
         b.setBackground(Ui.box(0xFFFFFFFF, 24, 0, 0));
         shareBtn = b;
+        LinearLayout two = new LinearLayout(a);
+        two.addView(b, new LinearLayout.LayoutParams(0, -1, 1f));
+        TextView mix = Ui.text(a, "Als Mix hören", 16, Ui.TEXT, Ui.BOLD);
+        mix.setGravity(Gravity.CENTER);
+        mix.setBackground(Ui.box(0x33FFFFFF, 24, 0, 0));
+        if (!songs.isEmpty()) {
+            two.addView(mix, new LinearLayout.LayoutParams(0, -1, 1f) {{ leftMargin = Ui.dp(10); }});
+            taps.add(new Object[] {mix, (Runnable) () -> {
+                List<AudioPlayer.Track> t = new ArrayList<>();
+                for (JSONObject o : songs.subList(0, Math.min(50, songs.size()))) t.add(AudioPlayer.Track.of(o));
+                ThemeMusic.stop();
+                AudioPlayer.get(a, jf).playList(t, 0, false);
+                dismiss();
+            }});
+        }
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Math.round(w), Ui.dp(48));
         bl.topMargin = Ui.dp(16);
-        c.addView(b, bl);
+        c.addView(two, bl);
         return c;
     }
 
@@ -956,6 +1232,8 @@ final class PhoneYear extends Screen {
                 if (!up || wasHold || Math.abs(dx) > Ui.dp(14) || Math.abs(dy) > Ui.dp(14)) return true;
                 if (hit(close, e, 8)) { dismiss(); return true; }
                 if (shareBtn != null && hit(shareBtn, e, 6)) { share(); return true; }
+                if (hit(sound, e, 4)) { muted(!jf.prefs.getBoolean(MUTE, false)); return true; }
+                for (Object[] t : taps) if (hit((View) t[0], e, 4)) { ((Runnable) t[1]).run(); return true; }
                 if (e.getRawX() < getWidth() * .33f) prev(); else next();
                 return true;
             }
@@ -975,10 +1253,11 @@ final class PhoneYear extends Screen {
     }
 
     @Override boolean handleKey(KeyEvent e) { return false; }
-    @Override void pause() { setPaused(true); }
-    @Override void resume() { if (!hold && !drag) setPaused(false); }
+    @Override void pause() { setPaused(true); ThemeMusic.leave(); }
+    @Override void resume() { if (!hold && !drag) setPaused(false); soundtrack(); }
     @Override void destroy() {
         destroyed = true;
+        ThemeMusic.leave();
         ui.removeCallbacksAndMessages(null);
         if (timer != null) { timer.removeAllUpdateListeners(); timer.cancel(); }
         io.shutdownNow();
@@ -1014,15 +1293,63 @@ final class PhoneYear extends Screen {
 
     // ------------------------------------------------------------------ data
     private YearLogic.Result load() throws Exception {
-        String key = "yearv3_" + year + "_" + jf.user();
+        String key = "yearv4_" + year + "_" + jf.user();
         String cached = jf.prefs.getString(key, null);
         if (cached != null && System.currentTimeMillis() - jf.prefs.getLong(key + "_t", 0) < CACHE_MS) {
             try { return fromJson(new JSONObject(cached)); } catch (Exception ignored) { /* recompute */ }
         }
-        List<YearLogic.Rec> recs = fetch(jf, year, tz);
+        List<YearLogic.Rec> recs = keep(a, jf, year, fetch(jf, year, tz));
         YearLogic.Result r = YearLogic.compute(recs, year, tz, null) /* activity log skipped: it counts every start of every user, not distinct items */;
         jf.prefs.edit().putString(key, toJson(r).toString()).putLong(key + "_t", System.currentTimeMillis()).apply();
         return r;
+    }
+
+    /** Adds what this device saw earlier of that year and stores the union. */
+    private static synchronized List<YearLogic.Rec> keep(android.content.Context c, Jf jf, int year, List<YearLogic.Rec> live) {
+        File f = new File(c.getFilesDir(), "year_" + year + "_" + jf.user() + ".json"), tmp = new File(f.getPath() + ".tmp");
+        List<YearLogic.Rec> kept = new ArrayList<>();
+        try {
+            if (f.exists()) {
+                JSONArray l = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8"));
+                for (int i = 0; i < l.length(); i++) kept.add(unrec(l.getJSONObject(i)));
+            }
+            List<YearLogic.Rec> all = YearLogic.merge(live, kept);
+            JSONArray out = new JSONArray();
+            for (YearLogic.Rec r : all) out.put(rec(r));
+            java.nio.file.Files.write(tmp.toPath(), out.toString().getBytes("UTF-8"));
+            tmp.renameTo(f);
+            return all;
+        } catch (Exception e) { return live; }
+    }
+
+    private static JSONObject rec(YearLogic.Rec r) throws Exception {
+        return new JSONObject().put("t", r.type).put("i", r.id).put("n", r.name).put("s", r.series).put("si", r.seriesId).put("a", r.artist).put("al", r.album).put("ai", r.albumId)
+                .put("g", new JSONArray(r.genres)).put("m", r.runMin).put("p", r.plays).put("l", r.lastMs).put("y", r.prodYear).put("pi", r.picId).put("pt", r.picType).put("pg", r.picTag);
+    }
+
+    private static YearLogic.Rec unrec(JSONObject o) throws Exception {
+        YearLogic.Rec r = new YearLogic.Rec();
+        r.type = o.getString("t"); r.id = o.getString("i"); r.name = o.optString("n", null); r.series = o.optString("s", null); r.seriesId = o.optString("si", null);
+        r.artist = o.optString("a", null); r.album = o.optString("al", null); r.albumId = o.optString("ai", null);
+        JSONArray g = o.optJSONArray("g");
+        for (int i = 0; g != null && i < g.length(); i++) r.genres.add(g.getString(i));
+        r.runMin = o.optLong("m"); r.plays = o.optInt("p", 1); r.lastMs = o.optLong("l"); r.prodYear = o.optInt("y");
+        r.picId = o.optString("pi", null); r.picType = o.optString("pt", null); r.picTag = o.optString("pg", null);
+        return r;
+    }
+
+    /** Once a day around the turn of the year: secures the year's titles before January overwrites their dates. */
+    static void secure(PhoneActivity a) {
+        String day = new java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(new java.util.Date());
+        Calendar now = Calendar.getInstance();
+        if (day.equals(a.jf.prefs.getString("year_day", ""))) return;
+        new Thread(() -> {
+            try {
+                int y = YearLogic.showYear(now);
+                keep(a.getApplicationContext(), a.jf, y, fetch(a.jf, y, now.getTimeZone()));
+                a.jf.prefs.edit().putString("year_day", day).apply();
+            } catch (Exception ignored) {} // offline: the next start tries again
+        }, "year").start();
     }
 
     private static List<YearLogic.Rec> fetch(Jf jf, int year, TimeZone tz) throws Exception {
@@ -1107,6 +1434,10 @@ final class PhoneYear extends Screen {
         o.put("hours", hh);
         if (r.firstSong != null) o.put("first", stat(r.firstSong));
         if (r.binge != null) o.put("binge", stat(r.binge));
+        if (r.oldest != null) o.put("old", stat(r.oldest)).put("new", stat(r.newest));
+        JSONArray fc = new JSONArray();
+        for (YearLogic.Stat f : r.faces) fc.put(f == null ? JSONObject.NULL : stat(f));
+        o.put("faces", fc);
         o.put("dec", stats(r.decades));
         JSONArray m = new JSONArray();
         for (int v : r.months) m.put(v);
@@ -1152,7 +1483,10 @@ final class PhoneYear extends Screen {
         r.firstSongMs = o.optLong("fms"); r.bingeMs = o.optLong("bms"); r.bingeCount = o.optInt("bc"); r.artistCount = o.optInt("ac"); r.topArtistShare = o.optInt("tas");
         JSONArray hh = o.optJSONArray("hours");
         for (int i = 0; hh != null && i < 24 && i < hh.length(); i++) r.hours[i] = hh.optInt(i);
-        r.firstSong = unstat(o.optJSONObject("first")); r.binge = unstat(o.optJSONObject("binge")); r.decades = unstats(o.optJSONArray("dec"));
+        r.firstSong = unstat(o.optJSONObject("first")); r.binge = unstat(o.optJSONObject("binge")); r.oldest = unstat(o.optJSONObject("old")); r.newest = unstat(o.optJSONObject("new"));
+        JSONArray fc = o.optJSONArray("faces");
+        for (int i = 0; fc != null && i < 12; i++) r.faces[i] = unstat(fc.optJSONObject(i));
+        r.decades = unstats(o.optJSONArray("dec"));
         JSONArray m = o.optJSONArray("months");
         for (int i = 0; m != null && i < 12 && i < m.length(); i++) r.months[i] = m.optInt(i);
         r.topMovie = unstat(o.optJSONObject("tm")); r.topSong = unstat(o.optJSONObject("ts")); r.topAlbum = unstat(o.optJSONObject("ta"));

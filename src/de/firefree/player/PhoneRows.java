@@ -386,6 +386,7 @@ final class PhoneRows {
                 LinearLayout.LayoutParams yl = new LinearLayout.LayoutParams(-1, -2);
                 yl.leftMargin = yl.rightMargin = Ui.dp(P.EDGE);
                 tail.addView(PhoneYear.card(a, true), yl);
+                PhoneYear.secure(a);
             }
             tail.addView(new View(act), new LinearLayout.LayoutParams(-1, P.pageEnd()));
             page.content.addView(tail, new LinearLayout.LayoutParams(-1, -2));
@@ -447,7 +448,7 @@ final class PhoneRows {
 
         /** Glass bar alpha for scroll position y: 0 while the hero is under the bar, 1 once the rows reach it (fades over one bar height). */
         private void glassAt(int y) {
-            int bar = P.topBar(), start = Ui.dp(P.HERO_H) - 2 * bar;
+            int bar = P.topBar(), start = Ui.dp(P.HERO_H - 100) - 2 * bar; // 100: the hero's buttons are dimmed before they reach the wordmark
             float f = Math.max(0f, Math.min(1f, (y - start) / (float) bar));
             if (topGlass.getAlpha() != f) topGlass.setAlpha(f);
         }

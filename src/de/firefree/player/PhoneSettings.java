@@ -269,7 +269,7 @@ final class PhoneSettings extends Screen {
         divider(mus);
         rgV = row(mus, "Gleiche Lautstärke", () -> pickInt("Gleiche Lautstärke", RG_NAMES, RG_VALUES, AudioPlayer.RG, 2));
         divider(mus);
-        switchRow(mus, "Smart Shuffle", "Zufall ohne denselben Künstler zweimal hintereinander", AudioPlayer.SMART_SHUFFLE, true);
+        switchRow(mus, "Künstler gut mischen", "Zufall ohne denselben Künstler zweimal hintereinander", AudioPlayer.SMART_SHUFFLE, true);
         divider(mus);
         switchRow(mus, "Liedtext in Android Auto", "Die aktuelle Zeile erscheint im Auto statt des Künstlers (nur bei Titeln mit zeitgenauem Liedtext)", AudioPlayer.AUTO_LYRICS, false);
         divider(mus);

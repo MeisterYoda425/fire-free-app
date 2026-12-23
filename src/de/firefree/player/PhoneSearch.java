@@ -495,7 +495,7 @@ final class PhoneSearch extends Screen {
         return row;
     }
 
-    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Musik", "Personen"};
+    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Musik", "Personen", "Neu"};
     private int filter; // index in FILTERS
     private Runnable reshow;
 
@@ -518,6 +518,7 @@ final class PhoneSearch extends Screen {
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, Ui.dp(36));
             cl.rightMargin = Ui.dp(P.S1);
             row.addView(c, cl);
+            if (on) hs.post(() -> hs.scrollTo(Math.max(0, c.getRight() + Ui.dp(P.EDGE) - hs.getWidth()), 0)); // the chosen one stays in view
         }
         hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
         box.addView(hs, new LinearLayout.LayoutParams(-1, -2));
@@ -527,7 +528,8 @@ final class PhoneSearch extends Screen {
         reshow = () -> showResults(items0, people0, songs0, albums0, artists0);
         reset();
         boolean any = !items0.isEmpty() || !people0.isEmpty() || !songs0.isEmpty() || !albums0.isEmpty() || !artists0.isEmpty() || !curLists.isEmpty() || !curLyr.isEmpty();
-        if (any) addChips();
+        addChips();
+        if (filter == 5) { freePage(); return; }
         List<Jf.Item> items = new ArrayList<>();
         for (Jf.Item it : items0) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
         List<JSONObject> people = filter == 0 || filter == 4 ? people0 : new ArrayList<>();
@@ -686,6 +688,53 @@ final class PhoneSearch extends Screen {
     }
 
     /** "Songtexte": songs whose lyrics contain the words; the matching line is the second line of the row. */
+    private FreeMusic.Res free; // null = the archive did not answer
+    private String freeTerm, freeAsked;
+
+    /** Filter "Neu": free music that is not on the server yet; a tap offers to load it. Asked only here, once the typing rests. */
+    private void freePage() {
+        String term = input.getText().toString().trim();
+        if (!term.equals(freeTerm)) {
+            box.addView(freeNote("Sucht kostenlose Musik im Internet \u2026"));
+            if (!term.equals(freeAsked)) {
+                freeAsked = term;
+                ui.postDelayed(() -> {
+                    if (destroyed || !term.equals(freeAsked)) return;
+                    new Thread(() -> {
+                        FreeMusic.Res l = FreeMusic.find(jf, term);
+                        ui.post(() -> { if (!destroyed && term.equals(freeAsked)) { free = l; freeTerm = term; freeAsked = null; if (filter == 5 && reshow != null) reshow.run(); } });
+                    }, "free").start();
+                }, 600);
+            }
+            return;
+        }
+        if (free == null) { freeTerm = null; box.addView(freeNote("Das Internet Archive antwortet nicht.")); return; }
+        if (free.songs.isEmpty() && free.albums.isEmpty()) { box.addView(freeNote("Nichts Kostenloses gefunden. Bekannte Hits gibt es dort selten, freie K\u00fcnstler und Konzerte schon.")); return; }
+        FreeMusic.Show show = (head, rows) -> {
+            PhoneSheet s = PhoneSheet.of(a);
+            if (head != null) s.top(head);
+            for (Overlays.Row r : rows) if (r.header) s.title(r.label); else s.row(-1, r.label, r.small, r.action);
+            s.show();
+        };
+        for (int k = 0; k < 2; k++) {
+            List<JSONObject> l = k == 0 ? free.songs : free.albums;
+            if (l.isEmpty()) continue;
+            heading(k == 0 ? "Songs" : "Alben und Konzerte", P.S3);
+            for (JSONObject h : l) {
+                LinearLayout r = FreeMusic.row(a, h, P.T_BODY + 1, P.T_META);
+                r.setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), Ui.dp(6));
+                PhoneNowPlaying.tap(r, () -> FreeMusic.open(a, jf, h, show));
+                box.addView(r, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
+    }
+
+    private TextView freeNote(String s) {
+        TextView t = Ui.text(a, s, P.T_BODY, Ui.TEXT2, Ui.REGULAR);
+        t.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S3), Ui.dp(P.EDGE), 0);
+        return t;
+    }
+
     private void lyricsSection() {
         if (curLyr.isEmpty()) return;
         heading("Songtexte", P.S3);

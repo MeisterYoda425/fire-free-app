@@ -107,7 +107,12 @@ const Logic = (() => {
     const of = t => l.filter(i => i.Type === t), songs = of('Audio'), films = of('Movie'), eps = of('Episode'), sum = x => Math.round(x.reduce((a, i) => a + min(i), 0));
     const group = (x, id, name, item, count, unit) => { const m = new Map(); for (const i of x) { const k = name(i); if (!k) continue; const e = m.get(k) || {name: k, id: id(i), item: item(i), n: 0}; e.n += count(i); m.set(k, e); } return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(e => ({...e, note: unit(Math.round(e.n))})); };
     const times = k => k === 1 ? '1-mal' : k + '-mal', artist = i => (i.ArtistItems || [])[0] || {};
-    return {count: l.length, music: sum(songs), watch: sum(films) + sum(eps), songs: songs.length, films: films.length, episodes: eps.length,
+    const face = i => i.Type === 'Episode' ? {Id: i.SeriesId, Name: i.SeriesName, ImageTags: {Primary: i.SeriesPrimaryImageTag}} : i.Type === 'Audio' && i.AlbumId ? {Id: i.AlbumId, Name: i.Album, ImageTags: {Primary: i.AlbumPrimaryImageTag}} : i;
+    const months = Array.from({length: 12}, () => new Map()), total = Array(12).fill(0);
+    for (const i of l) { const m = new Date(i.UserData.LastPlayedDate).getMonth(), f = face(i), e = months[m].get(f.Id) || {item: f, min: 0}, t = Math.max(1, (i.RunTimeTicks || 0) / 6e8); e.min += t; total[m] += t; months[m].set(f.Id, e); }
+    const dated = [...films, ...eps].filter(i => i.ProductionYear > 1900).sort((a, b) => a.ProductionYear - b.ProductionYear), old = dated[0], young = dated[dated.length - 1];
+    return {months: months.map(m => ([...m.values()].sort((a, b) => b.min - a.min)[0] || {}).item), best: total.indexOf(Math.max(...total)), travel: old && young.ProductionYear - old.ProductionYear >= 10 ? [old, young].map(i => ({year: i.ProductionYear, item: face(i)})) : null,
+      count: l.length, music: sum(songs), watch: sum(films) + sum(eps), songs: songs.length, films: films.length, episodes: eps.length,
       topSongs: group(songs, i => i.AlbumId, i => i.Name + (i.Artists && i.Artists[0] ? ' – ' + i.Artists[0] : ''), i => i, n, times), topArtists: group(songs, i => artist(i).Id, i => artist(i).Name, i => i, min, k => k + ' Minuten'),
       topSeries: group(eps, i => i.SeriesId, i => i.SeriesName, i => ({Id: i.SeriesId, ImageTags: {Primary: i.SeriesPrimaryImageTag}}), () => 1, k => k === 1 ? '1 Folge' : k + ' Folgen'), topFilms: group(films, i => i.Id, i => i.Name, i => i, n, times)};
   }
@@ -124,10 +129,12 @@ const Logic = (() => {
   }
 
   /** Random order; songs heard lately come after all others. */
-  function shuffle(list, heard, rnd = Math.random) {
+  function shuffle(list, heard = [], rnd = Math.random) {
     const a = [...list];
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-    return [...a.filter(t => !heard.includes(t.Id)), ...a.filter(t => heard.includes(t.Id))];
+    const age = new Map(heard.map((id, i) => [id, i])), known = a.filter(t => age.has(t.Id)).map(t => age.get(t.Id)).sort((x, y) => x - y), mid = known[known.length >> 1]; // heard: the latest first
+    const rank = t => !age.has(t.Id) ? 0 : age.get(t.Id) >= mid && age.get(t.Id) > known[0] ? 1 : 2;
+    return a.sort((x, y) => rank(x) - rank(y));
   }
 
   /** The address without the token: it travels in the header only. */
@@ -203,6 +210,16 @@ const Logic = (() => {
   };
   /** How much of a word is sung at this moment, 0 to 1. */
   const sung = (at, start, end) => at <= start ? 0 : at >= end ? 1 : (at - start) / (end - start);
+  /** Many files start a line a moment before the last word above is over: that line stays, at most to the new line's first word, 1.5 s or the line after. */
+  function hold(lines, ticks) {
+    const start = lines.map(l => l.at);
+    for (let i = 1; i < lines.length; i++) {
+      const last = lines[i - 1].cues.at(-1), first = lines[i].cues[0];
+      if (start[i] == null || !last || !last.End) continue;
+      lines[i].at = Math.max(start[i], Math.min(last.End / ticks, start[i] + 1.5, first && first.Start != null ? first.Start / ticks : 1 / 0, start[i + 1] ?? 1 / 0));
+    }
+    return lines;
+  }
   function cues(text, list) {
     const c = list.filter(x => x.Start != null && x.Position < text.length).sort((a, b) => a.Position - b.Position);
     return c.map((x, i) => ({text: text.slice(i ? x.Position : 0, i + 1 < c.length ? c[i + 1].Position : text.length), start: x.Start, end: x.End ?? (c[i + 1] || x).Start}));
@@ -299,6 +316,38 @@ const Logic = (() => {
     return `Transcodierung: Video ${c(t.IsVideoDirect, t.VideoCodec)} · Audio ${c(t.IsAudioDirect, t.AudioCodec)}` + (t.Bitrate ? ` · ${(t.Bitrate / 1e6).toFixed(1).replace('.', ',')} Mbit/s` : '') + (hw && hw !== 'none' ? ' · ' + hw.toUpperCase() : '') + (r.length ? '\nGrund: ' + r.join(', ') : '');
   }
   const activity = (f, e) => { const t = e.Type || ''; return f === 'Fehler' ? /^(Error|Critical|Fatal|Warning)$/.test(e.Severity) || /Failed|Locked/.test(t) : f === 'Anmeldungen' ? /^(Authentication|Session)|Locked/.test(t) : f === 'Wiedergabe' ? t.includes('Playback') : true; };
-  return {first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
+  const FREE = ' AND (collection:etree OR (collection:netlabels AND licenseurl:*creativecommons*)) AND NOT collection:stream_only AND NOT access-restricted-item:true';
+  const freePlain = s => String(s || '').toLowerCase().replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); // also keeps operators out
+  /** What is asked for at the Internet Archive: only released concerts and Creative Commons albums. */
+  const freeQuery = q => `(${freePlain(q)})` + FREE;
+  /** Song names are often missing in the archive's index: the first or last words may be the artist. */
+  function freeArtist(q) {
+    const w = freePlain(q).split(' '), l = [];
+    for (let n = Math.min(3, w.length - 1); n > 0; n--) for (const from of [0, w.length - n]) l.push(`creator:"${w.slice(from, from + n).join(' ')}"^${n * n * 10}`);
+    return l.length ? `(${l.join(' OR ')})` + FREE : '';
+  }
+  /** Is this the song that was typed? What the artist does not explain has to stand in the title. */
+  function freeHit(q, artist, title) {
+    const a = freePlain(artist).split(' '), t = freePlain(title).split(' '), rest = freePlain(q).split(' ').filter(w => !a.includes(w));
+    return rest.length > 0 && rest.every(w => t.includes(w));
+  }
+  /** Song name; without one the file name, freed of artist and number. */
+  function freeTitle(f, artist) {
+    if (f.title) return f.title;
+    let s = f.name.split('/').pop().replace(/\.[^.]*$/, '').replace(/_/g, ' ').replace(/ +/g, ' ').trim();
+    if (artist && s.toLowerCase().startsWith(artist.toLowerCase() + ' - ')) s = s.slice(artist.length + 3);
+    return s.replace(/^\d{1,3}( - |\. ?| )/, '').trim() || s;
+  }
+  /** The songs of an item in its best format, in order; the same choice as tracks() in freemusic.py. */
+  function freeTracks(files) {
+    for (const e of ['flac', 'wav', 'aif aiff', 'm4a', 'opus', 'ogg', 'mp3', 'aac', 'wma']) {
+      const l = files.filter(f => e.split(' ').includes(f.name.split('.').pop().toLowerCase())), small = l.filter(f => !/^(24|64kbps)/i.test(f.format || ''));
+      if (l.length) return (small.length ? small : l).sort((x, y) => x.name < y.name ? -1 : 1);
+    }
+    return [];
+  }
+  /** Best format in the archive's list, '' without music. */
+  const freeKind = f => (['FLAC', 'WAV', 'AIFF', 'lossless', 'M4A', 'Opus', 'OGG', 'MP3', 'AAC', 'WMA'].find(k => f.toLowerCase().includes(k.toLowerCase())) || '').replace('lossless', 'M4A');
+  return {freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

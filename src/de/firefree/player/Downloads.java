@@ -635,7 +635,11 @@ final class Downloads {
 
     private static JSONObject info(Jf jf, Entry e) throws Exception {
         try {
-            return new JSONObject(jf.http("GET", "/Items/" + e.id + "?userId=" + jf.user(), null, 15000));
+            JSONObject o = new JSONObject(jf.http("GET", "/Items/" + e.id + "?userId=" + jf.user(), null, 15000));
+            if (!"Audio".equals(o.optString("Type"))) try { // skipping the intro works offline too
+                jf.prefs.edit().putString("seg_" + e.id, jf.http("GET", "/MediaSegments/" + e.id, null, 8000)).apply();
+            } catch (Exception ignored) {}
+            return o;
         } catch (Exception ex) {
             String m = String.valueOf(ex.getMessage());
             if (m.startsWith("HTTP ")) { try { throw new Http(Integer.parseInt(m.substring(5).trim())); } catch (NumberFormatException nf) { /* fall through */ } }

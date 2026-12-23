@@ -8,7 +8,7 @@ function h(tag, props, ...kids) {
 }
 const ICONS = {play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', next: 'M5 4v16l10-8zM17 4h3v16h-3z', prev: 'M19 4v16L9 12zM4 4h3v16H4z', back: 'M15 4l-8 8 8 8 2-2-6-6 6-6z', down: 'M4 9l8 8 8-8-2-2-6 6-6-6z',
   search: 'M10 3a7 7 0 1 0 4.2 12.6L19.6 21 21 19.6l-5.4-5.4A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z', full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
-  shuffle: 'M16 4l5 4-5 4V9h-2l-7 9H3v-2h3l7-9h3zM3 6h4l3 3-1.500 2L6 8H3zM16 12l5 4-5 4v-3h-3l-2.500-2.500 1.500-2L14 15h2z', heart: 'M12 21C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 12 19 15 12 21z', check: 'M9 19l-6-6 2-2 4 4L19 5l2 2z',
+  smart: 'M12 0l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM16 7l5 3-5 3v-2h-2l-7 9H3v-2h3l7-9h3zM3 9h4l2 2-1.500 2L6 11H3zM16 15l5 3-5 4v-3h-3l-2.500-2 1.500-2L14 17h2z', shuffle: 'M16 4l5 4-5 4V9h-2l-7 9H3v-2h3l7-9h3zM3 6h4l3 3-1.500 2L6 8H3zM16 12l5 4-5 4v-3h-3l-2.500-2.500 1.500-2L14 15h2z', heart: 'M12 21C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 12 19 15 12 21z', check: 'M9 19l-6-6 2-2 4 4L19 5l2 2z',
   back10: 'M11 5V1L5 6l6 5V7a6 6 0 1 1-6 6H3a8 8 0 1 0 8-8z', fwd10: 'M13 5V1l6 5-6 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z', fwd: 'M9 4l8 8-8 8-2-2 6-6-6-6z',
   gear: 'M10 2h4l.6 2.700 1.900.8 2.400-1.500 2.800 2.800-1.500 2.400.8 1.900L22 10v4l-2.700.6-.8 1.900 1.500 2.400-2.800 2.800-2.400-1.500-1.900.8L14 22h-4l-.6-2.700-1.900-.8-2.400 1.500-2.800-2.800 1.500-2.400-.8-1.900L2 14v-4l2.700-.6.8-1.900L4 5.100l2.800-2.800 2.400 1.500 1.900-.8zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', minus: 'M4 11h16v2H4z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 10.500h2V17h-2zM11 7h2v2h-2z',
   quiet: 'M4 9v6h4l5 5V4L8 9z', loud: 'M3 9v6h4l5 5V4L7 9zM14 8a5 5 0 0 1 0 8zM14 3.500a9 9 0 0 1 0 17v-2.200a7 7 0 0 0 0-12.600z',
@@ -30,7 +30,7 @@ function toast(s) { const t = document.getElementById('toast'); t.textContent = 
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.4.4', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.4.5', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
@@ -92,10 +92,10 @@ function row(title, list, shape) {
 }
 
 /** Long lists: 120 cards at a time, more when the end comes into view. */
-function grid(list, shape) {
+function grid(list, shape, tap) {
   const g = h('div', {className: 'grid ' + shape}), end = h('div');
   let n = 0;
-  const more = () => { end.before(...list.slice(n, n += 120).map(i => card(i, shape))); if (n >= list.length) { eye.disconnect(); end.remove(); } };
+  const more = () => { end.before(...list.slice(n, n += 120).map(i => { const c = card(i, shape); if (tap) c.onclick = () => tap(i); return c; })); if (n >= list.length) { eye.disconnect(); end.remove(); } };
   const eye = new IntersectionObserver(e => e.some(x => x.isIntersecting) && more(), {rootMargin: '800px'});
   g.append(end); more(); if (end.isConnected || n < list.length) eye.observe(end);
   return list.length ? g : h('p', {className: 'mute'}, 'Hier ist noch nichts.');
@@ -105,6 +105,54 @@ function trackRow(t, onclick, n, extra, only) {
   const more = () => menu(t.Name, (t.Artists || []).join(', '), [...(only ? [] : trackActions(t)), ...(extra || [])]);
   return h('div', {className: 'track', oncontextmenu: e => { e.preventDefault(); more(); }}, h('button', {className: 'hit', onclick}, n != null ? h('span', {className: 'n'}, n) : img(cover(t, 80)), h('span', {className: 'tt'}, h('b', {}, t.Name), h('small', {}, by(t))), t.RunTimeTicks > 0 && h('span', {className: 'time'}, Logic.time(t.RunTimeTicks / TICKS))), icon('more', 'Mehr zu ' + t.Name, more));
 }
+const freeLine = i => [i.stand, i.von, i.file ? i.album : i.jahr, i.dauer, i.art, i.format, i.mb > 0 && (i.file ? '' : 'bis ') + (i.mb >= 1000 ? (i.mb / 1000).toFixed(1).replace('.', ',') + ' GB' : i.mb + ' MB')].filter(Boolean).join(' · ');
+/** Free, legal music of the Internet Archive; the service on the server checks the licence again and loads it. */
+const Free = {
+  path: () => `/DisplayPreferences/firefree-musik?userId=${S.user}&client=firefree`,
+  text: v => [v || []].flat().join(', '),
+  get: u => fetch('https://archive.org' + u, {credentials: 'omit', referrerPolicy: 'no-referrer'}).then(r => r.json()), // no token goes along
+  async ask(q, popular) {
+    const d = await this.get('/advancedsearch.php?' + new URLSearchParams([['q', q], ['rows', 30], ['output', 'json'], ...(popular ? [['sort[]', 'downloads desc']] : []), ...['identifier', 'title', 'creator', 'year', 'collection', 'item_size', 'format'].map(f => ['fl[]', f])]));
+    return d.response.docs.map(i => ({key: i.identifier, titel: String(i.title || ''), von: this.text(i.creator), jahr: i.year, mb: Math.floor((i.item_size || 0) / 1e6), art: this.text(i.collection).includes('etree') ? 'Konzert' : 'Album', format: Logic.freeKind(this.text(i.format))})).filter(i => i.format);
+  },
+  tracks: h => Logic.freeTracks(h.m.files || []).map(f => { const s = +f.length; return {key: h.key + '/' + f.name, file: f.name, titel: Logic.freeTitle(f, h.von), von: h.von || Free.text(f.creator), album: h.titel, format: Logic.freeKind(f.name), dauer: s ? Logic.time(s) : f.length || '', mb: Math.max(1, Math.floor((f.size || 0) / 1e6)), h}; }),
+  /** Songs and albums for the typed words; the archive only knows whole albums, so the first 12 are looked into. */
+  async find(q) {
+    const look = async l => (await Promise.all(l.slice(0, 12).map(h => this.get('/metadata/' + h.key).then(m => { h.m = m; return this.tracks(h).filter(t => Logic.freeHit(q, t.von, t.titel)); }, () => [])))).flat().slice(0, 25);
+    const albums = await this.ask(Logic.freeQuery(q), true), more = Logic.freeArtist(q);
+    let songs = await look(albums);
+    if (!songs.length && more) songs = await look(await this.ask(more));
+    const p = (await api(this.path()).catch(() => ({}))).CustomPrefs || {};
+    for (const x of [...songs, ...albums]) x.stand = (p[x.key] || '').split('|')[0].replace(/>.*/, '').replace('neu', 'wartet');
+    return {songs, albums};
+  },
+  pic: i => h('img', {src: 'https://archive.org/services/img/' + i.key.split('/')[0], alt: '', loading: 'lazy', referrerPolicy: 'no-referrer'}),
+  row(i, run) { return h('button', {className: 'set free', onclick: run}, this.pic(i), h('span', {}, h('b', {}, i.titel), h('small', {}, freeLine(i)))); },
+  async open(i) {
+    const a = i.h || i;
+    try { a.m = a.m || await this.get('/metadata/' + a.key); } catch { return toast('Das Internet Archive antwortet nicht.'); }
+    const m = a.m.metadata || {}, t = this.text, live = a.art === 'Konzert', date = t(m.date) || String(a.jahr || ''), cc = /creativecommons\.org\/licenses\/([a-z-]+)/.exec(t(m.licenseurl));
+    const facts = [[live ? 'Aufgenommen' : 'Veröffentlicht', /^\d{4}-\d\d-\d\d/.test(date) ? date.slice(0, 10).split('-').reverse().join('.') : date], ['Ort', [t(m.venue), t(m.coverage)].filter(Boolean).join(', ')], ['Label', t(m.publisher)], ['Stil', live ? '' : t(m.subject).slice(0, 90)], ['Freigabe', cc ? 'Creative Commons ' + cc[1].toUpperCase() : live ? 'Vom Künstler freigegebenes Konzert' : 'Creative Commons']].filter(f => f[1]);
+    const about = new DOMParser().parseFromString(t(m.description), 'text/html').body.textContent.trim(), all = this.tracks(a), go = x => { d.close(); this.target(x); };
+    const d = panel(i.titel, h('div', {className: 'freehead'}, this.pic(i), h('div', {}, h('p', {}, [i.von, i.file && i.album].filter(Boolean).join(' · ')), ...facts.map(f => h('p', {className: 'mute'}, f[0] + ': ' + f[1])), !live && about && h('p', {className: 'mute'}, about.slice(0, 220) + (about.length > 220 ? '…' : '')))),
+      h('div', {className: 'head'}, i.file && pill('Diesen Song laden', () => go(i), true), pill(live ? 'Ganzes Konzert laden' : 'Ganzes Album laden', () => go(a), !i.file)),
+      h('div', {className: 'rows'}, ...all.map(x => h('button', {className: 'set', title: 'Laden', onclick: () => go(x)}, h('span', {}, x.titel), h('small', {}, x.dauer)))));
+  },
+  /** Where to: the library, or one of the playlists. */
+  async target(i) {
+    const l = await items('includeItemTypes=Playlist&sortBy=DateLastContentAdded&sortOrder=Descending').catch(() => null);
+    if (!l) return failed();
+    menu(`„${i.titel}“ laden`, 'Oder gleich in eine Playlist einfügen:', [['In die Bibliothek', () => this.load(i), 'ok'], ...l.map(p => [p.Name, () => this.load(i, p.Id)])]);
+  },
+  async load(i, playlist) { // the order lies in the user's display preferences; the service picks up those of administrators
+    try {
+      if (!(await api('/Users/Me')).Policy.IsAdministrator) return toast('Das darf nur ein Administrator.');
+      const d = await api(this.path());
+      d.CustomPrefs = {...d.CustomPrefs, [i.key]: `neu${playlist ? '>' + playlist.replace(/-/g, '') : ''}|${i.titel}`};
+      if (await change('POST', this.path(), 'Wird auf den Server geladen.', d)) i.stand = 'wartet';
+    } catch { failed(); }
+  },
+};
 const pill = (label, onclick, on, ic) => h('button', {className: 'pill' + (on ? ' on' : ''), ariaPressed: on == null ? null : String(!!on), onclick}, ic && svg(ic), label);
 const length = m => m < 60 ? m + ' Min.' : Math.floor(m / 60) + ' Std. ' + (m % 60 ? m % 60 + ' Min.' : '');
 const meta = i => [i.ProductionYear, i.OfficialRating && h('span', {className: 'fsk'}, i.OfficialRating.replace('-', ' ')), i.RunTimeTicks && i.Type !== 'Series' && length(Math.round(i.RunTimeTicks / TICKS / 60)), i.CommunityRating && '★ ' + i.CommunityRating.toFixed(1).replace('.', ','), ...(i.Genres || []).slice(0, 3)]
@@ -119,11 +167,15 @@ function flag(i, label, ic, on, path) {
   set(on); return b;
 }
 const liked = i => flag(i, 'Favorit', /^(Music|Playlist|Audio)/.test(i.Type) ? 'heart' : 'plus', !!(i.UserData || {}).IsFavorite, '/UserFavoriteItems');
+/** The episode to go on with. Jellyfin sorts an OVA without a number first: it only counts when no regular episode is left. */
+async function upNext(id) {
+  const e = (await api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1${FIELDS}`)).Items[0];
+  return e && !e.ParentIndexNumber && !at(e) && (await episodes(id)).find(x => x.ParentIndexNumber && !x.UserData.Played) || e;
+}
 /** Plays a film, or the episode of a series that is up next. */
 async function playNow(i) {
   if (i.Type !== 'Series') return Video.play(i, at(i));
-  const one = p => api(`/Shows/${p}userId=${S.user}&limit=1${FIELDS}`).then(r => r.Items[0]);
-  try { const e = await one(`NextUp?seriesId=${i.Id}&`) || await one(`${i.Id}/Episodes?isMissing=false&`); e ? Video.play(e, at(e)) : open(i); } catch { toast('Der Server antwortet nicht.'); }
+  try { const e = await upNext(i.Id) || (await episodes(i.Id))[0]; e ? Video.play(e, at(e)) : open(i); } catch { toast('Der Server antwortet nicht.'); }
 }
 
 // ------------------------------------------------------------------ settings lines and panels
@@ -180,7 +232,7 @@ const pages = {
     if (tab === 'Hörbücher') { const l = await items(`includeItemTypes=AudioBook&${byName}`), on = l.filter(i => at(i) > 0); return frame(l.length, row('Weiterhören', on, 'square'), grid(l, 'square')); }
     const by = {...SORT, Künstler: 'sortBy=AlbumArtist,SortName', Jahr: 'sortBy=ProductionYear,SortName&sortOrder=Descending'}, sorts = {Alben: ['Name', 'Neu', 'Künstler', 'Jahr'], Playlists: ['Name', 'Neu'], Musikvideos: ['Name', 'Neu']}[tab] || [];
     const type = {Alben: 'MusicAlbum' + '&' + by[sort] + scope, Playlists: 'Playlist&' + by[sort], Musikvideos: 'MusicVideo&' + by[sort]}[tab], list = type ? await items('includeItemTypes=' + type) : (await api(`/Artists/AlbumArtists?userId=${S.user}&${byName}${scope}`)).Items;
-    return frame(list.length, h('div', {className: 'head'}, ...sorts.map(k => pill(k, () => go(tab, k), k === sort)), tab === 'Playlists' && pill('Neue Playlist', () => toPlaylist([]), null, 'plus')), grid(list, tab === 'Musikvideos' ? 'wide still' : 'square'));
+    return frame(list.length, h('div', {className: 'head'}, ...sorts.map(k => pill(k, () => go(tab, k), k === sort)), tab === 'Playlists' && pill('Neue Playlist', () => toPlaylist([]), null, 'plus'), tab === 'Musikvideos' && list.length > 0 && pill('Alle zufällig abspielen', () => Video.queue(Logic.shuffle([...list]), 0), true, 'shuffle')), grid(list, tab === 'Musikvideos' ? 'wide still' : 'square', tab === 'Musikvideos' && (i => Video.queue(list, list.indexOf(i)))));
   },
 
   async mix(k) {
@@ -197,7 +249,8 @@ const pages = {
   async search() {
     const scope = await musicScope();
     const out = h('div'), box = h('input', {type: 'search', className: 'field', placeholder: 'Filme, Serien, Musik', ariaLabel: 'Suche', value: S.term || '', oninput: () => run()});
-    let ix, n = 0;
+    let ix, n = 0, fresh = false;
+    const tabs = h('div', {className: 'head'}), tab = () => tabs.replaceChildren(...[['Bibliothek', false], ['Neu', true]].map(([t, v]) => pill(t, () => { fresh = v; tab(); run(); }, fresh === v)));
     const said = S.said || [], genres = await api(`/Genres?userId=${S.user}&includeItemTypes=Movie,Series&${byName}`).then(r => r.Items, () => []), again = t => pill(t, () => { box.value = t; run(); });
     const start = [said.length && h('section', {}, h('h2', {}, 'Zuletzt gesucht'), h('div', {className: 'head'}, ...said.map(again), icon('close', 'Verlauf löschen', () => { S.said = []; save(); route(); }))), h('section', {}, h('h2', {}, 'Genres'), h('div', {className: 'head'}, ...genres.map(g => pill(g.Name, () => { location.hash = `#/genre/Video/${g.Id}/${encodeURIComponent(g.Name)}`; }))))].filter(Boolean);
     out.addEventListener('click', () => { const t = box.value.trim(); if (t.length > 1) { S.said = [t, ...(S.said || []).filter(x => x !== t)].slice(0, 8); save(); } }, true); // remembered once a hit was opened
@@ -206,6 +259,16 @@ const pages = {
     const run = () => {
       const q = S.term = box.value.trim(), g = ++n;
       if (!q) return out.replaceChildren(...start);
+      if (fresh) { // tab "Neu": only what is not on the server yet
+        out.replaceChildren(h('p', {className: 'mute'}, 'Sucht kostenlose Musik im Internet …'));
+        return setTimeout(async () => {
+          if (g !== n) return;
+          const l = await Free.find(q).catch(() => null);
+          if (g !== n) return;
+          const part = (t, x) => x.length && h('section', {}, h('h2', {}, t), ...x.map(i => Free.row(i, () => Free.open(i)))), r = l && [part('Songs', l.songs), part('Alben und Konzerte', l.albums)].filter(Boolean);
+          out.replaceChildren(...(r && r.length ? r : [h('p', {className: 'mute'}, l ? 'Nichts Kostenloses gefunden. Bekannte Hits gibt es dort selten, freie Künstler und Konzerte schon.' : 'Das Internet Archive antwortet nicht.')]));
+        }, 600);
+      }
       if (!ix) return out.replaceChildren(h('p', {className: 'mute'}, 'Suche wird vorbereitet'));
       const find = (t, k) => Logic.search(ix, q, t, k), songs = find(['Audio'], 12);
       const r = [row('Filme und Serien', find(['Movie', 'Series'], 20), 'poster'), songs.length && h('section', {}, h('h2', {}, 'Lieder'), ...songs.map((t, i) => trackRow(t, () => Music.start(songs, i)))),
@@ -221,8 +284,9 @@ const pages = {
     };
     if (pages.ix) ix = pages.ix;
     run(); // the last one at once, the fresh one when it is here
+    tab();
     setTimeout(() => box.focus());
-    return [box, out];
+    return [box, tabs, out];
   },
 
   admin: (...arg) => Admin.page(...arg),
@@ -281,7 +345,7 @@ const pages = {
     if (!(await Kids.filter([i])).length) return [h('div', {className: 'empty'}, h('h2', {}, 'Dieser Titel ist gesperrt'), h('p', {className: 'mute'}, 'Er passt nicht zur eingestellten Altersfreigabe.'))];
     if (/^(Movie|Series)$/.test(i.Type)) { clip(i); if (!(opt('clip') && opt('clipSound') && i.LocalTrailerCount)) Theme.play(i); }
     if (i.Type === 'Series') {
-      const [eps, next, like] = await Promise.all([episodes(id), api(`/Shows/NextUp?userId=${S.user}&seriesId=${id}&limit=1`).then(r => r.Items[0]), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
+      const [eps, next, like] = await Promise.all([episodes(id), upNext(id), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
       const now = next || eps.find(e => !e.UserData.Played) || eps[0];
       return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, now), castRow(i), ...await extras(i), row('Ähnliche Serien', like, 'poster')];
     }
@@ -296,13 +360,13 @@ const episodes = id => api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=fal
 /** Season tabs and the episodes with pictures, opened at `now`; for the series, a single episode and the running video. */
 function episodeView(eps, now, play = e => Video.play(e, at(e)), mark = true) {
   if (!eps.length) return [];
-  const box = h('div', {className: 'episodes'}), seasons = [...new Set(eps.map(e => e.SeasonId))], tabs = h('div', {className: 'head'});
+  const box = h('div', {className: 'episodes'}), extra = e => !e.ParentIndexNumber, seasons = [...new Set([...eps.filter(e => !extra(e)), ...eps.filter(extra)].map(e => e.SeasonId))], tabs = h('div', {className: 'head'});
   const show = s => {
-    tabs.replaceChildren(...seasons.map(x => { const e = eps.find(y => y.SeasonId === x); return pill(e.SeasonName || 'Staffel ' + e.ParentIndexNumber, () => show(x), x === s); }));
+    tabs.replaceChildren(...seasons.map(x => { const e = eps.find(y => y.SeasonId === x); return pill(extra(e) ? 'Extras' : e.SeasonName || 'Staffel ' + e.ParentIndexNumber, () => show(x), x === s); }));
     const list = eps.filter(e => e.SeasonId === s), all = list.every(e => e.UserData.Played);
     if (mark) tabs.append(h('span', {className: 'grow'}), pill(all ? 'Staffel ungesehen' : 'Staffel gesehen', () => ask(all ? 'Staffel als ungesehen markieren?' : 'Staffel als gesehen markieren?', `Das gilt für ${list.length} Folgen.`, 'Markieren', async () => { if (await change(all ? 'DELETE' : 'POST', `/UserPlayedItems/${s}?userId=${S.user}`)) route(); }), null, 'check'));
     box.replaceChildren(...list.map(e => h('button', {className: 'episode' + (veiled(e) ? ' veil' : '') + (e.Id === now.Id ? ' now' : ''), oncontextmenu: x => { x.preventDefault(); if (mark) itemMenu(e); }, onclick: () => play(e)}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
-      h('span', {}, h('b', {}, `${e.IndexNumber ?? ''}. ${e.Name}`), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
+      h('span', {}, h('b', {}, (e.IndexNumber == null ? '' : e.IndexNumber + '. ') + e.Name), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
   };
   show(eps.some(e => e.SeasonId === now.SeasonId) ? now.SeasonId : seasons[0]);
   return [tabs, box];
@@ -472,7 +536,7 @@ addEventListener('keydown', e => {
   else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowRight') Music.next(); else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowLeft') Music.back();
   else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') v.currentTime -= 10; else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
   else if (e.key === '?') keys(); else if (v && e.key === 'n') Video.playNext(); else if (v && (e.key === '<' || e.key === '>')) Video.faster(e.key === '>' ? 1 : -1); else if (v && e.key === 'p') Video.pip(); else if (v && e.key === 'i') Video.stats();
-  else if (v && e.key === 'f') full(); else if (e.key === 'm') m.muted = !m.muted;
+  else if (v && e.key === 'f') full(); else if (e.key === 'm') { const q = !m.muted; for (const x of [...Music.els, Music.air, v]) if (x) x.muted = q; }
   else if (e.key === 'Escape') { if (v) { if (!document.fullscreenElement) Video.close(); } else Music.open(false); } else return;
   if (v) Video.wake();
   e.preventDefault();

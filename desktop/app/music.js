@@ -13,7 +13,8 @@ const Music = {
   // ---- queue
   start(tracks, at, mix) {
     if (!tracks.length) return toast('Hier sind keine Lieder.');
-    this.base = [...tracks]; this.mixed = !!mix; this.journey = false;
+    clipOff();
+    this.base = [...tracks]; this.mixed = !!mix; this.smart = null; this.journey = false;
     this.list = mix ? Logic.shuffle(tracks, S.heard || []) : [...tracks];
     this.go(mix ? 0 : at || 0);
   },
@@ -29,9 +30,24 @@ const Music = {
   clear() { this.list = [this.t]; this.base = [this.t]; this.pos = 0; this.changed(); },
   changed() { this.keep(); this.drawNow(); },
   mix() { // the songs to come in another order, or back in their own
-    this.mixed = !this.mixed;
+    if (this.mixed && !this.smart && !this.t.url) return this.smartMix();
+    if (this.smart) { const x = this.smart; this.smart = null; this.list = this.list.filter(t => t === this.t || !x.has(t.Id)); }
+    this.mixed = !this.mixed; toast(this.mixed ? 'Zufall an' : 'Zufall aus');
     if (this.mixed) { this.list = [this.t, ...Logic.shuffle(this.base.filter(x => x !== this.t), S.heard || [])]; this.pos = 0; } else { this.list = [...this.base]; this.pos = Math.max(0, this.list.indexOf(this.t)); }
     this.draw(); this.keep();
+  },
+  /** Smart Shuffle: a fitting song of the library after every third one. */
+  async smartMix() {
+    const x = this.smart = new Set(), t = this.t, up = this.list.slice(this.pos + 1), have = new Set(this.list.map(i => i.Id));
+    this.draw(); toast('Smart Shuffle: passende Lieder kommen dazu');
+    const seeds = [t, ...[0, 1, 2].map(i => up[Math.floor(i * up.length / 3)])].filter((s, i, l) => s && l.indexOf(s) === i);
+    const found = await Promise.all(seeds.map(s => api(`/Items/${s.Id}/InstantMix?userId=${S.user}&limit=60`).then(r => Logic.shuffle(r.Items || []), () => [])));
+    if (this.smart !== x) return;
+    const add = [];
+    for (let i = 0; i < 60; i++) for (const l of found) if (l[i] && !have.has(l[i].Id)) { have.add(l[i].Id); add.push(l[i]); }
+    if (!add.length) { this.smart = null; this.draw(); return toast('Keine passenden Lieder gefunden'); }
+    add.slice(0, Math.min(40, Math.max(5, Math.floor(up.length / 3)))).forEach((s, i) => { x.add(s.Id); this.list.splice(Math.min(this.list.length, this.pos + 4 + i * 4 - 1), 0, s); });
+    this.draw(); this.changed();
   },
   repeat() { S.repeat = {all: 'one', one: ''}[S.repeat] ?? 'all'; save(); this.draw(); toast({all: 'Warteschlange wird wiederholt', one: 'Titel wird wiederholt'}[S.repeat] || 'Wiederholen aus'); },
 
@@ -99,7 +115,7 @@ const Music = {
   next() { if (isBook(this.t)) this.a.currentTime += 30; else this.go(this.pos + 1); },
   back() { if (isBook(this.t)) this.a.currentTime -= 30; else this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
   pause() { clearInterval(this.ramp); this.els[1].pause(); this.a.pause(); },
-  toggle() { if (!this.a.paused) return this.pause(); if (this.ctx) this.ctx.resume(); if (this.quiet) { this.quiet = false; this.report(''); } this.a.play().catch(() => {}); },
+  toggle() { if (!this.a.paused) return this.pause(); if (this.ctx) this.ctx.resume(); if (this.quiet) { this.quiet = false; this.report(''); } clipOff(); this.a.play().catch(() => {}); },
   report(kind) { if (this.t && !this.t.url && !(this.quiet && kind)) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: 'DirectPlay', CanSeek: true}); },
   rate(v) { if (isBook(this.t)) S.bookRate = v; else S.rate = v; save(); for (const e of this.els) if (e.track) e.playbackRate = e.defaultPlaybackRate = v; },
 
@@ -139,6 +155,7 @@ const Music = {
     const r = await api(`/Audio/${t.Id}/Lyrics`).catch(() => null);
     if (this.t !== t) return;
     this.lines = r && r.Lyrics ? r.Lyrics.map(l => ({at: l.Start == null ? null : l.Start / TICKS, text: l.Text || '', cues: l.Cues || []})) : [];
+    Logic.hold(this.lines, TICKS);
     this.drawNow();
   },
   async translate() {
@@ -165,7 +182,7 @@ const Music = {
     u.now = h('span', {className: 'time'}, '0:00'); u.len = h('span', {className: 'time'}, Logic.time((t.RunTimeTicks || 0) / TICKS));
     u.vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: S.volume ?? 1, ariaLabel: 'Lautstärke', oninput: () => { this.loud(+u.vol.value); for (const x of Object.values(this.ui)) { x.vol.value = S.volume; fillBar(x.vol); } }});
     fillBar(u.vol);
-    u.keys = t.url ? [u.play] : [!book && sw('shuffle', 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
+    u.keys = t.url ? [u.play] : [!book && sw(this.smart ? 'smart' : 'shuffle', this.smart ? 'Smart Shuffle' : 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
       !book && sw(S.repeat === 'one' ? 'one' : 'repeat', 'Wiederholen', S.repeat, () => this.repeat())].filter(Boolean);
     return u;
   },
@@ -218,7 +235,7 @@ const Music = {
     this.time();
   },
   queued(t, i) {
-    const e = trackRow(t, () => this.go(i), null, [['Nach vorn holen', () => this.move(i, this.pos + 1)], ['Aus der Warteschlange entfernen', () => this.remove(i), 'bad']]);
+    const e = trackRow(this.smart && this.smart.has(t.Id) ? {...t, Artists: ['Vorschlag', ...(t.Artists || [])]} : t, () => this.go(i), null, [['Nach vorn holen', () => this.move(i, this.pos + 1)], ['Aus der Warteschlange entfernen', () => this.remove(i), 'bad']]);
     Object.assign(e, {draggable: true, ondragstart: x => { this.drag = i; x.dataTransfer.effectAllowed = 'move'; }, ondragover: x => { x.preventDefault(); e.classList.add('over'); }, ondragleave: () => e.classList.remove('over'), ondrop: x => { x.preventDefault(); this.move(this.drag, i); }});
     return e;
   },
@@ -227,7 +244,7 @@ const Music = {
     const a = this.a, t = a.currentTime, d = a.duration, n = this.list[this.pos + 1];
     if (!this.t || this.t.url) return;
     for (const u of Object.values(this.ui)) { if (isFinite(d)) u.bar.max = d; u.bar.value = t; fillBar(u.bar); u.now.textContent = Logic.time(t); }
-    if (!this.counted && t > 30) { this.counted = true; S.heard = [this.t.Id, ...(S.heard || []).filter(i => i !== this.t.Id)].slice(0, 300); save(); }
+    if (!this.counted && t > 1) { this.counted = true; S.heard = [this.t.Id, ...(S.heard || []).filter(i => i !== this.t.Id)].slice(0, 1000); save(); }
     if (n && isFinite(d) && !a.paused && !this.fading && S.repeat !== 'one' && !sleep.end) { // get the next song ready, fade when it is time
       const f = this.fadeSec(n);
       if (d - t < 20 + f && this.els[1].track !== n && !n.url) this.load(this.els[1], n);

@@ -41,6 +41,13 @@ public final class MainActivity extends Activity implements Nav {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (!PhoneActivity.isTv(this)) { // never the TV pages on a phone: they are sideways, and leaving them stops all pictures (Img.hidden)
+            Intent i = new Intent(this, PhoneActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (getIntent() != null && OPEN.equals(getIntent().getAction())) i.setAction(OPEN).putExtras(getIntent());
+            startActivity(i);
+            finish();
+            return;
+        }
         Ui.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // test: `--ez wake true` switches the screen on without injecting a wake key (that triggers Alexa on Fire TV)

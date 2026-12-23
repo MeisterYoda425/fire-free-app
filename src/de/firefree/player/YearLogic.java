@@ -50,7 +50,8 @@ final class YearLogic {
         int[] months = new int[12];
         int bestMonth = -1;
         boolean monthsFromLog;
-        Stat firstSong, binge;
+        Stat firstSong, binge, oldest, newest;
+        final Stat[] faces = new Stat[12]; // what each month belonged to
         long firstSongMs, bingeMs;
         int bingeCount;                   // episodes of one series on one day
         int[] hours = new int[24];        // played items per hour of the day (local time)
@@ -98,6 +99,19 @@ final class YearLogic {
         Stat s = new Stat();
         s.key = key; s.name = name; s.sub = sub; s.picId = id; s.picType = type; s.picTag = tag;
         return s;
+    }
+
+    /** The title a record stands for: the series of an episode, the album of a song; sub = its year. */
+    private static Stat face(Rec r) {
+        return stat(r.picId, "Episode".equals(r.type) && r.series != null ? r.series : "Audio".equals(r.type) && r.album != null ? r.album : r.name, String.valueOf(r.prodYear), r.picId, r.picType, r.picTag);
+    }
+
+    /** Records of a year kept on the device plus the live ones: a title played again next year vanishes from the server's list. The live one wins. */
+    static List<Rec> merge(List<Rec> live, List<Rec> kept) {
+        Map<String, Rec> m = new java.util.LinkedHashMap<>();
+        for (Rec r : live) m.put(r.id, r);
+        for (Rec r : kept) m.putIfAbsent(r.id, r);
+        return new ArrayList<>(m.values());
     }
 
     private static void sort(List<Stat> l) {
@@ -188,27 +202,44 @@ final class YearLogic {
 
         for (Rec r : all) if (r.lastMs >= from && r.lastMs < to) res.hours[hourOf(r.lastMs, tz)]++;
         Rec fs = null;
-        for (Rec r : songs) if (fs == null || r.lastMs < fs.lastMs) fs = r;
+        for (Rec r : songs) if (r.plays == 1 && (fs == null || r.lastMs < fs.lastMs)) fs = r; // heard again later: the server only knows the last time
         if (fs != null) { res.firstSong = stat(fs.id, fs.name, fs.artist, fs.picId, fs.picType, fs.picTag); res.firstSongMs = fs.lastMs; }
         Map<String, int[]> day = new HashMap<>();
         Map<String, Rec> dayRec = new HashMap<>();
         for (Rec r : eps) {
             String k = (r.seriesId != null ? r.seriesId : r.series) + "|" + dayKey(r.lastMs, tz);
             int[] c = day.get(k);
-            if (c == null) { c = new int[1]; day.put(k, c); }
+            if (c == null) { c = new int[2]; day.put(k, c); }
             c[0]++;
+            c[1] += r.runMin;
             Rec p = dayRec.get(k);
             if (p == null || r.lastMs > p.lastMs) dayRec.put(k, r);
         }
         for (Map.Entry<String, int[]> en : day.entrySet()) {
             Rec r = dayRec.get(en.getKey());
             int n = en.getValue()[0];
+            if (en.getValue()[1] > 20 * 60) continue; // marked as watched all at once, nobody saw that in a day
             if (n > res.bingeCount || (n == res.bingeCount && r.lastMs > res.bingeMs)) {
                 res.bingeCount = n; res.bingeMs = r.lastMs;
                 res.binge = stat(r.seriesId, r.series != null ? r.series : r.name, null, r.picId, r.picType, r.picTag);
             }
         }
         res.artistCount = artists.size();
+        Rec old = null, young = null;
+        for (Rec r : all) {
+            if (r.lastMs < from || r.lastMs >= to || "Audio".equals(r.type) || r.prodYear < 1900) continue;
+            if (old == null || r.prodYear < old.prodYear) old = r;
+            if (young == null || r.prodYear > young.prodYear) young = r;
+        }
+        if (old != null && young.prodYear - old.prodYear >= 10) { res.oldest = face(old); res.newest = face(young); }
+        List<Map<String, Stat>> per = new ArrayList<>();
+        for (int i = 0; i < 12; i++) per.add(new HashMap<>());
+        for (Rec r : all) {
+            if (r.lastMs < from || r.lastMs >= to || r.picId == null) continue;
+            Stat f = per.get(monthOf(r.lastMs, tz)).computeIfAbsent(r.picId, k -> face(r));
+            f.value += Math.max(1, r.runMin);
+        }
+        for (int i = 0; i < 12; i++) for (Stat f : per.get(i).values()) if (res.faces[i] == null || f.value > res.faces[i].value) res.faces[i] = f;
         int audioPlays = 0;
         for (Rec r : songs) audioPlays += r.plays;
         if (!res.topArtists.isEmpty() && audioPlays > 0) res.topArtistShare = res.topArtists.get(0).count * 100 / audioPlays;

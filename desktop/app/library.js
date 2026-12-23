@@ -14,7 +14,7 @@ async function radio(i) {
   const r = await api(`/Items/${i.Id}/InstantMix?userId=${S.user}&limit=100${TRACKS}`).catch(() => null);
   r && r.Items.length ? Music.start(r.Items, 0) : toast('Dafür gibt es kein Radio.');
 }
-const trackActions = t => [['Als Nächstes abspielen', () => Music.add([t], true)], ['Zur Warteschlange hinzufügen', () => Music.add([t])], t.AlbumId && ['Zum Album', () => open({Id: t.AlbumId})],
+const trackActions = t => [t.Type === 'MusicVideo' && ['Video ansehen', () => { const l = Music.list.filter(x => x.Type === 'MusicVideo'), k = l.indexOf(t); if (Music.t === t) Music.pause(); Video.queue(k < 0 ? [t] : l, Math.max(0, k)); }], ['Als Nächstes abspielen', () => Music.add([t], true)], ['Zur Warteschlange hinzufügen', () => Music.add([t])], t.AlbumId && ['Zum Album', () => open({Id: t.AlbumId})],
   ...(t.ArtistItems || []).slice(0, 4).map(a => [t.ArtistItems.length > 1 ? 'Zu ' + a.Name : 'Zum Künstler', () => open(a)]), favRow(t), ['Zur Playlist hinzufügen', () => toPlaylist([t.Id])], ['Radio starten', () => radio(t)], Offline.row([t])];
 /** Menu of anything with a cover: right click on a card, or the dots on its page. */
 async function itemMenu(i) {

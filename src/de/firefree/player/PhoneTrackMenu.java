@@ -59,6 +59,16 @@ final class PhoneTrackMenu {
             else if (dl != DownloadLogic.NONE) s.row(PhoneNowIcon.CLOSE, "Download abbrechen", null, () -> Downloads.remove(a, java.util.Collections.singletonList(t.id())));
             else s.row(PhoneSheet.DL, "Herunterladen", null, () -> DlButton.start(a, t.title, java.util.Collections.singletonList(Downloads.of(t))));
         }
+        if (t.video()) s.row(PhoneNowIcon.NEXT_UP, "Video ansehen", null, () -> {
+            List<Jf.Item> l = new ArrayList<>();
+            int at = 0;
+            boolean cur = ap.current() != null && ap.current().id().equals(t.id());
+            for (AudioPlayer.Track x : ap.q.inOrder()) if (x.video()) { if (x.id().equals(t.id())) at = l.size(); l.add(x.it); }
+            if (l.isEmpty()) l.add(t.it);
+            long pos = cur ? ap.positionMs() : 0;
+            ap.pause();
+            PlayerActivity.playQueue(a, l, at, pos);
+        });
         if (extra != null) extra.accept(s);
         s.show();
     }

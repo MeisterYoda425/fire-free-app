@@ -38,11 +38,12 @@ final class PlayerOsd {
     static final int AV = SUBTITLES;
     static final int HIDE_MS = 4000, FADE_MS = 160, SIDE = Dim.EDGE;
     private static final int ZONE_BAR = 0, ZONE_TIMELINE = 1, ZONE_TOP = 2;
-    private static final int B_PLAY = 0, B_REW = 1, B_FWD = 2, B_EPIS = 3, B_AV = 4, B_SPEED = 5, B_MORE = 6, NB = 7;
+    private static final int B_PLAY = 0, B_REW = 1, B_FWD = 2, B_NEXT = 3, B_EPIS = 4, B_AV = 5, B_SPEED = 6, B_MORE = 7, NB = 8;
 
     interface Host {
         void playPause();
         void seekBy(long ms);
+        void next();
         void menu(int kind);
         void toggleFill();
         void exit();
@@ -182,16 +183,19 @@ final class PlayerOsd {
         btn[B_PLAY] = circle(Ico.OSD_PAUSE);
         btn[B_REW] = circle(Ico.REW);
         btn[B_FWD] = circle(Ico.FWD10);
+        btn[B_NEXT] = circle(Ico.NEXT);
+        btn[B_NEXT].v.setContentDescription("Nächstes");
         btn[B_EPIS] = pill(Ico.EPISODES, "Folgen");
         btn[B_AV] = pill(Ico.CC, "Audio & Untertitel");
         btn[B_SPEED] = pill(Ico.SPEED, "Geschwindigkeit");
         btn[B_MORE] = pill(Ico.MORE, "Mehr");
         for (int i = 0; i < NB; i++) {
             if (i == B_EPIS) bar.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));
-            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(i <= B_FWD ? Ui.dp(Dim.CTRL) : -2, Ui.dp(Dim.CTRL));
+            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(i <= B_NEXT ? Ui.dp(Dim.CTRL) : -2, Ui.dp(Dim.CTRL));
             if (i != 0 && i != B_EPIS) lb.leftMargin = Ui.dp(Dim.S1);
             bar.addView(btn[i].v, lb);
         }
+        setNext(false);
         btn[B_EPIS].visible = false;
         btn[B_EPIS].v.setVisibility(View.GONE);
         LinearLayout.LayoutParams lbar = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.CTRL));
@@ -307,8 +311,16 @@ final class PlayerOsd {
         sub.setVisibility(s == null || s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** Next episode or music video: only while there is one. */
+    void setNext(boolean on) {
+        btn[B_NEXT].visible = on;
+        btn[B_NEXT].v.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on && barSel == B_NEXT) barSel = B_PLAY;
+    }
+
     /** "Folgen" button: only for episodes of a series. */
-    void setEpisodes(boolean on) {
+    void setEpisodes(boolean on, String label) {
+        btn[B_EPIS].label.setText(label);
         hasEpisodes = on;
         btn[B_EPIS].visible = on;
         btn[B_EPIS].v.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -495,6 +507,7 @@ final class PlayerOsd {
         if (i == B_PLAY) host.playPause();
         else if (i == B_REW) host.seekBy(-10_000);
         else if (i == B_FWD) host.seekBy(10_000);
+        else if (i == B_NEXT) host.next();
         else if (i == B_EPIS) host.menu(EPISODES);
         else if (i == B_AV) host.menu(AV);
         else if (i == B_SPEED) host.menu(SPEED);

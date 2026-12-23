@@ -282,7 +282,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         playBtn.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         playBtn.setColor(0xFF000000);
         for (View v : new View[] {shuffle, prev, next, repeat}) ((Ico) v).setColor(0xFFF0F0F2);
-        tap(shuffle, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.setShuffle(!ap.shuffle()); });
+        tap(shuffle, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.cycleShuffle(s -> PhoneTrackMenu.say(a, s)); });
         tap(prev, ap::prev);
         tap(playBtn, () -> { if (mvView.on()) { mvView.toggle(); paintPlay(); } else ap.toggle(); });
         tap(next, ap::next);
@@ -532,6 +532,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         repeat.setVisibility(live ? INVISIBLE : VISIBLE);
         prev.setVisibility((live || pod) && ap.q.size() <= 1 ? INVISIBLE : VISIBLE); // a station list can skip, a single station / episode cannot
         next.setVisibility(prev.getVisibility());
+        if (!skip) shuffle.setKind(ap.smart() ? Ico.SMART : Ico.SHUFFLE);
         shuffle.setColor(!skip && ap.shuffle() ? 0xFFFFFFFF : 0xFFF0F0F2);
         repeat.setKind(skip ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
         repeat.setColor(!skip && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFF0F0F2);
@@ -882,6 +883,14 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         hr.setGravity(Gravity.CENTER_VERTICAL);
         hr.addView(listHead("Als Nächstes"), new LinearLayout.LayoutParams(0, -2, 1f));
         if (!up.isEmpty()) {
+            TextView keep = Ui.text(a, "Als Playlist", 13, 0xCCFFFFFF, Ui.MEDIUM);
+            keep.setPadding(Ui.dp(12), Ui.dp(4), Ui.dp(12), Ui.dp(4));
+            keep.setBackground(Ui.box(0x1AFFFFFF, 12, 0, 0));
+            keep.setContentDescription("Warteschlange in einer Playlist speichern");
+            tap(keep, () -> { List<String> ids = new ArrayList<>(); for (AudioPlayer.Track x : ap.q.inOrder()) if (!x.isExternal()) ids.add(x.id()); PhoneTrackMenu.pickPlaylist(a, ids); });
+            LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
+            kl.bottomMargin = kl.rightMargin = Ui.dp(8);
+            hr.addView(keep, kl);
             TextView clr = Ui.text(a, "Leeren", 13, 0xCCFFFFFF, Ui.MEDIUM);
             clr.setPadding(Ui.dp(12), Ui.dp(4), Ui.dp(12), Ui.dp(4));
             clr.setBackground(Ui.box(0x1AFFFFFF, 12, 0, 0));
@@ -939,7 +948,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.addView(MusicUi.text(a, t.title, 15, Ui.TEXT, current ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
-        tx.addView(MusicUi.text(a, t.artist, 13, 0x99FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(MusicUi.text(a, (ap.isExtra(t) ? "Vorschlag  ·  " : "") + t.artist, 13, 0x99FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
         xl.leftMargin = Ui.dp(12);
         r.addView(tx, xl);

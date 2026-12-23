@@ -150,7 +150,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         addView(retry, new LayoutParams(-2, Ui.dp(Dim.U36), Gravity.CENTER));
         retryZone.v.add(retry);
         Press.click(retry, Focus.SCALE, .94f, () -> { retry.setVisibility(GONE); if (shown.isEmpty()) reload(); else fetch(); });
-        if (spec.video) { // round white shuffle button, bottom right: plays a random music video
+        if (spec.video) { // round white shuffle button, bottom right: plays the music videos in random order
             IconView sh = new IconView(a, IconView.SHUFFLE, 22);
             sh.setColor(0xFF000000);
             sh.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
@@ -351,8 +351,8 @@ final class LibraryView extends Screen implements Zoner.Host {
             try {
                 Grid g = new Grid();
                 g.types = spec.types; g.sortBy = "Random";
-                List<Jf.Item> l = Jf.parse(jf.library(g, "", 0, 1));
-                if (!l.isEmpty()) ui.post(() -> PlayerActivity.play(act, l.get(0).id, 0));
+                List<Jf.Item> l = Jf.parse(jf.library(g, "", 0, 200)); // shortcut: 200 at random, enough for a day of videos
+                ui.post(() -> PlayerActivity.playQueue(act, l, 0));
             } catch (Exception ignored) {}
             ui.postDelayed(() -> shuffling = false, 1500);
         });
@@ -364,7 +364,7 @@ final class LibraryView extends Screen implements Zoner.Host {
 
     private void open(Jf.Item it) {
         if ("Book".equals(it.type)) { BookReader.open(act, it.id); return; }
-        if (spec.video) { PlayerActivity.play(act, it.id, 0); return; }
+        if (spec.video) { PlayerActivity.playQueue(act, shown, Math.max(0, shown.indexOf(it))); return; }
         if ("BoxSet".equals(it.type)) {
             Grid g = new Grid();
             g.title = it.name; g.parentId = it.id; g.sortBy = "PremiereDate"; g.ascending = true;

@@ -63,11 +63,22 @@ assert(L.allowed(12, {Type: 'Episode'}, 6) && !L.allowed(12, {Type: 'Episode'}, 
 }
 { const at = (d, hh, mm) => new Date(2026, 11, d, hh, mm); // 21 December 2026 is a Monday
   assert(L.alarm('07:00', 'all', at(21, 7, 0)) && L.alarm('07:00', 'work', at(21, 7, 1)) && !L.alarm('07:00', 'work', at(21, 7, 2)) && !L.alarm('07:00', 'end', at(21, 7, 0)) && L.alarm('07:00', 'end', at(26, 7, 0)) && !L.alarm('', 'all', at(21, 0, 0)) && !L.alarm('07:00', 'all', at(21, 6, 59))); }
+for (let i = 0; i < 30; i++) assert.equal(L.shuffle(['a', 'b', 'c', 'd', 'e'].map(Id => ({Id})), ['a', 'b', 'c']).map(x => x.Id)[4], 'a'); // the one heard last comes last
+assert.equal(L.shuffle([{Id: 'a'}, {Id: 'b'}]).length, 2); // without a list of heard songs
+{ // a line stays until its last word is over
+  const l = L.hold([{at: 0, cues: [{Start: 0, End: 25}]}, {at: 2, cues: [{Start: 23, End: 44}]}, {at: 4, cues: []}, {at: 6, cues: [{Start: 61, End: 90}]}, {at: 6.5, cues: []}, {at: null, cues: []}], 10);
+  assert.deepEqual(l.map(x => x.at), [0, 2.3, 4.4, 6, 8, null]);
+}
 (async () => { // the first good answer wins, a wrong key ends it
   const bad = async () => { throw Error('503'); }, slow = () => new Promise(r => setTimeout(r, 300, 'slow')), good = async () => 'good', key = async () => { throw Object.assign(Error('key'), {end: true}); };
   assert.equal(await L.first([bad, slow, good], 20), 'good'); assert.equal(await L.first([slow, bad], 20), 'slow');
   await assert.rejects(L.first([bad, bad], 20), /503/); await assert.rejects(L.first([key, good], 20), /key/);
   assert.deepEqual(L.identity('Heat (1995)'), {Name: 'Heat', Year: 1995}); assert.deepEqual(L.identity(' 1917 '), {Name: '1917'}); assert.deepEqual(L.identity('tt1375666'), {ProviderIds: {Imdb: 'tt1375666'}});
   for (const t of ['Movie', 'Series', 'Episode', 'Season']) assert(L.fields(L.itemSpec(t)).every(f => f.type === 'h' || f.key && f.label && f.type), t);
+  assert(L.freeQuery('Jazz OR "x") bär').startsWith('(jazz or x bär) AND (')); assert.equal(L.freeKind('VBR MP3, 24bit Flac'), 'FLAC'); assert.equal(L.freeKind('Text'), '');
+  assert(L.freeArtist('ProleteR April Showers').startsWith('(creator:"proleter april"^40 OR creator:"april showers"^40 OR creator:"proleter"^10')); assert.equal(L.freeArtist('jazz'), '');
+  assert(L.freeHit('Jack Johnson Banana Pancakes', 'Jack Johnson', 'Banana Pancakes >')); assert(!L.freeHit('Jack Johnson', 'Jack Johnson', 'Jack')); assert(!L.freeHit('Jack Johnson Banana', 'Jack Johnson', 'Better Together'));
+  assert.deepEqual(L.freeTracks([{name: 'b.mp3'}, {name: 'a.flac', format: '24bit Flac'}, {name: 'c.flac', format: 'Flac'}]).map(f => f.name), ['c.flac']);
+  assert.equal(L.freeTitle({name: 'd/A_-_01_-_Song.ogg'}, 'a'), 'Song');
   console.log('logic ok');
 })();

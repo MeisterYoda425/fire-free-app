@@ -32,7 +32,22 @@ final class Overlays {
     }
 
     /** A dark rounded panel with rows; up/down move, OK runs the row and closes. rightDp/leftDp: which edge it hangs on. */
-    static Overlay menu(Activity a, Nav nav, List<Row> rows, int widthDp, int leftDp, int rightDp, int topDp, int maxHeightDp) {
+    /** Menu of a card: beside the focused view, kept inside the screen. */
+    static void menuAt(Activity a, Nav nav, List<Row> rows) {
+        View f = a.getCurrentFocus(), root = a.getWindow().getDecorView();
+        if (f == null || root.getWidth() == 0) { nav.showOverlay(menu(a, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H)); return; }
+        int[] p = new int[2];
+        f.getLocationInWindow(p);
+        float dp = Ui.dp(1000) / 1000f;
+        int high = Math.min(Dim.MENU_MAX_H, 60 + rows.size() * 44), w = Math.round(root.getWidth() / dp), h = Math.round(root.getHeight() / dp);
+        int left = Math.round((p[0] + Math.min(f.getWidth(), Ui.dp(260)) * .6f) / dp), top = Math.round((p[1] + f.getHeight() * .25f) / dp);
+        nav.showOverlay(menu(a, nav, rows, Dim.PANEL_W, Math.max(Dim.EDGE, Math.min(left, w - Dim.PANEL_W - Dim.EDGE)), 0, Math.max(24, Math.min(top, h - high - 24)), Dim.MENU_MAX_H));
+    }
+
+    static Overlay menu(Activity a, Nav nav, List<Row> rows, int widthDp, int leftDp, int rightDp, int topDp, int maxHeightDp) { return menu(a, nav, rows, widthDp, leftDp, rightDp, topDp, maxHeightDp, null); }
+
+    /** `top`: a view above the rows (may be null). */
+    static Overlay menu(Activity a, Nav nav, List<Row> rows, int widthDp, int leftDp, int rightDp, int topDp, int maxHeightDp, View top) {
         final List<View> focusables = new ArrayList<>();
         Overlay o = new Overlay(a) {
             @Override boolean handleKey(KeyEvent e) {
@@ -56,6 +71,7 @@ final class Overlays {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(Dim.U8), Ui.dp(Dim.U8), Ui.dp(Dim.U8), Ui.dp(Dim.U8));
+        if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         for (Row r : rows) {
             if (r.header) {
                 TextView h = Ui.text(a, r.label, Dim.T_CAPTION, Ui.INK3, Ui.BOLD);

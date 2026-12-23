@@ -99,6 +99,9 @@ final class AudioPlayer {
             return t;
         }
 
+        /** Set for a music video that plays as music: only its sound comes from the server. */
+        boolean video() { return "MusicVideo".equals(it.type); }
+
         static Track of(JSONObject o) { return new Track(Jf.item(o), o); }
 
         String id() { return it.id; }
@@ -178,6 +181,14 @@ final class AudioPlayer {
     // ------------------------------------------------------------------ singleton
     private static AudioPlayer inst;
 
+    static Track videoTrack(Jf.Item i) {
+        JSONObject o = new JSONObject();
+        try { o.put("Id", i.id).put("Name", i.name).put("Type", "MusicVideo").put("Artists", new JSONArray().put(i.artist == null ? "" : i.artist)).put("RunTimeTicks", i.runTicks); } catch (Exception ignored) {}
+        Track t = new Track(i, o);
+        t.transcoded = true;
+        return t;
+    }
+
     static synchronized AudioPlayer get(Context c, Jf jf) {
         if (inst == null) { inst = new AudioPlayer(c.getApplicationContext(), jf); inst.io.execute(inst::restoreQueue); } // file + JSON off the main thread
         return inst;
@@ -243,7 +254,8 @@ final class AudioPlayer {
         q.artistOf = t -> t.artist;
         q.albumOf = t -> t.raw == null ? t.album : t.raw.optString("AlbumId", t.album);
         heard.addAll(java.util.Arrays.asList(jf.prefs.getString("heard", "").split(",")));
-        q.heard = t -> heard.contains(t.id());
+        q.heard = t -> { Integer n = heardAt.get(t.id()); return n == null ? 0 : n; };
+        rankHeard();
         session = new MediaSession(c, "FireFreePlayer");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         try { // a Play key (headset, car, Bluetooth) while no session is alive goes to this receiver: Fire Free resumes where it was
@@ -565,10 +577,12 @@ final class AudioPlayer {
 
     void playList(List<Track> tracks, int start, boolean shuffle, long startMs) {
         if (tracks.isEmpty()) return;
+        TrailerBg.stopAll();
         journey = nextJourney;
         nextJourney = null;
         reportStop();
         Track first = tracks.get(Math.max(0, Math.min(start, tracks.size() - 1)));
+        smart = false;
         if (first.isBook()) q.repeat = AudioLogic.REPEAT_OFF; // repeat set for music must not loop an audiobook file
         applyShuffleKeys();
         q.set(tracks, start, shuffle);
@@ -582,6 +596,7 @@ final class AudioPlayer {
 
     void play() {
         if (q.current() == null) return;
+        TrailerBg.stopAll(); // music and the trailer behind the title never run together
         if (ended) { ended = false; loadCurrent(0, true); fire(TRACK | STATE); return; }
         want = true;
         if (!focus()) { want = false; fire(STATE); return; }
@@ -795,7 +810,59 @@ final class AudioPlayer {
         main.post(lyrTick);
     }
 
+    // ---- Smart Shuffle: fitting songs of the own library between those of the queue
+    static final int SMART_EVERY = 3;
+    private boolean smart;
+    private final java.util.Set<String> extra = new java.util.HashSet<>();
+    boolean smart() { return smart; }
+    boolean isExtra(Track t) { return smart && extra.contains(t.id()); }
+
+    /** The shuffle button: off -> shuffle -> Smart Shuffle -> off. Says what it does now. */
+    void cycleShuffle(java.util.function.Consumer<String> say) {
+        if (!q.shuffle) { setShuffle(true); say.accept("Zufall an"); return; }
+        if (smart) { setShuffle(false); say.accept("Zufall aus"); return; }
+        Track cur = q.current();
+        if (cur == null || cur.isExternal()) { setShuffle(false); return; }
+        smart = true;
+        extra.clear();
+        fire(QUEUE | STATE);
+        say.accept("Smart Shuffle: passende Lieder kommen dazu");
+        List<Track> up = upcoming();
+        List<String> seeds = new ArrayList<>();
+        seeds.add(cur.id());
+        for (int i = 0; i < up.size() && seeds.size() < 4; i += Math.max(1, up.size() / 3)) seeds.add(up.get(i).id());
+        java.util.Set<String> have = new java.util.HashSet<>();
+        for (Track t : q.items) have.add(t.id());
+        io.execute(() -> {
+            List<List<Track>> found = new ArrayList<>();
+            for (String id : seeds) {
+                List<Track> l = new ArrayList<>();
+                try {
+                    JSONArray a = new JSONObject(jf.http("GET", "/Items/" + id + "/InstantMix?userId=" + jf.user() + "&Limit=60&Fields=MediaSources", null)).optJSONArray("Items");
+                    for (int i = 0; a != null && i < a.length(); i++) { Track t = Track.of(a.getJSONObject(i)); if (have.add(t.id())) l.add(t); }
+                } catch (Exception ignored) {}
+                java.util.Collections.shuffle(l);
+                found.add(l);
+            }
+            List<Track> add = new ArrayList<>(); // the seeds take turns
+            for (int i = 0; i < 60; i++) for (List<Track> l : found) if (i < l.size()) add.add(l.get(i));
+            main.post(() -> {
+                if (!smart || !have.contains(cur.id())) return;
+                Track before = nextTrack();
+                int n = Math.min(add.size(), Math.min(40, Math.max(5, upcoming().size() / SMART_EVERY)));
+                for (int i = 0; i < n; i++) { Track t = add.get(i); extra.add(t.id()); q.insertAt(Math.min(upcoming().size(), i * (SMART_EVERY + 1) + SMART_EVERY - 1), t); }
+                resyncNext(before);
+                if (n == 0) { smart = false; say.accept("Keine passenden Lieder gefunden"); }
+                fire(QUEUE | STATE);
+            });
+        });
+    }
+
     void setShuffle(boolean on) {
+        if (smart) { // the added songs leave again, the playing one stays
+            smart = false;
+            for (int i = q.items.size() - 1; i >= 0; i--) if (extra.contains(q.items.get(i).id())) q.remove(i);
+        }
         applyShuffleKeys();
         q.setShuffle(on);
         dropNext();
@@ -1607,17 +1674,20 @@ final class AudioPlayer {
     /** Stopped goes out once per loaded track (reset in loadCurrent and on the gapless/crossfade switch). */
     private boolean stopSent;
 
-    /** Ids of the last songs heard for 30 s or more, oldest first: shuffle plays them last, so it does not start with the same ones again. */
+    /** Ids of the last songs played, skipped ones too, oldest first: shuffle plays them last, so it does not start with the same ones again. */
     private final java.util.LinkedHashSet<String> heard = new java.util.LinkedHashSet<>();
-    private static final int HEARD_MAX = 300;
+    private static final int HEARD_MAX = 1000;
+    private final java.util.Map<String, Integer> heardAt = new java.util.HashMap<>();
+    private void rankHeard() { heardAt.clear(); int n = 0; for (String s : heard) heardAt.put(s, ++n); }
 
     private void reportStopAt(Track t, long posMs) {
         if (t == null || stopSent || t.isExternal()) return;
         stopSent = true;
-        if (posMs >= 30_000 && !t.isBook()) {
+        if (!t.isBook()) {
             heard.remove(t.id());
             heard.add(t.id());
             if (heard.size() > HEARD_MAX) heard.remove(heard.iterator().next());
+            rankHeard();
             jf.prefs.edit().putString("heard", String.join(",", heard)).apply();
         }
         String b = body(t, posMs, null);

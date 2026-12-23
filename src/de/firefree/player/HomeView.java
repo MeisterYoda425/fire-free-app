@@ -792,7 +792,7 @@ final class HomeView extends Screen implements Zoner.Host {
                 try { jf.setFavorite(tid, !it.isFav); it.isFav = !it.isFav; ui.post(() -> reloadRows("fav")); } catch (Exception ignored) { failed(); }
             })));
         }
-        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+        Overlays.menuAt(act, nav, rows);
     }
 
     private void openItem(Jf.Item it) {

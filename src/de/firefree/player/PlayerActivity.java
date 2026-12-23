@@ -52,6 +52,53 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     static void play(Context c, String itemId, long startTicks) { play(c, itemId, startTicks, false); }
 
+    /** Music videos run like music: one after the other, by themselves, from the start again after the last. Empty for everything else. */
+    private static List<Jf.Item> queue = java.util.Collections.emptyList();
+    static void playQueue(Context c, List<Jf.Item> l, int at) { playQueue(c, l, at, 0); }
+    static void playQueue(Context c, List<Jf.Item> l, int at, long startMs) {
+        if (l.isEmpty()) return;
+        play(c, l.get(at).id, startMs * PlayerLogic.TICKS_PER_MS);
+        queue = new ArrayList<>(l);
+    }
+    /** Closed by hand on the phone: a running music video goes on as music, with the mini player and the whole queue. */
+    private void leaveToMusic() {
+        List<AudioPlayer.Track> l = new ArrayList<>();
+        int at = -1;
+        if (touch && prepared && !paused && !ended && !errored) for (Jf.Item i : queue) {
+            if (i.id.equals(itemId)) at = l.size();
+            l.add(AudioPlayer.videoTrack(i));
+        }
+        long pos = posMs();
+        leave();
+        if (at >= 0) AudioPlayer.get(getApplicationContext(), jf).playList(l, at, false, pos);
+    }
+
+    /** The queue as a list, the running video in the middle of it. */
+    private void openQueue() {
+        List<PlayerOsd.Row> rows = new ArrayList<>();
+        int cur = 0;
+        for (Jf.Item i : queue) if (i.id.equals(itemId)) cur = queue.indexOf(i);
+        int from = Math.max(0, cur - 10), to = Math.min(queue.size(), cur + 60);
+        for (Jf.Item i : queue.subList(from, to)) {
+            boolean on = i.id.equals(itemId);
+            rows.add(PlayerOsd.Row.item(i.name, i.artist, on, () -> { osd.closePanel(); if (on) return; ended = true; stopReportAt(posMs()); reset(i.id, 0); }));
+        }
+        osd.openPanel(PlayerOsd.EPISODES, "Warteschlange", rows, cur - from);
+    }
+
+    /** The queued video `dir` places after the one that runs, or null (no queue, or nothing else in it). */
+    private Jf.Item queued(int dir) {
+        for (int i = 0; i < queue.size(); i++) if (queue.get(i).id.equals(itemId)) return queue.size() < 2 ? null : queue.get(Math.floorMod(i + dir, queue.size()));
+        return null;
+    }
+    private void previous() {
+        Jf.Item p = queued(-1);
+        if (p == null || posMs() > 5000 || ended) { seekTo(0); return; }
+        ended = true;
+        stopReportAt(posMs());
+        reset(p.id, 0);
+    }
+
     /**
      * ask = true: a start that was not an explicit "Fortsetzen" (poster tap, grid, hero): with a saved position the player first
      * offers "Fortsetzen bei 12:34 / Von vorn". The "Fortsetzen" buttons and the continue-watching rows keep play(c, id, ticks).
@@ -60,6 +107,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         long now = SystemClock.elapsedRealtime();
         if (now - lastStart < 1500) return; // double tap / OK pressed twice: one player, not two
         lastStart = now;
+        queue = java.util.Collections.emptyList();
         c.startActivity(new Intent(c, PlayerActivity.class).putExtra(EXTRA_ID, itemId).putExtra(EXTRA_START, startTicks).putExtra(EXTRA_ASK, ask));
     }
 
@@ -161,7 +209,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         @Override void seekBy(long ms) { PlayerActivity.this.seekBy(ms); }
         @Override void stop() { leave(); }
         @Override void next() { userNext(); }
-        @Override void prev() { PlayerActivity.this.seekTo(0); }
+        @Override void prev() { previous(); }
         @Override void audio(int idx) {
             if (plan != null) for (Playback.Stream s : plan.audio) if (s.index == idx) { selectAudio(s); return; }
         }
@@ -927,9 +975,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     private void applyInfo(Playback.Info i) {
         info = i;
+        subOffset = jf.prefs.getLong(offsetKey(), 0); // the timing set by hand stays for the whole series
         if (i.trick != null && pb != null && !inPip) { ensureTrick(); trick.prefetch(Math.max(0, posMs())); } // preview frames ready before the first skip
         osd.setTitles(i.title, i.sub);
-        osd.setEpisodes(hasEpisodes());
+        osd.setEpisodes(hasEpisodes() || queued(1) != null, hasEpisodes() ? "Folgen" : "Liste");
         long[] t = new long[i.chapters.size()];
         for (int k = 0; k < t.length; k++) t[k] = i.chapters.get(k).ticks;
         osd.setChapters(PlayerLogic.chapterFractions(t, i.runTicks));
@@ -946,9 +995,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (i.episode && i.seriesId != null) {
             bg(() -> {
                 Jf.Item n = pb.nextEpisode(i.seriesId, id);
-                ui.post(() -> { if (id.equals(itemId)) next = n; });
+                ui.post(() -> { if (id.equals(itemId)) { next = n; osd.setNext(n != null); } });
             });
-        }
+        } else { next = queued(1); osd.setNext(next != null); }
     }
 
     /** Small network jobs on the setup thread (nothing starts after leave()). */
@@ -1190,6 +1239,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         return 0;
     }
 
+    private String offsetKey() { return "subofs_" + (hasEpisodes() ? info.seriesId : itemId); }
     private boolean hasEpisodes() { return info != null && info.episode && info.seriesId != null; }
     private boolean episodesOpen() { return episodes != null && episodes.isOpen(); }
 
@@ -1434,6 +1484,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     /** The user wants the next episode now (next button, card tap, OK on the card). */
+    @Override public void next() { userNext(); }
     private void userNext() { if (next != null && !ended) onEnded(true); }
 
     /** OK while the next-episode card shows starts it. Not when paused (OK resumes) or while scrubbing (OK confirms the position). */
@@ -1465,8 +1516,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         stopReportAt(dur > 0 && !(user && pos < dur * 9 / 10 && nextCard.getVisibility() != View.VISIBLE) ? dur : pos);
         Jf.Item n = next;
         if (n == null) { leave(); return; }
-        if (!user && (!autoNow() || sleepEnd)) { leave(); return; } // autoplay off / nobody there / sleep timer "end of episode": nothing switches by itself
-        if (!user) autoRun++;
+        boolean video = queued(1) != null;
+        if (!user && (!video && !autoNow() || sleepEnd)) { leave(); return; } // autoplay off / nobody there / sleep timer "end of episode": nothing switches by itself
+        if (!user && !video) autoRun++;
         reset(n.id, 0);
     }
 
@@ -1489,6 +1541,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (trick != null) { trick.close(); trick = null; }
         osd.hidePreview();
         info = null; plan = null; next = null; cues = null;
+        osd.setNext(false);
         subSel = -1; audioSel = -1; burnedSub = false;
         opts.audioIndex = -1; opts.subtitleIndex = -1;
         directBroken = false; directWorked = false; exoFailed = false; everPlayed = false; retry = 0; failAt = -1; earlyAt = -1; baseMs = 0; lastPosMs = 0; pendingMs = -1; subOffset = 0;
@@ -1538,6 +1591,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     private void updateNext(long remaining, long window) {
+        if (queued(1) != null) return; // music videos: no card, the next one simply follows
         if (autoNow() && !sleepEnd && outroMs > 0 && next != null && !nextDismissed && !ended && remaining <= 0 && !paused && pendingMs < 0) { if (creditsSel && nextCard.getVisibility() == View.VISIBLE) watchCredits(); else onEnded(); return; } // credits: the card ran out
         int s = next == null || osd.panelOpen() || ended || nextDismissed || inPip || sleepEnd || episodesOpen() ? 0 : PlayerLogic.nextCountdown(remaining, window);
         if (s == 0) { lastCount = -1; if (nextCard.getVisibility() == View.VISIBLE) nextCard.setVisibility(View.GONE); return; }
@@ -1647,7 +1701,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         return def;
     }
 
-    @Override public void exit() { leave(); }
+    @Override public void exit() { leaveToMusic(); }
 
     // ---- pause screen: after PAUSE_SCREEN_MS in pause the picture dims and shows what is playing (Netflix-like)
     private static final long PAUSE_SCREEN_MS = 8000;
@@ -1713,7 +1767,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     // ---- menus
     @Override public void menu(int kind) {
         if (plan == null || info == null) return;
-        if (kind == PlayerOsd.EPISODES) { openEpisodes(); return; }
+        if (kind == PlayerOsd.EPISODES) { if (hasEpisodes()) openEpisodes(); else if (queued(1) != null) openQueue(); return; }
         if (osd.panelOpen() && kind == lastMenu) { osd.closePanel(); return; }
         lastMenu = kind;
         List<PlayerOsd.Row> rows = new ArrayList<>();
@@ -1798,7 +1852,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         sb.add(sub("Darstellung", PlayerLogic.SUB_SIZE_NAME[subSize] + (subColor == 1 ? " · Gelb" : ""), () -> menu(PlayerOsd.SUBSTYLE)));
         if (!plan.local) sb.add(sub("Untertitel suchen \u2026", null, this::searchSubs));
         PlayerOsd.Row t = PlayerOsd.Row.item("Timing", String.format(Locale.ROOT, "%.1fs", subOffset / 1000f), false, null);
-        t.timing = dir -> { long n = subOffset + dir * 100L; if (Math.abs(n) > 10_000) return null; subOffset = n; lastCue = -2; return String.format(Locale.ROOT, "%.1fs", subOffset / 1000f); };
+        t.timing = dir -> { long n = subOffset + dir * 100L; if (Math.abs(n) > 10_000) return null; subOffset = n; jf.prefs.edit().putLong(offsetKey(), n).apply(); lastCue = -2; return String.format(Locale.ROOT, "%.1fs", subOffset / 1000f); };
         sb.add(t);
         List<List<PlayerOsd.Row>> cols = new ArrayList<>();
         cols.add(a);
@@ -2259,7 +2313,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         else if (osd.panelOpen()) osd.closePanel();
         else if (osd.isShown()) osd.hide();
         else if (nextCard.getVisibility() == View.VISIBLE && outroMs > 0) watchCredits();
-        else leave();
+        else leaveToMusic();
     }
 
     /** System back (gesture / button on the phone) behaves like Back on the TV remote. */
@@ -2318,7 +2372,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             case KeyEvent.KEYCODE_MEDIA_REWIND: seekBy(-10_000); return true;
             case KeyEvent.KEYCODE_MEDIA_STOP: leave(); return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT: if (next != null) userNext(); else chapterSkip(1); return true; // next episode, else next chapter
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (!chapterSkip(-1)) seekTo(0); return true; // previous chapter / start of this one, else the beginning
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (!chapterSkip(-1)) previous(); return true; // previous chapter / start of this one, else the beginning
             default:
         }
         if (back) {

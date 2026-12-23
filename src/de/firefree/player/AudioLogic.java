@@ -20,8 +20,8 @@ final class AudioLogic {
         private final Random rnd;
         /** Smart shuffle: artist and album of an item (null = plain Fisher-Yates). */
         java.util.function.Function<T, String> artistOf, albumOf;
-        /** Shuffle: heard not long ago = plays after all the others (null = no memory). */
-        java.util.function.Predicate<T> heard;
+        /** Shuffle: 0 = not played lately, else the higher the more recent; those come later (null = no memory). */
+        java.util.function.ToIntFunction<T> heard;
 
         Queue(Random rnd) { this.rnd = rnd; }
 
@@ -45,13 +45,33 @@ final class AudioLogic {
         int index() { return pos < 0 || pos >= order.length ? -1 : order[pos]; }
         T current() { int i = index(); return i < 0 ? null : items.get(i); }
 
-        /** Replaces the queue; `start` is an item index and plays first (also when shuffled). */
+        /** Item indexes in three groups: not played lately, played some time ago, played just now. The order inside a group stays. */
+        private List<Integer> freshFirst(List<Integer> in) {
+            if (heard == null) return in;
+            int[] ages = in.stream().mapToInt(i -> heard.applyAsInt(items.get(i))).filter(x -> x > 0).sorted().toArray();
+            if (ages.length == 0) return in;
+            int mid = ages[ages.length / 2];
+            List<Integer> r = new ArrayList<>(in);
+            r.sort(java.util.Comparator.comparingInt(i -> { int x = heard.applyAsInt(items.get(i)); return x == 0 ? 0 : x < mid ? 1 : 2; })); // stable
+            return r;
+        }
+
+        /** Replaces the queue; `start` is an item index and plays first (also when shuffled); -1 with shuffle: one not played lately. */
         void set(List<T> list, int start, boolean shuffle) {
             items.clear();
             items.addAll(list);
             this.shuffle = shuffle;
             if (items.isEmpty()) { order = new int[0]; pos = -1; return; }
+            if (start < 0 && shuffle) start = any(-1);
             reorder(Math.max(0, Math.min(start, items.size() - 1)));
+        }
+
+        /** A random item index, one not played lately when there is one; never `not` (unless it is alone). */
+        private int any(int not) {
+            List<Integer> l = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) if (i != not) l.add(i);
+            java.util.Collections.shuffle(l, rnd);
+            return l.isEmpty() ? not : freshFirst(l).get(0);
         }
 
         /** New play order with item `first` at the front (shuffle: the rest mixed; else the listed order from `first`'s place). */
@@ -70,12 +90,7 @@ final class AudioLogic {
                 final List<T> it = items;
                 rest = smartShuffle(rest, i -> key(artistOf, it.get(i)), i -> key(albumOf, it.get(i)), key(artistOf, items.get(first)), rnd);
             }
-            if (heard != null) {
-                final List<T> it = items;
-                java.util.Map<Boolean, List<Integer>> half = rest.stream().collect(java.util.stream.Collectors.partitioningBy(i -> heard.test(it.get(i))));
-                rest = half.get(false);
-                rest.addAll(half.get(true));
-            }
+            rest = freshFirst(rest);
             order[0] = first;
             for (int i = 0; i < rest.size(); i++) order[i + 1] = rest.get(i);
             pos = 0;
@@ -107,9 +122,7 @@ final class AudioLogic {
             if (repeat == REPEAT_ALL && !items.isEmpty()) {
                 if (shuffle) {
                     // a new round starts at a random track (not the one just played), else every round opens with the same song
-                    int last = order[pos], f = last;
-                    if (order.length > 1) { f = rnd.nextInt(order.length - 1); if (f >= last) f++; }
-                    reorder(f);
+                    reorder(any(order[pos]));
                 }
                 pos = 0;
                 return true;
@@ -615,7 +628,11 @@ final class AudioLogic {
         }
         // songs heard not long ago come after the others, none is lost
         Queue<String> hq = new Queue<>(new Random(5));
-        hq.heard = t -> t.compareTo("d") < 0;
+        hq.heard = t -> Math.max(0, "xcba".indexOf(t)); // a was played last
+        for (int i = 0; i < 40; i++) {
+            hq.set(java.util.Arrays.asList("a", "b", "c", "d", "e", "f"), -1, true);
+            assert "def".contains(hq.current()) && hq.inOrder().get(3).equals("c") : hq.inOrder(); // starts with a new one, the oldest heard comes first
+        }
         hq.set(java.util.Arrays.asList("a", "b", "c", "d", "e", "f"), 0, true);
         assert hq.inOrder().get(0).equals("a") && new java.util.HashSet<>(hq.inOrder().subList(1, 4)).equals(new java.util.HashSet<>(java.util.Arrays.asList("d", "e", "f")))
                 && hq.inOrder().size() == 6 : hq.inOrder();

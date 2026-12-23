@@ -263,7 +263,7 @@ final class AlbumView extends FrameLayout {
     // ------------------------------------------------------------------ actions
     private void playAll(boolean shuffle) {
         if (tracks.isEmpty()) return;
-        ap.playList(new ArrayList<>(tracks), shuffle ? (int) (Math.random() * tracks.size()) : 0, shuffle);
+        ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
     }
 
     private void queueAll() {

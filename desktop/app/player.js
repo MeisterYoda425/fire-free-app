@@ -153,8 +153,15 @@ function frames(id, trick) {
 const Video = {
   box: document.getElementById('video'), item: null,
 
+  /** Music videos run like music: one after the other, by themselves, from the start again after the last. */
+  list: [],
+  queue(l, k) { this.list = l; this.play(l[k], 0); },
+  beside(dir) { const n = this.list.length; return n > 1 ? this.list[(this.list.indexOf(this.item) + dir + n) % n] : null; },
+  playPrev() { const p = this.v.currentTime < 5 && this.beside(-1); p ? this.play(p, 0) : (this.v.currentTime = 0); },
+
   async play(item, at, audio, sub, plain) {
     const run = this.run = {}; // a newer play() makes this one stop
+    clipOff(); if (!this.list.includes(item)) this.list = [];
     await this.end();
     if (this.run !== run) return;
     Music.pause(); Theme.stop();
@@ -200,12 +207,12 @@ const Video = {
     this.following = null; this.parts = []; this.full = null;
     const [eps, seg, full] = await Promise.all([
       it.SeriesId ? api(`/Shows/${it.SeriesId}/Episodes?userId=${S.user}&isMissing=false&startItemId=${it.Id}&limit=2`).catch(() => null) : null,
-      api(`/MediaSegments/${it.Id}?includeSegmentTypes=Intro&includeSegmentTypes=Outro`).catch(() => null), api(`/Items/${it.Id}?userId=${S.user}`).catch(() => null)]);
+      api(`/MediaSegments/${it.Id}?includeSegmentTypes=Intro&includeSegmentTypes=Recap&includeSegmentTypes=Outro`).catch(() => null), api(`/Items/${it.Id}?userId=${S.user}`).catch(() => null)]);
     if (this.run !== run) return;
-    this.following = eps && eps.Items[1] || null;
+    this.following = eps && eps.Items[1] || this.beside(1);
     this.parts = seg && seg.Items || [];
     this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0), 4000, this.frames); // the film itself first
-    this.epsB.hidden = !it.SeriesId;
+    this.epsB.hidden = !it.SeriesId && !this.beside(1); this.epsB.lastChild.textContent = it.SeriesId ? 'Folgen' : 'Warteschlange'; this.prevB.hidden = !this.beside(-1);
     const c = full && full.Chapters || []; this.chapB.hidden = c.length < 2;
   },
 
@@ -230,14 +237,14 @@ const Video = {
   },
 
   build(item) {
-    const v = this.v = h('video', {playsInline: true, volume: S.volume ?? 1});
+    const v = this.v = h('video', {playsInline: true, muted: Music.air.muted, volume: S.volume ?? 1});
     const title = item.SeriesName ? `${item.SeriesName} · S${item.ParentIndexNumber ?? '?'} F${item.IndexNumber ?? '?'} · ${item.Name}` : item.Name;
     const again = () => this.play(item, v.currentTime, +this.audioS.value, +this.subS.value);
     this.playB = icon('pause', 'Pause', () => this.toggle());
-    this.nextB = icon('next', 'Nächste Folge', () => this.playNext()); this.nextB.hidden = true;
+    this.nextB = icon('next', item.SeriesId ? 'Nächste Folge' : 'Nächstes', () => this.playNext()); this.nextB.hidden = true; this.prevB = icon('prev', 'Zurück zum vorigen', () => this.playPrev()); this.prevB.hidden = true;
     this.bar = h('input', {type: 'range', min: 0, max: 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { v.currentTime = +this.bar.value; }, onpointermove: e => this.peek(e), onpointerleave: () => { this.shot.hidden = true; }});
     this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span'));
-    this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = pill('Kapitel', () => this.chapters()); this.chapB.hidden = true;
+    this.epsB = pill('Folgen', () => this.episodes(), null, 'list'); this.epsB.hidden = true; this.chapB = pill('Kapitel', () => this.chapters()); this.chapB.hidden = true;
     this.rateB = pill('1×', () => this.speed()); this.rateB.title = 'Tempo';
     this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, '');
     this.audioS = h('select', {ariaLabel: 'Tonspur', hidden: true, onchange: again}); this.subS = h('select', {ariaLabel: 'Untertitel', hidden: true, onchange: again});
@@ -246,7 +253,7 @@ const Video = {
     this.osd = h('div', {className: 'osd'},
       h('div', {className: 'osd-top'}, icon('back', 'Zurück', () => this.close()), h('b', {}, title)),
       h('div', {className: 'osd-bottom'}, this.shot, h('div', {className: 'line'}, this.now, this.bar, this.len),
-        h('div', {className: 'line'}, this.playB, icon('back10', '10 Sekunden zurück', () => { v.currentTime -= 10; }), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
+        h('div', {className: 'line'}, this.prevB, this.playB, icon('back10', '10 Sekunden zurück', () => { v.currentTime -= 10; }), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
           h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioS, this.subS, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
@@ -256,7 +263,7 @@ const Video = {
     v.onplay = v.onpause = () => { setIcon(this.playB, v.paused ? 'play' : 'pause', v.paused ? 'Abspielen' : 'Pause'); this.wake(); if (this.timer) post('/Sessions/Playing/Progress', this.state()); };
     v.onwaiting = v.onseeking = () => { this.wait.hidden = false; }; v.onplaying = v.onseeked = v.oncanplay = () => { this.wait.hidden = true; };
     v.ontimeupdate = () => this.time();
-    v.onended = () => { if (sleep.end) { sleep.end = false; return this.close(); } this.following && opt('autoplay') ? this.auto() : this.close(); };
+    v.onended = () => { if (sleep.end) { sleep.end = false; return this.close(); } this.list.length && this.following ? this.playNext() : this.following && opt('autoplay') ? this.auto() : this.close(); };
     this.box.onpointermove = () => { this.alone = 0; this.wake(); };
     this.wake();
   },
@@ -266,11 +273,11 @@ const Video = {
     this.bar.max = d || 1; this.bar.value = t; fillBar(this.bar);
     this.now.textContent = Logic.time(t); this.len.textContent = '-' + Logic.time(d - t);
     const p = (this.parts || []).find(s => t >= s.StartTicks / TICKS && t < s.EndTicks / TICKS - 1), b = this.skip;
-    const next = this.following && (p ? p.Type === 'Outro' : d > 300 && d - t < 40);
-    const intro = p && p.Type === 'Intro' && opt('intro');
+    const next = this.following && !this.list.length && (p ? p.Type === 'Outro' : d > 300 && d - t < 40);
+    const intro = p && (p.Type === 'Intro' || p.Type === 'Recap') && opt('intro');
     if (intro === 'auto' && this.skipped !== p) { this.skipped = p; v.currentTime = p.EndTicks / TICKS; } // once: whoever goes back wants to see it
     b.hidden = !next && (!intro || intro === 'off');
-    if (!b.hidden) { b.textContent = next ? 'Nächste Folge' + (opt('autoplay') && d - t < 15 ? ' in ' + Math.ceil(d - t) : '') : 'Intro überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
+    if (!b.hidden) { b.textContent = next ? 'Nächste Folge' + (opt('autoplay') && d - t < 15 ? ' in ' + Math.ceil(d - t) : '') : p.Type === 'Recap' ? 'Rückblick überspringen' : 'Intro überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
   },
 
   toggle() { this.v.paused ? this.v.play().catch(() => {}) : this.v.pause(); },
@@ -288,6 +295,10 @@ const Video = {
   pip() { if (document.pictureInPictureElement) document.exitPictureInPicture(); else if (this.v.requestPictureInPicture) this.v.requestPictureInPicture().catch(() => toast('Bild im Bild geht hier nicht.')); },
   chapters() { menu('Kapitel', '', this.full.Chapters.map((c, k) => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name || 'Kapitel ' + (k + 1)}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])); },
   async episodes() {
+    if (!this.item.SeriesId) {
+      const k = this.list.indexOf(this.item), from = Math.max(0, k - 5), d = panel('Warteschlange', ...this.list.slice(from, k + 60).map((t, n) => { const e = trackRow(t, () => { d.close(); if (t !== this.item) this.play(t, 0); }); e.classList.toggle('on', from + n === k); return e; }));
+      return;
+    }
     const it = this.item, l = await episodes(it.SeriesId).catch(() => []);
     if (this.item !== it) return;
     if (!l.length) return toast('Keine Folgen gefunden');
@@ -335,10 +346,12 @@ const Video = {
   },
 
   async close() {
+    const v = this.v, l = this.list, at = l.indexOf(this.item), on = v && !v.paused && !v.ended && at >= 0 && l[at].Type === 'MusicVideo' ? v.currentTime : -1; // a running music video goes on as music
     this.run = null;
     this.box.hidden = true; this.box.replaceChildren(); document.body.classList.remove('playing');
     if (document.fullscreenElement) document.exitFullscreen();
     await this.end();
+    if (on >= 0) { Music.start(l, at); Music.a.currentTime = on; }
     route(); // progress bars and "Fortsetzen" are fresh
   },
 };

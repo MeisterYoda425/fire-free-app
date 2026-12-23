@@ -164,7 +164,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             row.addView(cell, new LinearLayout.LayoutParams(0, -1, big ? 1.3f : 1f));
             ctl.add(v);
         }
-        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.setShuffle(!ap.shuffle()); });
+        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.cycleShuffle(s -> android.widget.Toast.makeText(getContext(), s, android.widget.Toast.LENGTH_SHORT).show()); });
         Press.click(prev, Focus.SCALE, .94f, ap::prev);
         Press.click(playBtn, Focus.SCALE, .94f, ap::toggle);
         Press.click(next, Focus.SCALE, .94f, ap::next);
@@ -470,6 +470,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         prev.setVisibility((live || pod) && ap.q.size() <= 1 ? INVISIBLE : VISIBLE); // one station / one episode: nothing to skip to
         next.setVisibility(prev.getVisibility());
         if ((live || pod) && (shuffle.isFocused() || repeat.isFocused() || prev.isFocused() && prev.getVisibility() != VISIBLE || next.isFocused() && next.getVisibility() != VISIBLE)) playBtn.requestFocus();
+        if (!skip) shuffle.setKind(ap.smart() ? Ico.SMART : Ico.SHUFFLE);
         shuffle.setColor(!skip && ap.shuffle() ? 0xFFFFFFFF : 0xFFF0F0F2);
         repeat.setKind(skip ? Ico.FWD : ap.repeat() == AudioLogic.REPEAT_ONE ? Ico.REPEAT_ONE : Ico.REPEAT);
         repeat.setColor(!skip && ap.repeat() != AudioLogic.REPEAT_OFF ? 0xFFFFFFFF : 0xFFF0F0F2);

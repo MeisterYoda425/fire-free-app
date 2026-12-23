@@ -55,7 +55,7 @@ final class SearchView extends Screen implements Zoner.Host {
     private final LinearLayout box;
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), fieldZone = new Zoner.Zone("field"), listZone = new Zoner.Zone("list");
     private final Zoner.Zone chipZone = new Zoner.Zone("chips"); // recent searches / result filter (a row between the field and the list)
-    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik"};
+    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik", "Neu"};
     private int filter;
     private List<Jf.Item> lastItems = new ArrayList<>();
     private List<org.json.JSONObject> lastPeople = new ArrayList<>(), lastSongs = new ArrayList<>(), lastLyr = new ArrayList<>();
@@ -302,12 +302,14 @@ final class SearchView extends Screen implements Zoner.Host {
         boolean inChips = chipZone.v.contains(act.getCurrentFocus()); // the chip row is rebuilt: the focus must stay on it
         reset();
         listZone.cols(Dim.cols(Dim.POSTER_W));
-        if (!all.isEmpty() || !lastPeople.isEmpty() || !lastSongs.isEmpty() || !lastLyr.isEmpty()) chips(java.util.Arrays.asList(FILTERS), filter, i -> { filter = i; showResults(lastItems); });
+        chips(java.util.Arrays.asList(FILTERS), filter, i -> { filter = i; showResults(lastItems); });
         if (inChips && filter < chipZone.v.size()) { chipZone.last = filter; chipZone.v.get(filter).requestFocus(); }
         if (filter == 3) { showPeople(); return; }
         if (filter == 4) { showMusic(); return; }
+        if (filter == 5) { showFree(); return; }
         List<Jf.Item> items = new ArrayList<>();
         for (Jf.Item it : all) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
+        if (items.isEmpty() && filter == 0) { showMusic(); return; } // only songs fit: show them right away
         if (items.isEmpty()) {
             TextView t = Ui.text(act, "Keine Treffer.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
             box.addView(t, new LinearLayout.LayoutParams(-2, -2));
@@ -356,7 +358,47 @@ final class SearchView extends Screen implements Zoner.Host {
         }
     }
 
+    private FreeMusic.Res free; // null = the archive did not answer
+    private String freeTerm, freeAsked;
+
+    /** Filter "Neu": free music that is not on the server yet; OK offers to load it. Asked only here, once the typing rests. */
+    private void showFree() {
+        listZone.cols(1);
+        String term = input.getText().toString().trim(), say = null;
+        if (!term.equals(freeTerm)) {
+            say = "Sucht kostenlose Musik im Internet \u2026";
+            if (!term.equals(freeAsked)) {
+                freeAsked = term;
+                ui.postDelayed(() -> {
+                    if (destroyed || !term.equals(freeAsked)) return;
+                    new Thread(() -> {
+                        FreeMusic.Res l = FreeMusic.find(jf, term);
+                        ui.post(() -> { if (!destroyed && term.equals(freeAsked)) { free = l; freeTerm = term; freeAsked = null; if (filter == 5) showResults(lastItems); } });
+                    }, "free").start();
+                }, 600);
+            }
+        } else if (free == null) { say = "Das Internet Archive antwortet nicht."; freeTerm = null; }
+        else if (free.songs.isEmpty() && free.albums.isEmpty()) say = "Nichts Kostenloses gefunden. Bekannte Hits gibt es dort selten, freie K\u00fcnstler und Konzerte schon.";
+        if (say != null) { box.addView(Ui.text(act, say, Dim.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2)); return; }
+        FreeMusic.Show show = (head, rows) -> nav.showOverlay(Overlays.menu(act, nav, rows, 520, 220, 0, 40, 460, head));
+        for (int k = 0; k < 2; k++) {
+            List<org.json.JSONObject> l = k == 0 ? free.songs : free.albums;
+            if (l.isEmpty()) continue;
+            LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
+            hl.topMargin = Ui.dp(Dim.U20);
+            box.addView(Ui.text(act, k == 0 ? "Songs" : "Alben und Konzerte", Dim.T_ROW, Ui.TEXT, Ui.BOLD), hl);
+            for (org.json.JSONObject h : l) line(FreeMusic.row(act, h, Dim.T_BODY, Dim.T_CAPTION), () -> FreeMusic.open(act, jf, h, show));
+        }
+    }
+
     private void musicRow(AudioPlayer.Track t, String title, String sub) {
+        line(title, sub, () -> {
+            remember();
+            SearchIndex.Net.full(act, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); AudioPlayer.get(act, jf).playList(one, 0, false); });
+        });
+    }
+
+    private void line(String title, String sub, Runnable ok) {
         LinearLayout r = new LinearLayout(act);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U8), Ui.dp(Dim.U14), Ui.dp(Dim.U8));
@@ -365,11 +407,13 @@ final class SearchView extends Screen implements Zoner.Host {
         a2.setSingleLine(true); a2.setEllipsize(android.text.TextUtils.TruncateAt.END);
         r.addView(a1, new LinearLayout.LayoutParams(-1, -2));
         r.addView(a2, new LinearLayout.LayoutParams(-1, -2));
+        line(r, ok);
+    }
+
+    private void line(LinearLayout r, Runnable ok) {
+        r.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U8), Ui.dp(Dim.U14), Ui.dp(Dim.U8));
         Focus.make(r, Dim.U8);
-        Press.click(r, Focus.SCALE, .98f, () -> {
-            remember();
-            SearchIndex.Net.full(act, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); AudioPlayer.get(act, jf).playList(one, 0, false); });
-        });
+        Press.click(r, Focus.SCALE, .98f, ok);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = Ui.dp(Dim.U8);
         box.addView(r, rl);

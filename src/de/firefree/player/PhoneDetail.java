@@ -80,7 +80,10 @@ final class PhoneDetail extends Screen {
         page = new Page(a);
         page.setFillViewport(false);
         addView(page, new LayoutParams(-1, -1));
-        page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
+        View shade = new View(a); // like on the start page: text fades out before it runs into the clock and the back button
+        shade.setBackground(Glass.fade(true));
+        shade.setAlpha(0f);
+        page.setOnScrollChangeListener((v, x, y, ox, oy) -> { windowSoon(); shade.setAlpha(Math.max(0f, Math.min(1f, (y - heroH / 3f) / d(80)))); });
 
         int screenW = getResources().getDisplayMetrics().widthPixels, screenH = getResources().getDisplayMetrics().heightPixels;
         heroH = Math.round(screenH * .56f);
@@ -199,6 +202,7 @@ final class PhoneDetail extends Screen {
         page.content.addView(tail, new LinearLayout.LayoutParams(-1, P.pageEnd()));
         tail.setTag("tail");
 
+        addView(shade, new LayoutParams(-1, P.topBar() + d(28), Gravity.TOP));
         // round back arrow, always on top
         IconView back = new IconView(a, IconView.BACK, 20);
         back.setBackground(Ui.oval(0x66000000, 0x26FFFFFF, Math.max(1, d(1))));
@@ -997,7 +1001,7 @@ final class PhoneDetail extends Screen {
     private void loadSeries(Jf.Item it) {
         tryIo(() -> {
             {
-                List<Jf.Item> ss = Jf.parse(jf.seasons(it.id));
+                List<Jf.Item> ss = Jf.seasonList(jf.seasons(it.id));
                 Jf.Item next = null;
                 try { List<Jf.Item> n = Jf.parse(jf.nextUp(it.id)); if (!n.isEmpty()) next = n.get(0); } catch (Exception ignored) {}
                 final Jf.Item nx = next;
@@ -1005,6 +1009,9 @@ final class PhoneDetail extends Screen {
                     if (destroyed) return;
                     seasons.clear();
                     seasons.addAll(ss);
+                    it.childCount = 0;
+                    for (Jf.Item s : ss) if (s.episode > 0) it.childCount++; // without extras and empty seasons
+                    if ("Series".equals(it.type)) meta.setText(metaLine(it, true, false, false));
                     nextEp = nx;
                     if (nx != null) { playText.setText((nx.posTicks > 0 ? "Fortsetzen \u00b7 " : "Abspielen \u00b7 ") + nx.episodeLabel(" ")); updateRestart(); badgesOfEpisode(nx.id); }
                     int pick = 0;

@@ -994,7 +994,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             try {
                 List<AudioPlayer.Track> l = new ArrayList<>();
                 for (JSONObject o : api.albumTracks(id)) l.add(AudioPlayer.Track.of(o));
-                if (!l.isEmpty()) ui.post(() -> ap.playList(l, shuffle ? (int) (Math.random() * l.size()) : 0, shuffle));
+                if (!l.isEmpty()) ui.post(() -> ap.playList(l, shuffle ? -1 : 0, shuffle));
             } catch (Exception ignored) {}
         });
     }

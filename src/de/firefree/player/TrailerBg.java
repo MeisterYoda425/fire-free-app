@@ -70,6 +70,7 @@ final class TrailerBg {
         box.setAlpha(0f);
         box.setVisibility(View.GONE);
         box.setClipChildren(true);
+        box.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t))); // the enlarged video never reaches below the picture
         if (scrim) {
             View sh = new View(c);
             sh.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x99000000, 0x33000000, 0x55000000, 0xFF000000}));
@@ -339,7 +340,7 @@ final class TrailerBg {
     /** Center-crop: the video fills the picture like the backdrop does. */
     private void crop() {
         if (tv == null || vw <= 0 || vh <= 0 || tv.getWidth() <= 0) return;
-        float w = tv.getWidth(), h = tv.getHeight(), sc = Math.max(w / vw, h / vh) * bars;
+        float w = tv.getWidth(), h = tv.getHeight(), sc = Math.max(w / vw, h / vh) * bars * 1.02f; // a little more: some decoders leave a green line at the edge
         Matrix m = new Matrix();
         m.setScale(sc * vw / w, sc * vh / h, w / 2f, h / 2f);
         tv.setTransform(m);

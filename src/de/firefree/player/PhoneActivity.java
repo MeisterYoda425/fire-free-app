@@ -303,7 +303,16 @@ public final class PhoneActivity extends Activity implements Nav {
     }
 
     private void openFromNotification(android.content.Intent i) {
-        if (i == null || !i.getBooleanExtra("openNowPlaying", false) || !jf.connected()) return;
+        if (i == null || !jf.connected()) return;
+        if (MainActivity.OPEN.equals(i.getAction())) { // another app opens a title
+            i.setAction(null); // once, like below
+            String id = i.getStringExtra("id");
+            if (id == null || !id.matches("[0-9a-fA-F]{32}")) return; // exported: only a plain Jellyfin id gets through
+            if (i.getBooleanExtra("play", false)) PlayerActivity.play(this, id, Math.max(0, i.getLongExtra("startTicks", 0)));
+            else openDetail(id);
+            return;
+        }
+        if (!i.getBooleanExtra("openNowPlaying", false)) return;
         i.removeExtra("openNowPlaying"); // once: a later recreate must not open it again
         openNowPlaying();
     }

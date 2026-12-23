@@ -486,7 +486,7 @@ final class DetailView extends Screen implements Zoner.Host {
     private void playRandomEpisode() {
         io.execute(() -> {
             try {
-                List<Jf.Item> all = Jf.parse(jf.http("GET", "/Shows/" + item.id + "/Episodes?userId=" + jf.user() + Jf.FIELDS, null));
+                List<Jf.Item> all = Jf.parse(jf.http("GET", "/Shows/" + item.id + "/Episodes?userId=" + jf.user() + "&IsMissing=false" + Jf.FIELDS, null));
                 List<Jf.Item> pool = new ArrayList<>();
                 for (Jf.Item e : all) if (e.season > 0) pool.add(e);
                 if (pool.isEmpty()) pool = all;
@@ -936,7 +936,7 @@ final class DetailView extends Screen implements Zoner.Host {
     private void loadSeries(Jf.Item it) {
         io.execute(() -> {
             try {
-                List<Jf.Item> ss = Jf.parse(jf.seasons(it.id));
+                List<Jf.Item> ss = Jf.seasonList(jf.seasons(it.id));
                 Jf.Item next = null;
                 try { List<Jf.Item> n = Jf.parse(jf.nextUp(it.id)); if (!n.isEmpty()) next = n.get(0); } catch (Exception ignored) {}
                 final Jf.Item nx = next;
@@ -944,6 +944,9 @@ final class DetailView extends Screen implements Zoner.Host {
                     if (destroyed) return;
                     seasons.clear();
                     seasons.addAll(ss);
+                    it.childCount = 0;
+                    for (Jf.Item s : ss) if (s.episode > 0) it.childCount++; // without extras and empty seasons
+                    if ("Series".equals(it.type)) meta.setText(metaLine(it, true, false));
                     nextEp = nx;
                     if (nx != null) {
                         playText.setText(nx.episodeLabel(" ") + (nx.posTicks > 0 ? " fortsetzen" : " abspielen"));

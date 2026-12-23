@@ -384,7 +384,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
 
     private void playAll(boolean shuffle) {
         if (tracks.isEmpty()) { wish = shuffle ? 1 : 0; PhoneTrackMenu.say(a, "Lädt noch …"); return; }
-        ap.playList(new ArrayList<>(tracks), shuffle ? (int) (Math.random() * tracks.size()) : 0, shuffle);
+        ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
     }
 
     /** The tracks of this page as download entries (empty until the list is loaded). */
@@ -466,7 +466,15 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             });
             setOnLongClickListener(v -> { // long press = the track menu (Als Nächstes, Warteschlange, Album, Künstler, Favorit, Radio)
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                PhoneTrackMenu.show(a, tracks.get(index), true, null, null);
+                AudioPlayer.Track t = tracks.get(index);
+                String entry = kind != PLAYLIST || t.raw == null ? "" : t.raw.optString("PlaylistItemId");
+                PhoneTrackMenu.show(a, t, true, null, entry.isEmpty() ? null : s -> s.row(PhoneNowIcon.CLOSE, "Aus dieser Playlist entfernen", null, () -> io.execute(() -> {
+                    try {
+                        a.jf.http("DELETE", "/Playlists/" + item.optString("Id") + "/Items?entryIds=" + java.net.URLEncoder.encode(entry, "UTF-8"), null);
+                        api.dc().remove(api.pageKey(kind, item.optString("Id")));
+                        ui.post(() -> { if (tracks.remove(t)) adapter.notifyDataSetChanged(); PhoneTrackMenu.say(a, "Aus der Playlist entfernt"); });
+                    } catch (Exception e) { ui.post(() -> PhoneTrackMenu.say(a, "Das darfst du hier nicht oder der Server antwortet nicht.")); }
+                })));
                 return true;
             });
         }

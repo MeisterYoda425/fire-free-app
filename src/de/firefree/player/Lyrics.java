@@ -26,6 +26,25 @@ final class Lyrics {
         this.we = we;
         this.cs = cs;
         this.ce = ce;
+        from = hold(start, ws, we);
+    }
+
+    private final long[] from; // when a line takes over on screen
+
+    /**
+     * Many files start a line a moment before the last word of the line above is over; the words left then flashed by.
+     * The line above stays until it is sung, at most to the first word of the new line, 1.5 s or the line after that.
+     */
+    static long[] hold(long[] start, long[][] ws, long[][] we) {
+        long[] f = start.clone();
+        for (int i = 1; i < f.length; i++) {
+            if (we[i - 1] == null || we[i - 1].length == 0) continue;
+            long end = Math.min(we[i - 1][we[i - 1].length - 1], start[i] + 1500 * MS);
+            if (ws[i] != null && ws[i].length > 0) end = Math.min(end, ws[i][0]);
+            if (i + 1 < f.length) end = Math.min(end, start[i + 1]);
+            f[i] = Math.max(f[i], end);
+        }
+        return f;
     }
 
     int size() { return start.length; }
@@ -39,10 +58,10 @@ final class Lyrics {
 
     /** Index of the line that is sung at `ticks` (the last one that has started), -1 before the first line. */
     int lineAt(long ticks) {
-        int lo = 0, hi = start.length - 1, r = -1;
+        int lo = 0, hi = from.length - 1, r = -1;
         while (lo <= hi) {
             int mid = (lo + hi) >>> 1;
-            if (start[mid] <= ticks) { r = mid; lo = mid + 1; } else hi = mid - 1;
+            if (from[mid] <= ticks) { r = mid; lo = mid + 1; } else hi = mid - 1;
         }
         return r;
     }
@@ -533,6 +552,8 @@ final class Lyrics {
     }
 
     public static void main(String[] x) throws Exception {
+        long[] held = hold(new long[] {0, 2000 * MS, 4000 * MS, 6000 * MS, 6100 * MS}, new long[][] {{0}, {2300 * MS}, null, {6050 * MS}, null}, new long[][] {{2500 * MS}, {4400 * MS}, null, {9000 * MS}, null});
+        assert held[1] == 2300 * MS && held[2] == 4400 * MS && held[3] == 6000 * MS && held[4] == 7600 * MS;
         // Jellyfin-style cues: "eins zwei" lit 5.0-6.0 s ("eins "), 6.0-7.0 s ("zwei")
         long[][] ws = {{5000 * MS, 6000 * MS}, null, null}, we = {{6000 * MS, 7000 * MS}, null, null};
         int[][] cs = {{0, 5}, null, null}, ce = {{5, 9}, null, null};

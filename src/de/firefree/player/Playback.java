@@ -240,12 +240,12 @@ final class Playback {
 
     /** Seasons of a series (episode panel). */
     List<Jf.Item> seasons(String seriesId) throws Exception {
-        return Jf.parse(call("GET", "/Shows/" + seriesId + "/Seasons?userId=" + jf.user() + "&Fields=UserData&EnableImageTypes=Primary&ImageTypeLimit=1", null, 10_000));
+        return Jf.seasonList(call("GET", "/Shows/" + seriesId + "/Seasons?userId=" + jf.user() + "&IsMissing=false&Fields=UserData&EnableImageTypes=Primary&ImageTypeLimit=1", null, 10_000));
     }
 
     /** Episodes of one season with overview and watched state (episode panel). */
     List<Jf.Item> episodes(String seriesId, String seasonId) throws Exception {
-        return Jf.parse(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&SeasonId=" + seasonId
+        return Jf.parse(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&IsMissing=false&SeasonId=" + seasonId
                 + "&Fields=Overview,UserData&EnableImageTypes=Primary,Thumb&ImageTypeLimit=1", null, 15_000));
     }
 
@@ -399,7 +399,12 @@ final class Playback {
     List<PlayerLogic.Segment> segments(String itemId) {
         List<PlayerLogic.Segment> out = new ArrayList<>();
         try {
-            JSONArray a = new JSONObject(call("GET", "/MediaSegments/" + itemId, null, 10_000)).optJSONArray("Items");
+            String raw;
+            try {
+                raw = call("GET", "/MediaSegments/" + itemId, null, 10_000);
+                if (raw.contains("StartTicks")) jf.prefs.edit().putString("seg_" + itemId, raw).apply();
+            } catch (Exception e) { raw = jf.prefs.getString("seg_" + itemId, null); if (raw == null) throw e; }
+            JSONArray a = new JSONObject(raw).optJSONArray("Items");
             for (int i = 0; a != null && i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 long st = o.optLong("StartTicks") / PlayerLogic.TICKS_PER_MS, en = o.optLong("EndTicks") / PlayerLogic.TICKS_PER_MS;
@@ -421,7 +426,7 @@ final class Playback {
     /** The episode after `itemId` in its series (StartItemId lists the item itself first), or null. */
     Jf.Item nextEpisode(String seriesId, String itemId) {
         try {
-            List<Jf.Item> l = Jf.parse(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&StartItemId=" + itemId + "&Limit=2", null, 10_000));
+            List<Jf.Item> l = Jf.parse(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&IsMissing=false&StartItemId=" + itemId + "&Limit=2", null, 10_000));
             return l.size() > 1 && !l.get(1).id.equals(itemId) ? l.get(1) : null;
         } catch (Exception e) {
             return null;

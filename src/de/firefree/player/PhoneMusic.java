@@ -438,7 +438,21 @@ final class PhoneMusic extends Screen {
                 listGrid.lv.addHeaderView(listHead, null, false);
                 return listGrid;
             case SUB_VIDEOS:
-                videoGrid = new GridPane(new String[] {"Name A–Z", "Neu", "Künstler"}, videoSort, k -> { videoSort = k; refreshVideos(); }, false, false, 9f / 16f, this::bindVideo, o -> PlayerActivity.play(a, o.optString("Id"), 0));
+                videoGrid = new GridPane(new String[] {"Name A–Z", "Neu", "Künstler"}, videoSort, k -> { videoSort = k; refreshVideos(); }, false, false, 9f / 16f, this::bindVideo, o -> playVideos(videoShown, Math.max(0, videoShown.indexOf(o))));
+                LinearLayout mix = new LinearLayout(a);
+                mix.setGravity(Gravity.CENTER);
+                mix.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
+                Ico mi = new Ico(a, Ico.SHUFFLE, 18);
+                mi.setColor(0xFF000000);
+                mix.addView(mi, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+                TextView mt = Ui.text(a, "Alle zufällig abspielen", 15, 0xFF000000, Ui.BOLD);
+                mt.setPadding(Ui.dp(8), 0, 0, 0);
+                mix.addView(mt);
+                PhoneNowPlaying.tap(mix, () -> { List<JSONObject> l = new ArrayList<>(videoShown); Collections.shuffle(l); playVideos(l, 0); });
+                LinearLayout mh = new LinearLayout(a);
+                mh.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), Ui.dp(P.S2));
+                mh.addView(mix, new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA)));
+                videoGrid.lv.addHeaderView(mh, null, false);
                 return videoGrid;
             case SUB_RADIO:
                 { RadioView rv = new RadioView(a, false, ap); rv.flowUnder(headPx); return rv; }
@@ -641,7 +655,7 @@ final class PhoneMusic extends Screen {
             card.addView(t1, t1l);
             if (l2 != null && !l2.isEmpty()) card.addView(MusicUi.text(a, l2, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(w), -2));
             final int fk = kind;
-            PhoneNowPlaying.tap(card, () -> { if (fk == 1) a.push(new PhoneAlbum(a, PhoneAlbum.PLAYLIST, o)); else if (fk == 3) PlayerActivity.play(a, it.id, 0); else openAlbum(o); });
+            PhoneNowPlaying.tap(card, () -> { if (fk == 1) a.push(new PhoneAlbum(a, PhoneAlbum.PLAYLIST, o)); else if (fk == 3) playVideos(newVideos, Math.max(0, newVideos.indexOf(o))); else openAlbum(o); });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
             if (row.getChildCount() > 0) cp.leftMargin = Ui.dp(GAP);
             row.addView(card, cp);
@@ -670,7 +684,7 @@ final class PhoneMusic extends Screen {
                 List<JSONObject> t = cached != null ? MusicApi.items(new JSONObject(cached).optJSONArray("t")) : kind == PhoneAlbum.PLAYLIST ? api.playlistTracks(id) : api.albumTracks(id);
                 List<AudioPlayer.Track> l = new ArrayList<>();
                 for (JSONObject o : t) l.add(AudioPlayer.Track.of(o));
-                ui.post(() -> { itemBusy = false; if (!l.isEmpty()) ap.playList(l, shuffle ? (int) (Math.random() * l.size()) : 0, shuffle); });
+                ui.post(() -> { itemBusy = false; if (!l.isEmpty()) ap.playList(l, shuffle ? -1 : 0, shuffle); });
             } catch (Exception ignored) { ui.post(() -> { itemBusy = false; PhoneTrackMenu.say(a, "Konnte nicht geladen werden"); }); }
         });
     }
@@ -1045,6 +1059,13 @@ final class PhoneMusic extends Screen {
         listHead.addView(all, al);
     }
 
+    private List<JSONObject> videoShown = new ArrayList<>(); // as sorted on the page: a tapped video goes on with the one after it
+    private void playVideos(List<JSONObject> l, int at) {
+        List<Jf.Item> q = new ArrayList<>();
+        for (JSONObject o : l) q.add(Jf.item(o));
+        PlayerActivity.playQueue(a, q, at);
+    }
+
     private void refreshVideos() {
         if (videoGrid == null) return;
         List<JSONObject> list = new ArrayList<>(videos);
@@ -1057,6 +1078,7 @@ final class PhoneMusic extends Screen {
             }
             return x.optString("Name").compareToIgnoreCase(y.optString("Name"));
         });
+        videoShown = list;
         videoGrid.set(list, null);
         if (sub == SUB_VIDEOS) showMsg(list.isEmpty() ? (!videosLoaded ? "Lädt …" : offline ? "Keine Verbindung zum Server." : "Keine Musikvideos gefunden.") : "");
     }

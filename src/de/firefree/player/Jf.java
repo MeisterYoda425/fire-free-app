@@ -284,7 +284,7 @@ final class Jf {
     String detail(String id) throws Exception { return http("GET", "/Items?userId=" + user() + "&Ids=" + id + DETAIL_FIELDS, null); }
     /** Episodes of a season (all fields the episode list needs), one request. */
     String episodes(String seriesId, String seasonId) throws Exception {
-        return http("GET", "/Shows/" + seriesId + "/Episodes?userId=" + user() + "&SeasonId=" + seasonId + FIELDS + "&Fields=PremiereDate", null);
+        return http("GET", "/Shows/" + seriesId + "/Episodes?userId=" + user() + "&IsMissing=false&SeasonId=" + seasonId + FIELDS + "&Fields=PremiereDate", null);
     }
     /** Local trailers and bonus videos of a title: JSON arrays of items. */
     String bonus(String id) throws Exception {
@@ -320,8 +320,19 @@ final class Jf {
     }
 
     String similar(String id) throws Exception { return http("GET", "/Items/" + id + "/Similar?userId=" + user() + "&Limit=14" + FIELDS, null); }
-    String seasons(String seriesId) throws Exception { return http("GET", "/Shows/" + seriesId + "/Seasons?userId=" + user() + FIELDS, null); }
-    String nextUp(String seriesId) throws Exception { return http("GET", "/Shows/NextUp?userId=" + user() + "&SeriesId=" + seriesId + "&Limit=1" + FIELDS, null); }
+    String seasons(String seriesId) throws Exception { return http("GET", "/Shows/" + seriesId + "/Seasons?userId=" + user() + "&IsMissing=false" + FIELDS, null); }
+    /** The episode to go on with. Jellyfin sorts an OVA without a number first: it only counts when no regular episode is left. */
+    String nextUp(String seriesId) throws Exception {
+        String json = http("GET", "/Shows/NextUp?userId=" + user() + "&SeriesId=" + seriesId + "&Limit=1" + FIELDS, null);
+        JSONObject n = new JSONObject(json).getJSONArray("Items").optJSONObject(0);
+        if (n == null || n.optInt("ParentIndexNumber") > 0 || n.optJSONObject("UserData") != null && n.optJSONObject("UserData").optLong("PlaybackPositionTicks") > 0) return json;
+        org.json.JSONArray all = new JSONObject(http("GET", "/Shows/" + seriesId + "/Episodes?userId=" + user() + "&IsMissing=false" + FIELDS, null)).getJSONArray("Items");
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject e = all.getJSONObject(i), u = e.optJSONObject("UserData");
+            if (e.optInt("ParentIndexNumber") > 0 && (u == null || !u.optBoolean("Played"))) return new JSONObject().put("Items", new org.json.JSONArray().put(e)).toString();
+        }
+        return json;
+    }
     String collection(String setId) throws Exception {
         return http("GET", "/Items?userId=" + user() + "&ParentId=" + setId + "&IncludeItemTypes=Movie&SortBy=PremiereDate,ProductionYear,SortName" + FIELDS, null);
     }
@@ -622,6 +633,13 @@ final class Jf {
             java.util.Iterator<String> k = m.keys();
             return k.hasNext() ? m.optString(k.next()) : null;
         }
+    }
+
+    /** Seasons of a series; extras (OVAs, specials: number 0 or none) come last. */
+    static List<Item> seasonList(String json) {
+        List<Item> l = parse(json);
+        l.sort((a, b) -> Boolean.compare(a.episode == 0, b.episode == 0)); // stable: the seasons keep their order
+        return l;
     }
 
     static List<Item> parse(String json) {

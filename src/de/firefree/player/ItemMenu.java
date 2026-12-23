@@ -33,7 +33,7 @@ final class ItemMenu {
             rows.add(new Overlays.Row(it.isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null,
                     () -> bg(act, () -> { jf.setFavorite(tid, !it.isFav); it.isFav = !it.isFav; }, it.isFav ? "Aus Favoriten entfernt" : "Zu Favoriten hinzugefügt", changed)));
         }
-        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+        Overlays.menuAt(act, nav, rows);
     }
 
     private static void bg(Activity act, Job j, String done, Runnable changed) {

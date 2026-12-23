@@ -67,6 +67,7 @@ final class EpisodePanel {
         sheet.addView(chipScroll, new LinearLayout.LayoutParams(-1, Ui.dp(CHIP_H + Dim.S1)));
         row = new LinearLayout(c);
         row.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.S1), Ui.dp(Dim.EDGE), Ui.dp(Dim.S1));
+        row.setClipToPadding(false); // the selected card grows into the padding
         rowScroll = new HorizontalScrollView(c);
         rowScroll.setHorizontalScrollBarEnabled(false);
         rowScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -132,7 +133,7 @@ final class EpisodePanel {
         chipViews.clear();
         for (int i = 0; i < l.size(); i++) {
             Jf.Item s = l.get(i);
-            TextView t = Ui.text(ctx, s.name == null || s.name.isEmpty() ? "Staffel " + s.episode : s.name, Dim.T_META, 0xFFFFFFFF, Ui.MEDIUM);
+            TextView t = Ui.text(ctx, s.episode == 0 ? "Extras" : s.name == null || s.name.isEmpty() ? "Staffel " + s.episode : s.name, Dim.T_META, 0xFFFFFFFF, Ui.MEDIUM);
             t.setGravity(Gravity.CENTER);
             t.setPadding(Ui.dp(Dim.S2), 0, Ui.dp(Dim.S2), 0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(CHIP_H));

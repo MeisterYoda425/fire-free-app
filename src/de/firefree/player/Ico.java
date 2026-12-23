@@ -13,7 +13,7 @@ final class Ico extends View {
             PLUS = 9, CHECK = 10, DOWN = 11, BACK = 12, FWD = 13, LEFT = 14;
     /** Video player OSD (thinner 1.6 stroke, see osd()). */
     static final int CC = 20, REW = 21, FWD10 = 22, SPEED = 23, CHAPTERS = 24, SOUND = 25, SLIDERS = 26, OSD_PLAY = 27, OSD_PAUSE = 28,
-            VOLUME = 29, FULL = 30, SHRINK = 31, SEARCH = 32, EPISODES = 33, MORE = 34;
+            VOLUME = 29, FULL = 30, SHRINK = 31, SEARCH = 32, EPISODES = 33, MORE = 34, SMART = 35;
 
     private int kind;
     private final float iconPx;
@@ -81,6 +81,10 @@ final class Ico extends View {
                 path.moveTo(5, 5.5f); path.lineTo(15, 12); path.lineTo(5, 18.5f); path.close();
                 c.drawPath(path, p);
                 break;
+            case SMART: // the shuffle arrows with a spark
+                path.moveTo(12, 1.5f); path.lineTo(13, 4); path.lineTo(15.5f, 5); path.lineTo(13, 6); path.lineTo(12, 8.5f); path.lineTo(11, 6); path.lineTo(8.5f, 5); path.lineTo(11, 4); path.close();
+                c.drawPath(path, p);
+                path.reset(); // and on with the arrows
             case SHUFFLE:
                 path.moveTo(3, 7); path.lineTo(7, 7); path.cubicTo(13, 7, 11, 17, 17, 17); path.lineTo(20, 17);
                 c.drawPath(path, p);

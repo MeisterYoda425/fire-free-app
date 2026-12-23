@@ -95,7 +95,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 for (JSONObject o : t) tracks.add(AudioPlayer.Track.of(o));
                 h.post(() -> {
                     if (tracks.isEmpty()) { ap.setAlarmRamp(1f); AudioService.ring(app); return; }
-                    ap.playList(tracks, 0, true); // shuffled: not the same first song every morning
+                    ap.playList(tracks, -1, true); // shuffled: not the same first song every morning
                     h.post(new Runnable() {
                         @Override public void run() {
                             long e = SystemClock.elapsedRealtime() - t0;

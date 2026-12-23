@@ -113,6 +113,89 @@ const Theme = {
   },
   stop() { this.at = ''; if (this.a) { this.a.pause(); this.a = null; } },
 };
+/** "Dein Jahr" as a full-screen story: the songs of the year play along, one question to answer, every song and title can be clicked. */
+const Story = {
+  open(y, r, heard) {
+    this.close(); Music.pause(); Theme.stop(); clipOff();
+    const some = k => (r.topSeries[k % (r.topSeries.length || 1)] || r.topFilms[0] || {}).id, songOf = id => heard.find(t => ((t.ArtistItems || [])[0] || {}).Id === id), tops = r.topSongs.slice(0, 5), arts = r.topArtists.slice(0, 5), hours = n => n < 90 ? [n, 'Minuten'] : [Math.round(n / 60), 'Stunden'];
+    const count = (n, t, id) => { const b = win(h('b', {className: 'huge'}, '0'), id), t0 = performance.now(), f = () => { const p = Math.min(1, (performance.now() - t0) / 1400); b.textContent = Math.round(n * (1 - (1 - p) ** 3)).toLocaleString('de'); if (p < 1 && b.isConnected !== false) requestAnimationFrame(f); }; requestAnimationFrame(f); return [b, h('p', {}, t)]; };
+    const list = (l, tap) => h('div', {className: 'ranks'}, ...l.map((x, k) => { const b = h('button', {onclick: e => { e.stopPropagation(); tap(x, b); }}, h('i', {}, k + 1), img(x.item ? poster(x.item) : ''), h('span', {}, h('b', {}, x.name), h('small', {}, x.note))); b.style.animationDelay = k * 90 + 'ms'; return b; }));
+    const mix = () => { const l = r.topSongs.map(x => x.item); this.close(); Music.start(l, 0); };
+    const play = (x, b) => { this.sound(x.item); b.parentNode.querySelectorAll('.on').forEach(o => o.classList.remove('on')); b.classList.add('on'); this.wait(20000); };
+    /** A ranking over the whole window: the first fills it, a click on a small picture brings another one with its music. */
+    const gallery = (kick, l, artist) => {
+      const small = h('small'), name = h('div', {className: 'logo'}), note = h('p'), strip = h('div', {className: 'strip' + (artist ? ' round' : '')}, ...l.map((x, k) => h('button', {ariaLabel: x.name, title: x.name, onclick: e => { e.stopPropagation(); clearInterval(turn); pick(k, true); this.wait(15000); }}, img(x.item ? poster(x.item) : ''))));
+      const pick = (k, sound) => {
+        const x = l[k]; [...strip.children].forEach((b, n) => b.classList.toggle('on', n === k)); small.textContent = kick + (l.length > 1 ? '  ·  Platz ' + (k + 1) : ''); note.textContent = x.note;
+        const word = h('b', {}, x.name); name.replaceChildren(word); this.scene(x.id, artist);
+        if (!artist) { const i = h('img', {alt: x.name, src: `${S.server}/Items/${x.id}/Images/Logo?maxWidth=900`}); i.onload = () => word.replaceWith(i); }
+        if (sound) artist ? this.sound(songOf(x.id)) : this.music(x.id);
+      };
+      let n = 0; const turn = setInterval(() => { if (!strip.isConnected || ++n >= l.length) return clearInterval(turn); pick(n); }, 15000 / l.length);
+      pick(0); return [small, name, note, l.length > 1 && strip].filter(Boolean);
+    };
+    const win = (b, id) => { if (id) { b.classList.add('win'); b.style.backgroundImage = `linear-gradient(#ffffff55,#ffffff55),url("${S.server}/Items/${id}/Images/Backdrop?maxWidth=1280")`; } return b; }; // the picture moves inside the letters
+    const series = r.topSeries.slice(0, 5), films = r.topFilms.slice(0, 5);
+    const quiz = (question, l, right, answer) => { // guessing first
+      const box = h('div', {className: 'guess'}), title = h('p', {}, 'Rate mal.');
+      l = Logic.shuffle(l.slice(0, 4));
+      box.append(...l.map(x => h('button', {onclick: e => { e.stopPropagation(); if (box.dataset.done) return; box.dataset.done = 1; [...box.children].forEach((b, k) => b.classList.add(l[k] === right ? 'right' : 'wrong')); title.textContent = (x === right ? 'Richtig! ' : 'Knapp daneben. ') + right.name + ': ' + right.note; answer(); this.wait(8000); }}, img(x.item ? poster(x.item) : ''), h('b', {}, x.name))));
+      return [h('small', {}, question), box, title];
+    };
+    const [hm, um] = hours(r.music), [hw, uw] = hours(r.watch);
+    this.pages = [
+      {song: tops[0], make: () => [h('small', {}, 'Dein Jahr'), win(h('b', {className: 'huge'}, y), some(0)), h('p', {}, 'Lehn dich zurück. Die Musik kommt von dir.')]},
+      r.music > 0 && {song: tops[1], make: () => [h('small', {}, 'So lange lief Musik'), ...count(hm, um + ' mit ' + r.songs + ' verschiedenen Liedern', some(2))]},
+      arts.length > 2 && {quiz: true, make: () => quiz('Wen hast du am meisten gehört?', arts, arts[0], () => this.sound(songOf(arts[0].id)))}, // the answer plays
+      arts.length > 0 && {full: true, item: songOf(arts[0].id), make: () => gallery('Deine Künstler', arts, true)},
+      tops.length > 0 && {song: tops[0], long: true, make: () => [h('small', {}, 'Deine Lieder'), list(tops, play), h('p', {}, 'Tippe ein Lied an, dann läuft es.')]},
+      r.watch > 0 && {song: tops[2], make: () => [h('small', {}, 'Und geschaut hast du'), ...count(hw, `${uw}: ${r.films} Filme und ${r.episodes} Folgen`, some(1))]},
+      series.length > 0 && {full: true, title: series[0].id, make: () => gallery('Deine Serien', series)},
+      films.length > 0 && {full: true, title: films[0].id, make: () => gallery('Deine Filme', films)},
+      r.travel && {song: tops[1], make: () => [h('small', {}, 'Deine Zeitreise'), h('div', {className: 'travel'}, ...r.travel.map(t => { const f = h('figure', {}, h('img', {alt: '', src: `${S.server}/Items/${t.item.Id}/Images/Backdrop?maxWidth=1280&quality=88`, onerror() { this.remove(); }}), h('figcaption', {}, h('b', {className: 'huge'}, t.year), h('span', {}, t.item.Name))); return f; }))]},
+      r.count > 0 && {song: tops[2], long: true, make: () => [h('small', {}, 'Deine Monate'), h('b', {className: 'head2'}, 'Am meisten im ' + new Date(2026, r.best).toLocaleDateString('de-DE', {month: 'long'})), h('div', {className: 'year'}, ...r.months.map((i, k) => { const b = h('figure', {className: k === r.best ? 'best' : i ? '' : 'none', title: i ? i.Name : ''}, i && img(poster(i)), h('figcaption', {}, new Date(2026, k).toLocaleDateString('de-DE', {month: 'short'}))); b.style.animationDelay = k * 70 + 'ms'; return b; }))]},
+      {song: tops[0], last: true, make: () => [h('small', {}, 'Das war ' + y), h('b', {className: 'huge'}, 'Danke!'), h('div', {className: 'head'}, tops.length > 0 && pill('Deine Lieder als Mix hören', mix, true, 'play'), pill('Noch einmal', () => this.show(0)), pill('Schließen', () => this.close()))]},
+    ].filter(Boolean);
+    this.bars = h('div', {className: 'bars'}, ...this.pages.map(() => h('i', {}, h('u'))));
+    this.stage = h('div', {className: 'stage'}); this.glow = h('div', {className: 'glow'}); this.back = h('div', {className: 'scene'});
+    this.mute = icon(S.storyMute ? 'quiet' : 'loud', 'Ton an oder aus', e => { e.stopPropagation(); S.storyMute = !S.storyMute; save(); setIcon(this.mute, S.storyMute ? 'quiet' : 'loud', 'Ton an oder aus'); if (this.a) this.a.muted = !!S.storyMute; });
+    this.box = h('div', {id: 'story', role: 'dialog', ariaLabel: 'Dein Jahr ' + y, onclick: e => this.show(this.at + (e.clientX < innerWidth / 3 ? -1 : 1))}, this.glow, this.back, this.bars, h('div', {className: 'tools'}, this.mute, icon('close', 'Schließen', e => { e.stopPropagation(); this.close(); })), this.stage);
+    this.keys = e => { const k = e.key; if (k === 'Escape') this.close(); else if (k === 'ArrowRight') this.show(this.at + 1); else if (k === 'ArrowLeft') this.show(this.at - 1); else if (k !== ' ') return; e.preventDefault(); e.stopImmediatePropagation(); };
+    addEventListener('keydown', this.keys, true); addEventListener('hashchange', this.gone = () => this.close(), {once: true});
+    document.body.append(this.box); this.show(0);
+  },
+  show(k) {
+    if (k >= this.pages.length || k < 0) return;
+    const p = this.pages[this.at = k], t = p.item || p.song && p.song.item;
+    [...this.bars.children].forEach((b, n) => { b.className = n < k ? 'past' : ''; });
+    this.back.replaceChildren(); this.back.dataset.id = ''; this.box.classList.toggle('full', !!p.full);
+    this.stage.replaceChildren(h('div', {className: 'page'}, ...p.make())); if (t) this.sound(t);
+    if (p.title) this.music(p.title); // a title without its own music keeps the song
+    clearTimeout(this.timer); if (!p.quiz && !p.last) this.wait(p.long || p.full ? 15000 : 8000);
+  },
+  wait(ms) { const b = this.bars.children[this.at]; b.style.setProperty('--t', ms + 'ms'); b.className = 'run'; clearTimeout(this.timer); this.timer = setTimeout(() => this.show(this.at + 1), ms); },
+  /** One sharp picture over the whole window; the next one fades in over it. */
+  scene(id, artist) {
+    const box = this.back, src = k => `${S.server}/Items/${id}/Images/${k}?maxWidth=1920&quality=88`; if (!id || box.dataset.id === id) return; box.dataset.id = id;
+    const bg = h('img', {alt: '', className: artist ? 'who' : '', src: src('Backdrop'), onerror() { if (artist && !this.again) { this.again = true; this.src = src('Primary'); } else this.remove(); }, onload: () => { if (box.dataset.id !== id) return; box.append(bg); setTimeout(() => { while (box.firstChild && box.firstChild !== bg) box.firstChild.remove(); }, 900); }});
+  },
+  async music(id) {
+    const at = this.at, m = await api(`/Items/${id}/ThemeSongs?userId=${S.user}&inheritFromParent=true`).catch(() => null);
+    if (this.box && this.at === at && m && m.Items[0]) this.sound({...m.Items[0], RunTimeTicks: 0}, true);
+  },
+  /** A song from its middle, faded in over the one before. */
+  sound(t, title) {
+    if (!t || this.playing === t.Id) return;
+    this.fade(this.a); this.playing = t.Id;
+    const a = this.a = new Audio(`${S.server}/Audio/${t.Id}/stream?static=true`), top = (S.volume ?? 1) * .6;
+    a.muted = !!S.storyMute; a.volume = 0; a.currentTime = (t.RunTimeTicks || 0) / TICKS * .35; a.play().catch(() => {});
+    const up = setInterval(() => { a.volume = Math.min(top, a.volume + top / 12); if (a.volume >= top || a !== this.a) clearInterval(up); }, 60);
+    if (!title) this.glow.replaceChildren(img(poster(t)));
+  },
+  fade(a) { if (!a) return; const d = setInterval(() => { a.volume = Math.max(0, a.volume - .06); if (!a.volume) { a.pause(); a.removeAttribute('src'); clearInterval(d); } }, 50); },
+  close() { if (!this.box) return; clearTimeout(this.timer); this.fade(this.a); this.a = this.playing = null; removeEventListener('keydown', this.keys, true); removeEventListener('hashchange', this.gone); this.back.replaceChildren(); this.box.remove(); this.box = null; },
+};
+const clipOff = () => document.querySelectorAll('#page .hero video').forEach(v => { v.pause(); v.remove(); });
 /** Trailer behind the title, once the page has been open for a moment. */
 async function clip(i) {
   const at = location.hash, l = opt('clip') && i.LocalTrailerCount ? await api(`/Items/${i.Id}/LocalTrailers?userId=${S.user}`).catch(() => []) : [];
@@ -161,10 +244,11 @@ Object.assign(pages, {
 
   async year(y) {
     const now = new Date(); y = +y || Logic.year(now);
-    const get = (type, n) => api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=${type}&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=${n}&enableImageTypes=Primary&imageTypeLimit=1`).then(r => r.Items);
+    const scope = await musicScope(), get = (type, n) => api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=${type}${type === 'Audio' ? scope : ''}&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=${n}&enableImageTypes=Primary&imageTypeLimit=1`).then(r => r.Items);
     const [a, m, e] = await Promise.all([get('Audio', 6000), get('Movie', 1000), get('Episode', 5000)]), r = Logic.review([...a, ...m, ...e], y), hours = n => n < 90 ? n + ' Minuten' : Math.round(n / 60) + ' Stunden';
     const big = (n, t) => h('div', {}, h('b', {}, n), h('small', {}, t)), top = (title, l) => l.length ? h('section', {}, h('h2', {}, title), h('ol', {className: 'top'}, ...l.map(x => h('li', {}, h('button', {className: 'track hit', disabled: !x.id, onclick: () => open({Id: x.id})}, img(x.item ? poster(x.item) : ''), h('span', {className: 'tt'}, h('b', {}, x.name), h('small', {}, x.note))))))) : null;
     return [h('div', {className: 'head'}, h('h1', {}, 'Dein Jahr ' + y), pill(String(y - 1), () => { location.hash = '#/year/' + (y - 1); }), y < now.getFullYear() && pill(String(y + 1), () => { location.hash = '#/year/' + (y + 1); })),
+      r.count > 0 && h('div', {className: 'head'}, pill('Rückblick mit Musik starten', () => Story.open(y, r, a), true, 'play')),
       r.count ? h('div', {className: 'big'}, big(hours(r.music), 'Musik gehört'), big(hours(r.watch), 'Filme und Serien geschaut'), big(r.songs, 'verschiedene Lieder'), big(r.films, 'Filme'), big(r.episodes, 'Folgen')) : h('p', {className: 'mute'}, 'Für dieses Jahr gibt es noch nichts zu erzählen.'),
       h('div', {className: 'columns'}, top('Lieder', r.topSongs), top('Künstler', r.topArtists), top('Serien', r.topSeries), top('Filme', r.topFilms)), h('small', {}, 'Geschätzt: Der Server merkt sich nur, wie oft und wann zuletzt etwas lief.')];
   },

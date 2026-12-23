@@ -232,7 +232,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
         m.more = () -> {
             PhoneSheet s = PhoneSheet.of(a).header(null, String.valueOf(m.title), String.valueOf(m.sub));
             s.row(PhoneNowIcon.NEXT_UP, "Abspielen", null, () -> play(tracks, 0, false));
-            s.row(PhoneNowIcon.QUEUE, "Zufällig abspielen", null, () -> play(tracks, (int) (Math.random() * tracks.size()), true));
+            s.row(PhoneNowIcon.QUEUE, "Zufällig abspielen", null, () -> play(tracks, -1, true));
             s.row(PhoneNowIcon.CLOSE, "Download entfernen", null, () -> Downloads.remove(a, DlButton.idsOf(tracks))).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
             s.show();
         };

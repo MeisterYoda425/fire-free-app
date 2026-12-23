@@ -71,6 +71,37 @@ final class ThemeMusic {
         }
     }
 
+    /** "Dein Jahr": one song of the user from `startMs` on, crossfaded over the one before. Music that already plays is left alone. */
+    static void song(Context ctx, Jf jf, String id, long startMs) {
+        AudioPlayer ap = AudioPlayer.peek();
+        if (id == null || ap != null && ap.playing()) return;
+        H.removeCallbacks(leaveRun);
+        lastJf = null;
+        Context app = ctx.getApplicationContext();
+        if (am == null) am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        want = SONG + id;
+        begin(app, jf, want, Jf.base + "/Audio/" + id + "/stream?static=true", .6f);
+        if (cur != null && cur.key.equals(want) && !cur.ready) cur.at = startMs;
+    }
+    private static final String SONG = "song:";
+
+    /** "Dein Jahr": the title music of a film or series; without one the running song simply goes on. */
+    static void title(Context ctx, Jf jf, String itemId) {
+        AudioPlayer ap = AudioPlayer.peek();
+        if (itemId == null || ap != null && ap.playing()) return;
+        H.removeCallbacks(leaveRun);
+        lastJf = null;
+        Context app = ctx.getApplicationContext();
+        if (am == null) am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        final String key = want = SONG + itemId;
+        IO.execute(() -> {
+            String url = null;
+            try { url = jf.themeSongUrl(itemId); } catch (Throwable ignored) {}
+            final String u = url;
+            if (u != null) H.post(() -> begin(app, jf, key, u, .6f));
+        });
+    }
+
     /** The title page goes away (another page on top, start page, app in the background): fade out unless the next page asks for the same series. */
     static void leave() {
         lastJf = null;
@@ -152,7 +183,7 @@ final class ThemeMusic {
     private static void begin(Context app, Jf jf, String key, String url, float vol) {
         if (!key.equals(want)) return;               // the page moved on while the server answered
         if (url == null) { fadeOutCur(FADE_OUT); return; } // this title has no theme: the previous one fades away
-        if (!allowed(app, jf)) { fadeOutCur(FADE_OUT); return; }
+        if (!key.startsWith(SONG) && !allowed(app, jf)) { fadeOutCur(FADE_OUT); return; }
         if (cur != null && cur.key.equals(key)) { revive(vol); return; }
         if (!requestFocus()) return;
         Voice old = cur;
@@ -191,7 +222,7 @@ final class ThemeMusic {
         final String key;
         final MediaPlayer mp = new MediaPlayer();
         float vol, lvl, from, to;
-        long t0, dur;
+        long t0, dur, at;
         boolean ready, released, leaving;
 
         Voice(String key, float vol) { this.key = key; this.vol = vol; }
@@ -200,7 +231,7 @@ final class ThemeMusic {
             if (released) return;
             ready = true;
             apply();
-            try { mp.start(); } catch (Throwable t) { release(); return; }
+            try { if (at > 0) mp.seekTo((int) at); mp.start(); } catch (Throwable t) { release(); return; }
             if (!leaving) fade(vol, FADE_IN);
         }
 

@@ -343,7 +343,7 @@ final class PhoneLibrary extends Screen {
 
     private void play(JSONObject o, int kind, boolean shuffle) {
         PhoneMusic.markSeen(a.jf, o.optString("Id"));
-        withTracks(o, kind, l -> ap.playList(l, shuffle ? (int) (Math.random() * l.size()) : 0, shuffle));
+        withTracks(o, kind, l -> ap.playList(l, shuffle ? -1 : 0, shuffle));
     }
 
     private void enqueue(JSONObject o, int kind) {
