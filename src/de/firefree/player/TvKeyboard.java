@@ -25,7 +25,7 @@ final class TvKeyboard {
     private static final String[] LETTERS = {"1234567890ß", "qwertzuiopü", "asdfghjklöä", "yxcvbnm,.-@"};
     private static final String[] SIGNS = {"1234567890°", "!?\"§$%&/()=", "+*#'~:;_<>|", "[]{}\\^`´€@…"};
     private static final String[] DIGITS = {"123", "456", "789", "0"};
-    private static final int KEY_W = 48, KEY_H = 36, GAP = 6;
+    private static final int GAP = 8, KEY_W = (Ui.W - 2 * Dim.EDGE - 10 * GAP) / 11, KEY_H = 40; // 11 keys from page edge to page edge
 
     private final Activity act;
     private final EditText in;
@@ -65,8 +65,9 @@ final class TvKeyboard {
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setPadding(Ui.dp(20), Ui.dp(14), Ui.dp(20), Ui.dp(18));
-        panel.setBackground(Ui.box(0xFF1A1A1E, 24, Ui.LINE, Math.max(1, Ui.dp(Dim.HAIR))));
+        panel.setPadding(0, Ui.dp(44), 0, Ui.dp(24));
+        android.graphics.drawable.GradientDrawable fade = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0, 0xF0000000, 0xFF000000, 0xFF000000});
+        panel.setBackground(fade); // the page runs out into black, no box around the keys
         line = Ui.text(a, "", Dim.T_ROW, Ui.TEXT, Ui.MEDIUM);
         line.setSingleLine(true);
         line.setEllipsize(TextUtils.TruncateAt.START); // the end is where the typing happens
@@ -88,16 +89,20 @@ final class TvKeyboard {
         d.setContentView(panel);
         Window w = d.getWindow();
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); // null would make the corners black
-        w.setLayout(-2, -2);
+        w.setLayout(-1, -2);
         w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        WindowManager.LayoutParams p = w.getAttributes();
-        p.y = Ui.dp(16);
-        w.setAttributes(p);
         this.done = done;
         fill();
         show();
         d.setOnDismissListener(x -> { if (open == this) open = null; });
+        line.setVisibility(in.isAttachedToWindow() ? View.GONE : View.VISIBLE); // the field on the page shows the text already
+        rows.post(() -> {
+            int[] f = new int[2], k = new int[2];
+            in.getLocationOnScreen(f);
+            rows.getLocationOnScreen(k);
+            if (f[1] + in.getHeight() > k[1]) line.setVisibility(View.VISIBLE); // unless the keys cover it
+        });
         d.show();
         open = this;
         first().requestFocus();
@@ -148,9 +153,9 @@ final class TvKeyboard {
         TextView t = Ui.text(act, label, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setFocusable(true);
-        t.setBackground(Ui.box(0xFF2C2C32, 10, 0, 0));
+        t.setBackground(Glass.pill(KEY_H));
         t.setOnFocusChangeListener((v, f) -> {
-            t.setBackground(Ui.box(f ? 0xFFFFFFFF : 0xFF2C2C32, 10, 0, 0));
+            t.setBackground(f ? Ui.box(0xFFFFFFFF, KEY_H / 2f, 0, 0) : Glass.pill(KEY_H));
             t.setTextColor(f ? 0xFF000000 : Ui.TEXT);
         });
         t.setOnClickListener(v -> r.run());
