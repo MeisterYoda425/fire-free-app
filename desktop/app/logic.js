@@ -348,6 +348,9 @@ const Logic = (() => {
   }
   /** Best format in the archive's list, '' without music. */
   const freeKind = f => (['FLAC', 'WAV', 'AIFF', 'lossless', 'M4A', 'Opus', 'OGG', 'MP3', 'AAC', 'WMA'].find(k => f.toLowerCase().includes(k.toLowerCase())) || '').replace('lossless', 'M4A');
-  return {freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
+  /** Name of an item's own big front picture (derivatives are wave forms), or undefined. */
+  const freeArt = m => (((m || {}).files || []).filter(f => /\.(jpe?g|png)$/i.test(f.name) && f.source === 'original' && !/thumb|spectrogram/i.test(f.name) && +f.size > 0 && +f.size < 1e7)
+    .sort((a, b) => /cover|front|folder/i.test(b.name) - /cover|front|folder/i.test(a.name) || b.size - a.size)[0] || {}).name;
+  return {freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

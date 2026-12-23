@@ -76,6 +76,7 @@ assert.equal(L.shuffle([{Id: 'a'}, {Id: 'b'}]).length, 2); // without a list of 
   assert.deepEqual(L.identity('Heat (1995)'), {Name: 'Heat', Year: 1995}); assert.deepEqual(L.identity(' 1917 '), {Name: '1917'}); assert.deepEqual(L.identity('tt1375666'), {ProviderIds: {Imdb: 'tt1375666'}});
   for (const t of ['Movie', 'Series', 'Episode', 'Season']) assert(L.fields(L.itemSpec(t)).every(f => f.type === 'h' || f.key && f.label && f.type), t);
   assert(L.freeQuery('Jazz OR "x") bär').startsWith('(jazz or x bär) AND (')); assert.equal(L.freeKind('VBR MP3, 24bit Flac'), 'FLAC'); assert.equal(L.freeKind('Text'), '');
+  assert.equal(L.freeArt({files: [{name: 'a.png', source: 'derivative', size: 9}, {name: 'b.jpg', source: 'original', size: '900'}, {name: 'Cover.jpg', source: 'original', size: '5'}]}), 'Cover.jpg'); assert.equal(L.freeArt(), undefined);
   assert(L.freeArtist('ProleteR April Showers').startsWith('(creator:"proleter april"^40 OR creator:"april showers"^40 OR creator:"proleter"^10')); assert.equal(L.freeArtist('jazz'), '');
   assert(L.freeHit('Jack Johnson Banana Pancakes', 'Jack Johnson', 'Banana Pancakes >')); assert(!L.freeHit('Jack Johnson', 'Jack Johnson', 'Jack')); assert(!L.freeHit('Jack Johnson Banana', 'Jack Johnson', 'Better Together'));
   assert.deepEqual(L.freeTracks([{name: 'b.mp3'}, {name: 'a.flac', format: '24bit Flac'}, {name: 'c.flac', format: 'Flac'}]).map(f => f.name), ['c.flac']);

@@ -1,7 +1,6 @@
 package de.firefree.player;
 
 import android.app.Activity;
-import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -9,7 +8,6 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -106,8 +104,7 @@ final class SearchView extends Screen implements Zoner.Host {
             @Override public void onTextChanged(CharSequence s, int a1, int b, int c) {}
             @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.postDelayed(go, 400); ui.removeCallbacks(loc); ui.postDelayed(loc, 150); }
         });
-        // OK on the field opens the keyboard (the field takes focus, but Fire TV only shows the keyboard on a click)
-        input.setOnClickListener(v -> ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(input, 0));
+        TvKeyboard.bind(a, input);
         LayoutParams il = new LayoutParams(-1, Ui.dp(Dim.FIELD), Gravity.TOP | Gravity.START);
         il.leftMargin = Ui.dp(MARGIN);
         il.rightMargin = Ui.dp(MARGIN);

@@ -129,7 +129,7 @@ Der Signierschlüssel `player.keystore` entsteht beim ersten Bauen lokal und wir
 
 Die App spricht nur mit deinem eigenen Jellyfin-Server und, falls eingerichtet, mit TMDB, dem Radio-Verzeichnis und den Podcast-Feeds. Bei der Bildersuche für einen Titel lädt sie die Vorschaubilder direkt vom Anbieter, zum Beispiel TMDB oder TheTVDB. Tippst du auf „Liedtext übersetzen“, gehen die Textzeilen des Liedes an Google Übersetzer oder, wenn du dafür einen eigenen Schlüssel hinterlegt hast, samt Titel und Künstler an Google Gemini, das dazu auch im Internet suchen darf. Serverdaten sind nicht dabei. Der Jellyfin-Schlüssel steht nur im `Authorization`-Header an deinen Server. Er wird nie geloggt und nie an andere Dienste geschickt. Keine Werbung, kein Tracking.
 
-Suchst du unter „Neu“ nach kostenloser Musik, geht dein Suchwort an das Internet Archive (archive.org), von dort kommen auch die Bilder. Laden kann sie nur der [Fire-Free-Dienst](https://github.com/MeisterYoda425/fire-free) auf deinem Server, und nur auf Auftrag eines Administrators.
+Suchst du unter „Neu“ nach kostenloser Musik, geht dein Suchwort an das Internet Archive (archive.org), von dort kommen auch die Bilder. Laden kann sie nur der [Fire-Free-Dienst](https://github.com/MeisterYoda425/fire-free) auf deinem Server, und nur auf Auftrag eines Administrators. Der Dienst fragt danach LRCLIB nach dem Liedtext und iTunes nach dem Albumbild.
 
 ---
 

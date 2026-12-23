@@ -126,7 +126,7 @@ const Free = {
     for (const x of [...songs, ...albums]) x.stand = (p[x.key] || '').split('|')[0].replace(/>.*/, '').replace('neu', 'wartet');
     return {songs, albums};
   },
-  pic: i => h('img', {src: 'https://archive.org/services/img/' + i.key.split('/')[0], alt: '', loading: 'lazy', referrerPolicy: 'no-referrer'}),
+  pic: (i, m) => h('img', {src: 'https://archive.org/' + (Logic.freeArt(m) ? 'download/' + i.key.split('/')[0] + '/' + Logic.freeArt(m).split('/').map(encodeURIComponent).join('/') : 'services/img/' + i.key.split('/')[0]), alt: '', loading: 'lazy', referrerPolicy: 'no-referrer'}),
   row(i, run) { return h('button', {className: 'set free', onclick: run}, this.pic(i), h('span', {}, h('b', {}, i.titel), h('small', {}, freeLine(i)))); },
   async open(i) {
     const a = i.h || i;
@@ -134,7 +134,7 @@ const Free = {
     const m = a.m.metadata || {}, t = this.text, live = a.art === 'Konzert', date = t(m.date) || String(a.jahr || ''), cc = /creativecommons\.org\/licenses\/([a-z-]+)/.exec(t(m.licenseurl));
     const facts = [[live ? 'Aufgenommen' : 'Veröffentlicht', /^\d{4}-\d\d-\d\d/.test(date) ? date.slice(0, 10).split('-').reverse().join('.') : date], ['Ort', [t(m.venue), t(m.coverage)].filter(Boolean).join(', ')], ['Label', t(m.publisher)], ['Stil', live ? '' : t(m.subject).slice(0, 90)], ['Freigabe', cc ? 'Creative Commons ' + cc[1].toUpperCase() : live ? 'Vom Künstler freigegebenes Konzert' : 'Creative Commons']].filter(f => f[1]);
     const about = new DOMParser().parseFromString(t(m.description), 'text/html').body.textContent.trim(), all = this.tracks(a), go = x => { d.close(); this.target(x); };
-    const d = panel(i.titel, h('div', {className: 'freehead'}, this.pic(i), h('div', {}, h('p', {}, [i.von, i.file && i.album].filter(Boolean).join(' · ')), ...facts.map(f => h('p', {className: 'mute'}, f[0] + ': ' + f[1])), !live && about && h('p', {className: 'mute'}, about.slice(0, 220) + (about.length > 220 ? '…' : '')))),
+    const d = panel(i.titel, h('div', {className: 'freehead'}, this.pic(i, a.m), h('div', {}, h('p', {}, [i.von, i.file && i.album].filter(Boolean).join(' · ')), ...facts.map(f => h('p', {className: 'mute'}, f[0] + ': ' + f[1])), !live && about && h('p', {className: 'mute'}, about.slice(0, 220) + (about.length > 220 ? '…' : '')))),
       h('div', {className: 'head'}, i.file && pill('Diesen Song laden', () => go(i), true), pill(live ? 'Ganzes Konzert laden' : 'Ganzes Album laden', () => go(a), !i.file)),
       h('div', {className: 'rows'}, ...all.map(x => h('button', {className: 'set', title: 'Laden', onclick: () => go(x)}, h('span', {}, x.titel), h('small', {}, x.dauer)))));
   },

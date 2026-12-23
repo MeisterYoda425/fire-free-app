@@ -1,13 +1,11 @@
 package de.firefree.player;
 
 import android.app.Activity;
-import android.content.Context;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -69,7 +67,7 @@ final class PinDialog {
         in.setIncludeFontPadding(false);
         in.setBackground(Ui.box(0xFF000000, Dim.FIELD / 2f, 0xFFFFFFFF, 0));
         in.setOnFocusChangeListener((v, f) -> in.setBackground(Ui.box(0xFF000000, Dim.FIELD / 2f, 0xFFFFFFFF, f && Focus.kb ? Math.max(1, Ui.dp(Dim.RING)) : 0)));
-        in.setOnClickListener(v -> ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(in, 0));
+        TvKeyboard.bind(act, in);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.FIELD));
         il.topMargin = Ui.dp(Dim.S2);
         panel.addView(in, il);
@@ -80,8 +78,6 @@ final class PinDialog {
         el.topMargin = Ui.dp(Dim.U8);
         panel.addView(err, el);
         Runnable close = () -> {
-            InputMethodManager im = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (im != null) im.hideSoftInputFromWindow(in.getWindowToken(), 0);
             nav.closeOverlay();
         };
         for (int i = 0; i < 2; i++) {

@@ -185,6 +185,7 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
     private void paintChips() { for (int k = 0; k < chips.size(); k++) MusicUi.style(chips.get(k), k == sel); }
 
     private void ask() {
+        if (!(a instanceof PhoneActivity)) { TvKeyboard.ask(a, "Podcast oder RSS-Link", query, this::search); return; }
         EditText in = new EditText(a);
         in.setSingleLine(true);
         in.setText(query);

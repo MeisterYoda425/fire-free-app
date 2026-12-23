@@ -51,6 +51,7 @@ final class LoginView extends FrameLayout {
         field.setPadding(Ui.dp(Dim.S2), Ui.dp(Dim.U12), Ui.dp(Dim.S2), Ui.dp(Dim.U12));
         field.setBackground(border(false));
         field.setOnFocusChangeListener((v, f) -> v.setBackground(border(f)));
+        TvKeyboard.bind((android.app.Activity) c, field);
         field.setOnEditorActionListener((v, a, e) -> { connect(); return true; });
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
         fp.topMargin = Ui.dp(Dim.U36);

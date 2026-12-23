@@ -147,10 +147,26 @@ final class FreeMusic {
         return b.toString();
     }
 
-    static RoundImage pic(Activity a, JSONObject h, int dp) {
+    /** Name of the item's own big front picture, or null; the same choice as cover() in freemusic.py. */
+    private static String art(JSONObject m) {
+        JSONArray f = m == null ? null : m.optJSONArray("files");
+        String best = null;
+        long top = 0;
+        for (int i = 0; f != null && i < f.length(); i++) {
+            JSONObject o = f.optJSONObject(i);
+            String n = o == null ? "" : o.optString("name"), l = n.toLowerCase(java.util.Locale.ROOT);
+            if (!l.matches(".*\\.(jpe?g|png)") || !"original".equals(o.optString("source")) || l.contains("thumb") || l.contains("spectrogram") || o.optLong("size") > 10_000_000) continue; // derivatives are wave forms
+            long s = o.optLong("size") + (l.matches(".*(cover|front|folder).*") ? 1L << 40 : 0);
+            if (s > top) { top = s; best = n; }
+        }
+        return best;
+    }
+
+    /** Small in lists; `m` (the item's metadata) gives the big original in the details. */
+    static RoundImage pic(Activity a, JSONObject h, int dp, JSONObject m) {
         RoundImage v = new RoundImage(a, Ui.dp(8));
-        String k = h.optString("key");
-        Img.into(v, new Jf.Pic("https://archive.org/services/img/" + (k.indexOf('/') < 0 ? k : k.substring(0, k.indexOf('/'))), null));
+        String k = h.optString("key"), id = k.indexOf('/') < 0 ? k : k.substring(0, k.indexOf('/')), big = art(m);
+        Img.into(v, new Jf.Pic("https://archive.org/" + (big == null ? "services/img/" + id : "download/" + id + "/" + android.net.Uri.encode(big, "/")), null));
         v.setMinimumWidth(Ui.dp(dp));
         return v;
     }
@@ -159,7 +175,7 @@ final class FreeMusic {
     static LinearLayout row(Activity a, JSONObject h, float big, float small) {
         LinearLayout r = new LinearLayout(a), t = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.addView(pic(a, h, 48), new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
+        r.addView(pic(a, h, 48, null), new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
         t.setOrientation(LinearLayout.VERTICAL);
         TextView n = Ui.text(a, h.optString("titel"), big, Ui.TEXT, Ui.MEDIUM), s = Ui.text(a, line(h), small, Ui.INK3, Ui.REGULAR);
         for (TextView v : new TextView[] {n, s}) { v.setSingleLine(true); v.setEllipsize(android.text.TextUtils.TruncateAt.END); t.addView(v, new LinearLayout.LayoutParams(-1, -2)); }
@@ -173,7 +189,7 @@ final class FreeMusic {
     private static View head(Activity a, JSONObject h, JSONObject item) {
         LinearLayout r = new LinearLayout(a), t = new LinearLayout(a);
         r.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
-        r.addView(pic(a, h, 120), new LinearLayout.LayoutParams(Ui.dp(120), Ui.dp(120)));
+        r.addView(pic(a, h, 120, item.optJSONObject("_m")), new LinearLayout.LayoutParams(Ui.dp(120), Ui.dp(120)));
         t.setOrientation(LinearLayout.VERTICAL);
         t.addView(Ui.text(a, h.optString("titel"), 18, Ui.TEXT, Ui.BOLD));
         t.addView(Ui.text(a, h.has("dauer") ? h.optString("von") + "\n" + h.optString("album") : h.optString("von"), 14, Ui.TEXT2, Ui.MEDIUM));

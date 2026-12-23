@@ -187,6 +187,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
     }
 
     private void ask() {
+        if (!(a instanceof PhoneActivity)) { TvKeyboard.ask(a, "Sender oder Stichwort", query, this::search); return; }
         EditText in = new EditText(a);
         in.setSingleLine(true);
         in.setText(query);
