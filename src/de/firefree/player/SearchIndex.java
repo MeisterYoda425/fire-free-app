@@ -190,7 +190,7 @@ final class SearchIndex {
             busy = true;
             Thread t = new Thread(() -> {
                 try {
-                    final String key = DataCache.key(jf.user(), "searchindex", "v2");
+                    final String key = DataCache.key(jf.user(), "searchindex", "v3");
                     DataCache.of(jf.ctx.getFilesDir()).swr(key, "searchindex", force ? 0 : MAX_AGE, () -> build(jf), new DataCache.Sink() {
                         @Override public void data(String json, boolean cached) {
                             try { CUR = parse(json); loaded = System.currentTimeMillis(); } catch (Exception ignored) { return; }
@@ -228,6 +228,11 @@ final class SearchIndex {
             }
         }
 
+        private static String songKey(org.json.JSONObject o) {
+            org.json.JSONArray ar = o.optJSONArray("Artists");
+            return o.optString("Type") + "|" + o.optString("Name").toLowerCase(java.util.Locale.ROOT) + "|" + (ar == null ? "" : ar.optString(0).toLowerCase(java.util.Locale.ROOT));
+        }
+
         /** Songs, albums, artists (music scope) and playlists as one JSON array. Throws when the server cannot be reached. */
         static String build(Jf jf) throws Exception {
             org.json.JSONArray out = new org.json.JSONArray();
@@ -245,6 +250,13 @@ final class SearchIndex {
                 }
             }
             page(jf, "/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName" + jf.musicScope() + MusicApi.ART, out);
+            if (!jf.musicScope().isEmpty()) { // songs that only live in a playlist store; a song that is in both counts once
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (int i = 0; i < out.length(); i++) seen.add(songKey(out.getJSONObject(i)));
+                org.json.JSONArray more = new org.json.JSONArray();
+                for (String id : jf.playlistStores()) page(jf, "/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&SortBy=SortName&ParentId=" + id + MusicApi.ART, more);
+                for (int i = 0; i < more.length(); i++) if (seen.add(songKey(more.getJSONObject(i)))) out.put(more.getJSONObject(i));
+            }
             try { page(jf, "/Items?" + u + "&IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName" + MusicApi.ART, out); } catch (Exception ignored) {}
             try { page(jf, "/Items?" + u + "&IncludeItemTypes=Movie,Series&Recursive=true&CollapseBoxSetItems=false&SortBy=SortName&Fields=OriginalTitle&EnableImages=false", out); } catch (Exception ignored) {}
             return out.toString();

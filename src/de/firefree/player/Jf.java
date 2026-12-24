@@ -96,6 +96,17 @@ final class Jf {
         return s;
     }
 
+    /** Ids of the playlist stores that musicScope() leaves out: the search must know their songs all the same. */
+    List<String> playlistStores() throws Exception {
+        List<String> ids = new ArrayList<>();
+        JSONArray v = new JSONObject(http("GET", "/UserViews?userId=" + user(), null)).optJSONArray("Items");
+        for (int i = 0; v != null && i < v.length(); i++) {
+            JSONObject o = v.getJSONObject(i);
+            if ("music".equals(o.optString("CollectionType")) && playlistStore(o.optString("Name"))) ids.add(o.optString("Id"));
+        }
+        return ids;
+    }
+
     static boolean playlistStore(String libraryName) { return libraryName.toLowerCase(java.util.Locale.ROOT).contains("playlist"); }
 
     private void forgetAccountData() {

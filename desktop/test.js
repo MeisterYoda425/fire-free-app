@@ -23,6 +23,7 @@ assert.strictEqual(L.noKey('/v?api_key=abc'), '/v');
   assert.strictEqual(L.near(l[0], l.map((x, i) => i ? x : r(-999, -999)), 'ArrowRight'), 1); assert.strictEqual(L.near(l[2], l.slice(0, 2), 'ArrowLeft'), 1);
   assert.strictEqual(L.near(l[2], l, 'ArrowDown'), 4); assert.strictEqual(L.near(l[4], l, 'ArrowDown'), 5); assert.strictEqual(L.near(l[3], l, 'ArrowUp'), 1); assert.strictEqual(L.near(l[5], l, 'ArrowDown'), -1); assert.strictEqual(L.near(l[2], l.slice(3), 'ArrowRight'), -1);
 }
+{ const s = (Name, a, Id) => ({Type: 'Audio', Name, Artists: [a], Id}); assert.deepStrictEqual(L.extra([s('Hallo', 'X', 1)], [s('hallo', 'x', 2), s('Hallo', 'Y', 3), s('Neu', 'X', 4), s('Neu', 'X', 5)]).map(i => i.Id), [3, 4]); }
 assert.deepStrictEqual(L.chapters([['Main', 0], ['Ending', 80], ['Ending', 80], ['Ending', 95], [, 120]].map(([Name, s]) => ({Name, StartPositionTicks: s * 1e7}))).map(c => [c.Name, c.k]), [['Main', 0], ['Ending', 1], ['Kapitel 5', 4]]); assert.deepStrictEqual(L.chapters(), []);
 assert.deepStrictEqual(L.scene(undefined, 9.4), [9]); assert.deepStrictEqual(L.scene([9], 2), [2, 9]); assert.deepStrictEqual(L.scene([2, 9], 10), [2]);
 {

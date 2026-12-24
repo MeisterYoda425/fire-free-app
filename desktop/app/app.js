@@ -255,7 +255,13 @@ const pages = {
     const start = [said.length && h('section', {}, h('h2', {}, 'Zuletzt gesucht'), h('div', {className: 'head'}, ...said.map(again), icon('close', 'Verlauf löschen', () => { S.said = []; save(); route(); }))), h('section', {}, h('h2', {}, 'Genres'), h('div', {className: 'head'}, ...genres.map(g => pill(g.Name, () => { location.hash = `#/genre/Video/${g.Id}/${encodeURIComponent(g.Name)}`; }))))].filter(Boolean);
     out.addEventListener('click', () => { const t = box.value.trim(); if (t.length > 1) { S.said = [t, ...(S.said || []).filter(x => x !== t)].slice(0, 8); save(); } }, true); // remembered once a hit was opened
     const load = Promise.all([items('includeItemTypes=Movie,Series&collapseBoxSetItems=false'), items('includeItemTypes=MusicAlbum,Audio' + scope), items('includeItemTypes=Playlist'), api(`/Artists/AlbumArtists?userId=${S.user}${scope}`).then(r => r.Items.map(i => ({...i, Type: 'MusicArtist'})))])
-      .then(l => { ix = pages.ix = Logic.index(l.flat()); run(); }, () => out.replaceChildren(h('p', {className: 'mute'}, 'Der Server antwortet nicht.')));
+      .then(async l => {
+        ix = pages.ix = Logic.index(l.flat()); run();
+        if (!scope) return;
+        const stores = (await api(`/UserViews?userId=${S.user}`)).Items.filter(v => v.CollectionType === 'music' && /playlist/i.test(v.Name)); // songs that only live there
+        const more = (await Promise.all(stores.map(v => items('includeItemTypes=Audio&parentId=' + v.Id)))).flat();
+        ix = pages.ix = Logic.index([...l.flat(), ...Logic.extra(l.flat(), more)]); run();
+      }).catch(() => ix || out.replaceChildren(h('p', {className: 'mute'}, 'Der Server antwortet nicht.')));
     const run = () => {
       const q = S.term = box.value.trim(), g = ++n;
       if (!q) return out.replaceChildren(...start);
