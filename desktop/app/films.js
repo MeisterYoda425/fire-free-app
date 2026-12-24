@@ -98,7 +98,23 @@ async function extras(i) {
     .concat(list.map((x, k) => tile(backdrop(i) || cover(x), x.Name, 'Titelmusik', x, () => { Theme.stop(); Music.start(list, k); }))))];
 }
 const laterB = i => { let on = !!(i.UserData || {}).Likes; const b = icon('clock', 'Später ansehen', async () => { if (await setLater(i, !on)) set(!on); }), set = x => { on = x; b.classList.toggle('on', on); b.ariaPressed = String(on); }; set(on); return b; };
-const chapterRow = i => (i.Chapters || []).length > 1 ? strip('Kapitel', i.Chapters.map((c, k) => h('button', {className: 'card wide still', onclick: () => Video.play(i, c.StartPositionTicks / TICKS)}, h('span', {className: 'pic'}, img(c.ImageTag ? `${S.server}/Items/${i.Id}/Images/Chapter/${k}?maxHeight=240&quality=80&tag=${c.ImageTag}` : '')), h('b', {}, c.Name || 'Kapitel ' + (k + 1)), h('small', {}, Logic.time(c.StartPositionTicks / TICKS))))) : null;
+const chapterRow = i => {
+  const l = Logic.chapters(i.Chapters), bare = [];
+  if (l.length < 2) return null;
+  const row = strip('Kapitel', l.map(c => {
+    const cv = c.ImageTag ? null : h('canvas', {width: 320, hidden: true}), s = c.StartPositionTicks / TICKS;
+    if (cv) bare.push([cv, s + 10]); // 10 s in: 0:00 is mostly black
+    return h('button', {className: 'card wide still', onclick: () => Video.play(i, s)}, h('span', {className: 'pic'}, cv || img(`${S.server}/Items/${i.Id}/Images/Chapter/${c.k}?maxHeight=240&quality=80&tag=${c.ImageTag}`)), h('b', {}, c.Name), h('small', {}, Logic.time(s)));
+  }));
+  const f = bare.length && frames(i.Id, i.Trickplay); // no chapter picture on the server: the one from scrubbing, once the row is seen
+  if (f) new IntersectionObserver(async (e, eye) => {
+    if (!e.some(x => x.isIntersecting)) return;
+    eye.disconnect();
+    for (const [cv, s] of bare) if (cv.isConnected) await f.still(cv, s).catch(() => {});
+    f.close();
+  }).observe(row);
+  return row;
+};
 function fileInfo(i) {
   const m = (i.MediaSources || [])[0] || {}, of = t => (m.MediaStreams || []).filter(s => s.Type === t), v = of('Video')[0], names = t => of(t).map(s => s.DisplayTitle || s.Language).join('\n');
   const l = [['Bild', v && [`${v.Width} × ${v.Height}`, (v.Codec || '').toUpperCase(), v.VideoRangeType, v.BitDepth && v.BitDepth + ' Bit'].filter(Boolean).join(' · ')], ['Ton', names('Audio')], ['Untertitel', names('Subtitle')], ['Bitrate', m.Bitrate && (m.Bitrate / 1e6).toFixed(1).replace('.', ',') + ' Mbit/s'], ['Dateigröße', m.Size && (m.Size / 1073741824).toFixed(2).replace('.', ',') + ' GB'],

@@ -34,6 +34,11 @@ final class PlayerLogic {
         return f.format(new Date(nowMs + (long) (Math.max(0, remainingMs) / Math.max(.25f, speed))));
     }
 
+    /** Is this a chapter of its own, or a repeat of the one before (same name or same second)? The server lists "Ending" a dozen times. */
+    static boolean newChapter(String lastName, long lastTicks, String name, long ticks) {
+        return !name.equals(lastName) && ticks / 10_000_000 != lastTicks / 10_000_000;
+    }
+
     /** Position of each chapter mark on the bar (0..1); the one at 0 and any past the end are left out. */
     static float[] chapterFractions(long[] startTicks, long runTicks) {
         if (startTicks == null || runTicks <= 0) return new float[0];
@@ -436,6 +441,7 @@ final class PlayerLogic {
         long[] ch = {0, 6 * run / 100, 22 * run / 100, 100 * run / 100};
         float[] fr = chapterFractions(ch, run);
         assert fr.length == 2 && Math.abs(fr[0] - .06f) < 1e-6 && Math.abs(fr[1] - .22f) < 1e-6;
+        assert newChapter("Main", 0, "Ending", 900_000_000L) && !newChapter("Ending", 900_000_000L, "Ending", 950_000_000L) && !newChapter("Recap", 5, "Opening", 9);
         assert chapterFractions(null, run).length == 0 && chapterFractions(ch, 0).length == 0;
         assert chapterAt(ch, 0) == 0 && chapterAt(ch, 6 * run / 100) == 1 && chapterAt(ch, 6 * run / 100 - 1) == 0 && chapterAt(ch, 50 * run / 100) == 2;
         assert chapterAt(new long[0], 5) == -1;

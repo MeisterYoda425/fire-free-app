@@ -183,7 +183,8 @@ final class Playback {
             x.tag = c.optString("ImageTag", null);
             x.index = k;
             if (x.name.isEmpty()) x.name = "Kapitel " + (k + 1);
-            i.chapters.add(x);
+            Chapter last = i.chapters.isEmpty() ? null : i.chapters.get(i.chapters.size() - 1);
+            if (last == null || PlayerLogic.newChapter(last.name, last.ticks, x.name, x.ticks)) i.chapters.add(x);
         }
         JSONArray st = o.optJSONArray("MediaStreams");
         for (int k = 0; st != null && k < st.length(); k++) {

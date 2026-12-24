@@ -61,6 +61,7 @@ final class PlayerOsd {
     /** One line of a menu panel. */
     static final class Row {
         String label, small, thumb;
+        java.util.function.Consumer<Trickplay.Sink> still; // brings the picture when there is no thumb address
         boolean on, separator, keepOpen, slider;
         Runnable act;
         IntFunction<String> timing; // non-null: a "- value +" row, left/right change it and return the new value text
@@ -554,10 +555,8 @@ final class PlayerOsd {
             LinearLayout list2 = new LinearLayout(ctx);
             list2.setOrientation(LinearLayout.VERTICAL);
             col.scroll.addView(list2, new FrameLayout.LayoutParams(-1, -2));
-            boolean thumbs = false;
-            for (Row r : col.rows) thumbs |= r.thumb != null;
             for (Row r : col.rows) {
-                View v = r.separator ? separator() : r.timing != null ? timingRow(r) : thumbs ? chapterRow(r) : itemRow(r);
+                View v = r.separator ? separator() : r.timing != null ? timingRow(r) : r.thumb != null ? chapterRow(r) : itemRow(r);
                 if (touch) wireRow(v, ci, col.views.size(), r);
                 col.views.add(v);
                 list2.addView(v);
@@ -838,6 +837,7 @@ final class PlayerOsd {
         });
         l.addView(iv, new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL * 16 / 9), Ui.dp(Dim.CTRL)));
         if (!r.thumb.isEmpty()) Img.get(ctx, r.thumb, () -> panelKind == CHAPTERS, b -> { if (b != null) iv.setImageBitmap(b); });
+        else if (r.still != null) r.still.accept((b, at) -> iv.setImageBitmap(b));
         LinearLayout nm = new LinearLayout(ctx);
         nm.setOrientation(LinearLayout.VERTICAL);
         TextView t = Ui.text(ctx, r.label, Dim.T_META, 0xFFFFFFFF, Ui.MEDIUM);

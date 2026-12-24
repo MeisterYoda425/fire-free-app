@@ -192,7 +192,8 @@ final class TrailerBg {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
                 if (started || t != token) return;
                 started = true;
-                play(url, new Surface(st), t);
+                // after this drawing pass: a trailer that fails at once takes the view away, and Android crashes if that happens while it draws
+                ui.post(() -> { if (t == token && tv != null && tv.isAvailable()) play(url, new Surface(st), t); });
             }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { crop(); }
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }

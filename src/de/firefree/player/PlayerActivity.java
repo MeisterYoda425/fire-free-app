@@ -178,6 +178,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private List<PlayerLogic.Cue> echo;  // "Was hat er gesagt?": subtitles only for the part heard twice
     private String echoFor = "";         // item and track they were asked for
     private long echoUntil = -1;
+    private boolean echoOn; // the jump has arrived: until then the old position is still reported
     private Jf.Item next;
     // trickplay / chapter pictures while scrubbing
     private Trickplay trick;
@@ -1548,7 +1549,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (episodes != null) { final View ev = episodes.view; ui.postDelayed(() -> root.removeView(ev), 300); episodes = null; } // the next item builds its own sheet
         if (trick != null) { trick.close(); trick = null; }
         osd.hidePreview();
-        info = null; plan = null; next = null; cues = null; echo = null; echoFor = ""; echoUntil = -1;
+        info = null; plan = null; next = null; cues = null; echo = null; echoFor = ""; echoUntil = -1; echoOn = false;
         hideRecap();
         osd.setNext(false);
         subSel = -1; audioSel = -1; burnedSub = false;
@@ -1592,8 +1593,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     };
 
     private void updateSubtitle(long pos) {
-        if (pos >= echoUntil) echoUntil = -1;
-        List<PlayerLogic.Cue> cues = this.cues != null ? this.cues : subSel < 0 && echoUntil >= 0 ? echo : null;
+        if (pos < echoUntil) echoOn = true;
+        else if (echoOn) { echoOn = false; echoUntil = -1; }
+        List<PlayerLogic.Cue> cues = this.cues != null ? this.cues : subSel < 0 && echoOn ? echo : null;
         int i = cues == null ? -1 : PlayerLogic.cueAt(cues, pos - subOffset);
         if (i == lastCue || lastCue == -3 && i < 0) return; // -3: the style sample stays for its 2.5 s
         lastCue = i;
@@ -1809,6 +1811,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 PlayerOsd.Row r = PlayerOsd.Row.item(c.name, PlayerLogic.fmt(c.ticks / PlayerLogic.TICKS_PER_MS), i == cur, () -> { osd.show(); seekTo(c.ticks / PlayerLogic.TICKS_PER_MS); });
                 String img = pb.chapterImage(itemId, c);
                 r.thumb = img == null ? "" : img;
+                if (img == null && info.trick != null) { // no chapter picture on the server: the one from scrubbing, 10 s in (0:00 is mostly black)
+                    ensureTrick();
+                    r.still = s -> { if (trick != null) trick.still(c.ticks / PlayerLogic.TICKS_PER_MS + 10_000, s); };
+                }
                 rows.add(r);
             }
             sel = cur < 0 ? 0 : marks + cur;

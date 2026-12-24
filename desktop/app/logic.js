@@ -207,6 +207,9 @@ const Logic = (() => {
   }
 
   /** Remembered scenes (seconds, in order); within 5 s of a mark the same click takes it away again. */
+  // without repeats of the chapter before (same name or same second); k = place in the server's list, its pictures need it
+  const chapters = l => (l || []).reduce((o, c, k) => { const p = o.at(-1), s = x => Math.floor(x.StartPositionTicks / 1e7), n = c.Name || 'Kapitel ' + (k + 1);
+    if (!p || p.Name !== n && s(p) !== s(c)) o.push({...c, Name: n, k}); return o; }, []);
   const scene = (l, t) => { const rest = (l || []).filter(x => Math.abs(x - t) >= 5); return rest.length < (l || []).length ? rest : [...rest, Math.round(t)].sort((a, b) => a - b); };
   /** Subtitle for "Was hat er gesagt?": full text in the spoken language, else German. */
   function echo(streams, audio) {
@@ -390,6 +393,6 @@ const Logic = (() => {
   /** Name of an item's own big front picture (derivatives are wave forms), or undefined. */
   const freeArt = m => (((m || {}).files || []).filter(f => /\.(jpe?g|png)$/i.test(f.name) && f.source === 'original' && !/thumb|spectrogram/i.test(f.name) && +f.size > 0 && +f.size < 1e7)
     .sort((a, b) => /cover|front|folder/i.test(b.name) - /cover|front|folder/i.test(a.name) || b.size - a.size)[0] || {}).name;
-  return {near, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
+  return {near, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

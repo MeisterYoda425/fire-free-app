@@ -131,12 +131,15 @@ function frames(id, trick) {
     at(cv, t) {
       want = Math.min(i.ThumbnailCount - 1, Math.floor(t * 1000 / i.Interval));
       const n = Math.floor(want / per), have = sheets.get(n);
-      const draw = m => { const c = want % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); cv.hidden = false; };
+      const draw = m => this.draw(cv, m, want);
       clearTimeout(wait);
       if (have && have.width) return draw(have);
       cv.hidden = true;
       wait = setTimeout(async () => { const m = await sheet(n); if (m && !closed && Math.floor(want / per) === n) draw(m); }, 120); // only where the mouse rests
     },
+    draw(cv, m, k) { const c = k % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); cv.hidden = false; },
+    /** One picture for a list, apart from the scrubbing. */
+    async still(cv, t) { const k = Math.min(i.ThumbnailCount - 1, Math.floor(t * 1000 / i.Interval)), m = await sheet(Math.floor(k / per)); if (m && !closed) this.draw(cv, m, k); },
     /** All sheets, from the current place outwards, one after the other. */
     async all(from) {
       if (closed) return;
@@ -340,9 +343,9 @@ const Video = {
   speed() { menu('Tempo', '', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => [String(r).replace('.', ',') + '×' + (r === this.v.playbackRate ? '  (jetzt)' : ''), () => { this.v.playbackRate = r; this.faster(0); }])); },
   pip() { if (document.pictureInPictureElement) document.exitPictureInPicture(); else if (this.v.requestPictureInPicture) this.v.requestPictureInPicture().catch(() => toast('Bild im Bild geht hier nicht.')); },
   chapters() {
-    const id = this.item.Id, all = S.scenes || {}, l = all[id] || [], next = Logic.scene(l, this.v.currentTime), gone = next.length < l.length, c = this.full && this.full.Chapters || [];
+    const id = this.item.Id, all = S.scenes || {}, l = all[id] || [], next = Logic.scene(l, this.v.currentTime), gone = next.length < l.length, c = Logic.chapters(this.full && this.full.Chapters);
     menu('Kapitel und Szenen', '', [[gone ? 'Gemerkte Szene entfernen' : 'Diese Szene merken', () => { S.scenes = {...all, [id]: next}; if (!next.length) delete S.scenes[id]; save(); toast(gone ? 'Szene entfernt' : 'Szene gemerkt'); }, 'ok'],
-      ...l.map(t => [`${Logic.time(t)}  Gemerkte Szene`, () => { this.v.currentTime = t; }]), ...(c.length > 1 ? c : []).map((c, k) => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name || 'Kapitel ' + (k + 1)}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])]);
+      ...l.map(t => [`${Logic.time(t)}  Gemerkte Szene`, () => { this.v.currentTime = t; }]), ...(c.length > 1 ? c : []).map(c => [`${Logic.time(c.StartPositionTicks / TICKS)}  ${c.Name}`, () => { this.v.currentTime = c.StartPositionTicks / TICKS; }])]);
   },
   async episodes() {
     if (!this.item.SeriesId) {

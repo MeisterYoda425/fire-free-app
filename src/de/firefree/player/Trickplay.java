@@ -60,6 +60,19 @@ final class Trickplay {
         dir = root == null ? null : new File(root, ImgLogic.safe(itemId));
     }
 
+    /** One picture for a list, apart from the scrubbing: it neither replaces a wanted position nor is replaced by one. */
+    void still(long posMs, Sink sink) {
+        final int n = PlayerLogic.trickIndex(posMs, t.interval, t.count);
+        if (n < 0 || closed) return;
+        try {
+            ex.execute(() -> {
+                if (closed) return;
+                Bitmap b = thumbs.get(n) != null ? thumbs.get(n) : decode(n, true);
+                if (b != null) ui.post(() -> { if (!closed) sink.on(b, posMs); });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {}
+    }
+
     /** Thumbnail for posMs, delivered on the UI thread (at once if it is cached). */
     void request(long posMs, Sink sink) {
         final int n = PlayerLogic.trickIndex(posMs, t.interval, t.count);
