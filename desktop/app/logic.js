@@ -638,11 +638,11 @@ const Logic = (() => {
   }
 
   // ---- the server's own service (server/appapi.py)
-  /** Its address: the typed one, else port 8095 on Jellyfin's machine. Without a scheme it keeps Jellyfin's, so https only becomes http when typed. */
+  /** Its address: the typed one, else port 8095 on Jellyfin's machine, with https /firefree behind the same reverse proxy (the service only speaks http). Without a scheme it keeps Jellyfin's, so https only becomes http when typed. */
   function apiBase(server, own) {
     try {
       const u = new URL(server);
-      if (!own || !own.trim()) return `${u.protocol}//${u.hostname}:8095`;
+      if (!own || !own.trim()) return u.protocol === 'https:' ? u.origin + '/firefree' : `${u.protocol}//${u.hostname}:8095`;
       const t = own.trim(), o = new URL(t.includes('://') ? t : u.protocol + '//' + t);
       return /^https?:$/.test(o.protocol) && !o.username ? o.origin + o.pathname.replace(/\/+$/, '') : '';
     } catch { return ''; }

@@ -22,7 +22,7 @@ const Ext = {
       .then(ok => { e.until = Date.now() + (ok ? 600000 : 60000); return ok; });
   },
   settings() {
-    enter('Zusatzdienst', {note: 'Karaoke, Hörverlauf, „Platz schaffen“ und der Bibliotheks-Check kommen von einem Dienst neben Jellyfin. Leer: Port 8095 auf demselben Rechner. Deine Anmeldung geht an die Adresse, die hier steht; mit http:// davor auch unverschlüsselt.', value: (S.ext || {})[S.server] || '', hint: this.base, max: 200, empty: true,
+    enter('Zusatzdienst', {note: 'Karaoke, Hörverlauf, „Platz schaffen“ und der Bibliotheks-Check kommen von einem Dienst neben Jellyfin. Leer: Port 8095 auf demselben Rechner, bei https der Pfad /firefree auf derselben Adresse. Deine Anmeldung geht an die Adresse, die hier steht; mit http:// davor auch unverschlüsselt.', value: (S.ext || {})[S.server] || '', hint: this.base, max: 200, empty: true,
       check: t => !t || Logic.apiBase(S.server, t) ? '' : 'Das ist keine Adresse.'}, t => { S.ext = {...S.ext, [S.server]: t || undefined}; save(); this.seen = {}; route(); });
   },
 };

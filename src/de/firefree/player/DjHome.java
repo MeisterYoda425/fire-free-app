@@ -40,7 +40,7 @@ final class DjHome {
     synchronized String voice() {
         String at = TasteLogic.service(Jf.base, jf.prefs.getString("statusUrl", "")), v = "";
         long now = android.os.SystemClock.elapsedRealtime();
-        if (at.isEmpty()) return "";
+        if (at.isEmpty()) { Log.i("ffdj", "own voice: no address"); return ""; }
         if (at.equals(asked) && now < until) return version;
         try {
             if (ours(at)) {
@@ -51,6 +51,7 @@ final class DjHome {
                 if (l != null) for (java.util.Iterator<String> i = l.keys(); i.hasNext(); ) { String k = i.next(); m.put(k, strings(l.optJSONArray(k)).toArray(new String[0])); }
                 lines = m;
             }
+            else Log.i("ffdj", "own voice: no service there");
             jf.prefs.edit().putString(LAST, v).putLong(LAST_AT, System.currentTimeMillis()).apply();
             if (seen(jf.prefs) == v.isEmpty()) jf.prefs.edit().putBoolean(SEEN, !v.isEmpty()).apply(); // not when it is only out of reach
         } catch (Exception e) {

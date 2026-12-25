@@ -1108,12 +1108,18 @@ final class TasteLogic {
         return day >= ASKS_DAY || hour >= most ? null : r.append(now).toString();
     }
 
-    /** Address of the user's own service, "" when there is none that may get the sign-in of `base`: the same computer, and never in the clear what else goes encrypted. */
+    /**
+     * Address of the user's own service, "" when there is none that may get the sign-in of `base`: the same computer, and never in the clear what
+     * else goes encrypted. The service itself only speaks http: with an https sign-in it is behind the same reverse proxy, under /firefree.
+     */
     static String service(String base, String status) {
         try {
             java.net.URI b = new java.net.URI(base), s = new java.net.URI(status.isEmpty() ? "http://" + b.getHost() + ":8095/status.json" : status);
+            boolean safe = "https".equalsIgnoreCase(b.getScheme()) && b.getHost() != null;
+            if (safe && !("https".equalsIgnoreCase(s.getScheme()) && b.getHost().equalsIgnoreCase(s.getHost()) && s.getUserInfo() == null))
+                return "https://" + b.getHost() + (b.getPort() < 0 ? "" : ":" + b.getPort()) + "/firefree";
             if (b.getHost() == null || !b.getHost().equalsIgnoreCase(s.getHost()) || s.getUserInfo() != null) return "";
-            if (!"https".equalsIgnoreCase(s.getScheme()) && !("http".equalsIgnoreCase(s.getScheme()) && "http".equalsIgnoreCase(b.getScheme()))) return "";
+            if (!"https".equalsIgnoreCase(s.getScheme()) && !"http".equalsIgnoreCase(s.getScheme())) return "";
             return s.getScheme() + "://" + s.getHost() + (s.getPort() < 0 ? "" : ":" + s.getPort());
         } catch (Exception e) { return ""; }
     }
@@ -1479,8 +1485,10 @@ final class TasteLogic {
         for (long t = now + 3_600_000L; t < now + 86_400_000L; t += 60_000L) { String x = asked(times, t); if (x != null) { times = x; sent++; } }
         assert sent == ASKS_DAY && asked("quatsch,,99999999999999999999," + (now + 5), now).equals("" + now);
 
+        for (String x : new String[] {"", "http://nas:8095/status.json", "http://10.0.0.5:8095/status.json", "https://evil.example/x", "https://a@nas/x"}) assert service("https://nas", x).equals("https://nas/firefree") : x;
+        assert service("https://nas:8920/jf", "").equals("https://nas:8920/firefree") && service("https://nas", "https://nas:8443/status.json").equals("https://nas:8443");
         assert service("http://nas:8096", "").equals("http://nas:8095") && service("http://nas:8096", "http://NAS:9000/x/status.json").equals("http://NAS:9000");
-        for (String[] x : new String[][] {{"http://nas:8096", "http://evil.example/status.json"}, {"https://nas", "http://nas:8095/status.json"}, {"https://nas", ""}, {"http://nas", "http://a@nas:1/"}, {"", ""}, {"http://nas", "ftp://nas/"}}) assert service(x[0], x[1]).isEmpty() : x[0];
+        for (String[] x : new String[][] {{"http://nas:8096", "http://evil.example/status.json"}, {"http://nas", "http://a@nas:1/"}, {"", ""}, {"http://nas", "ftp://nas/"}}) assert service(x[0], x[1]).isEmpty() : x[0];
     }
 
     public static void main(String[] args) {

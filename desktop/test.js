@@ -199,7 +199,7 @@ console.log('logic ok');
 }
 {
   assert.equal(L.apiBase('http://192.0.2.5:8096'), 'http://192.0.2.5:8095');
-  assert.equal(L.apiBase('https://media.example.com/jellyfin'), 'https://media.example.com:8095'); // never down to http by itself
+  assert.equal(L.apiBase('https://media.example.com/jellyfin'), 'https://media.example.com/firefree'); // never down to http by itself
   assert.equal(L.apiBase('http://[fd00::2]:8096'), 'http://[fd00::2]:8095');
   assert.equal(L.apiBase('https://m.example', 'api.example:9'), 'https://api.example:9');
   assert.equal(L.apiBase('https://m.example', 'http://192.0.2.5:8095/'), 'http://192.0.2.5:8095'); // typed: allowed
