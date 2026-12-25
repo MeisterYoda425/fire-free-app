@@ -119,8 +119,8 @@ final class SettingsView extends Screen implements Zoner.Host {
         toggle("Smart Shuffle", AudioPlayer.SMART_SHUFFLE, true);
         toggle("Lückenlos", PhoneSettings.GAPLESS, true);
         toggle("Danach ähnliche Titel", PhoneSettings.AUTOMIX, true);
-        choice("Stimme des DJs", () -> DjVoice.SOUND_NAMES[clamp(jf.prefs.getInt(DjVoice.SOUND, 0), DjVoice.SOUND_NAMES.length - 1)],
-                () -> pickInt("Stimme des DJs", DjVoice.SOUND_NAMES, null, DjVoice.SOUND, 0));
+        choice("Stimme des DJs", () -> DjVoice.label(jf.prefs),
+                this::pickVoice);
         choice("DJ erzählt", () -> TasteLogic.TELLS[clamp(jf.prefs.getInt(Dj.TELLS, 0), TasteLogic.TELLS.length - 1)],
                 () -> pickInt("DJ erzählt etwas zum Lied", TasteLogic.TELLS, null, Dj.TELLS, 0));
         choice("Wecker", () -> {
@@ -135,7 +135,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         choice("Gemini-Schlüssel", () -> Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an", // never shown; OK with an empty line removes it
                 () -> TvKeyboard.ask(act, "Gemini-API-Schlüssel (aistudio.google.com)", "", k -> { jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k.trim()).apply(); paint(); }));
         TextView gemNote = Ui.text(act, "Für Liedtexte, Untertitel, Film-Berater, Fragen und den DJ. An Google gehen dafür der Text selbst und Angaben zum Titel; beim DJ, was du ihm sagst, die Genres "
-                + "und bis zu 250 Künstler deiner Sammlung, das laufende Lied und die Lieder seiner Ansagen mit Künstler, Titel, Album, Jahr, ungefährer Hörzeit und einem kurzen Auszug der Beschreibung.", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+                + "und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, der Text der Ansagen. Mit der eigenen Stimme bleiben sie auf deinem Server. Für Hintergründe zu Liedern gehen Titel und Künstler an Wikipedia, dazu kurze Auszüge der Artikel an Google.", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
         gemNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
         box.addView(gemNote, new LinearLayout.LayoutParams(rowW, -2));
 
@@ -345,6 +345,13 @@ final class SettingsView extends Screen implements Zoner.Host {
     }
 
     /** Menu for an Int pref: values[i] is stored for names[i]; values == null = the index itself. */
+    private void pickVoice() {
+        List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(Overlays.Row.head("Stimme des DJs"));
+        for (String n : DjVoice.labels(jf.prefs)) rows.add(new Overlays.Row(n, null, () -> { DjVoice.choose(jf.prefs, n); paint(); }).checked(n.equals(DjVoice.label(jf.prefs))));
+        menu(rows);
+    }
+
     private void pickInt(String title, String[] names, int[] values, String key, int def) {
         int cur = jf.prefs.getInt(key, def);
         List<Overlays.Row> rows = new ArrayList<>();

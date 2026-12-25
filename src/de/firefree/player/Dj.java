@@ -26,12 +26,11 @@ import java.util.concurrent.Future;
  * before each block (DjVoice), takes wishes and answers questions. It only ever chooses songs the server returned. Gemini (the user's
  * key, optional) understands what is said and picks from the library's artists and genres, words the announcement and speaks it. It is
  * sent what was said (with the last three exchanges), the genre and up to 250 artist names of the library, the song that plays and per
- * block what TasteLogic.facts() says plus sometimes a short part of the artist's or album's description; never an address, a user name
- * or an id. Its answer is only text and a choice: the only commands are those of TasteLogic.action(). What can be found without Gemini
+ * text of the voice when Gemini speaks; never an address, a user name or an id. Its answer is only text and a choice: the only commands are those of TasteLogic.action(). What can be found without Gemini
  * starts at once; Gemini's choice then replaces the songs after the current one.
  *
- * A word to every song ("DJ erzählt"): made with the announcement of the block, one Gemini request for the words (one more with web search
- * where the key may do that) and one for the sound, long before the songs come. Free speech requests are few: about ten a day and model.
+ * A word to every song ("DJ erzählt"): from the user's own service (DjHome), which knows stories about the songs, else from the library's data. The voice
+ * is that service's as well; without it Gemini's (about ten free requests a day and model, so one for a whole block), else the device's.
  */
 final class Dj implements AudioPlayer.Listener {
     static final String NAME = "DJ"; // the queue title: any other playList() clears it and ends the DJ
@@ -63,6 +62,7 @@ final class Dj implements AudioPlayer.Listener {
     private final MusicApi api;
     private final AudioPlayer ap;
     private final DjVoice voice;
+    private final DjHome home;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = single("ff-dj"), talk = single("ff-dj-talk"), now = single("ff-dj-now"); // choosing never waits for the voice, the block that plays never for the next one
 
@@ -79,6 +79,7 @@ final class Dj implements AudioPlayer.Listener {
     private Talk next;               // the block in the queue that has not begun yet
     private Talk waiting, saying;
     private String lastId;
+    private volatile long skippedAt; // while somebody presses on, no request for a voice goes to Gemini
     private int pushed, quick;       // songs pushed away in this block
     private final Map<String, Talk> notes = new HashMap<>(); // main thread: what is said to a coming song, by its id
 
@@ -86,25 +87,28 @@ final class Dj implements AudioPlayer.Listener {
     private static final class Talk {
         final int gen;
         final List<AudioPlayer.Track> tracks;
-        final String title, lead, facts;
+        final String title;
         volatile String text;
-        private boolean fixed;  // on screen or being spoken: the text stays (guarded by this)
+        private String sound;   // what the own voice says instead: the story as the service has it, spoken ahead
+        String kind = "weiter"; // the occasion, for a fixed sentence when the own voice is not ready in time; "" = none
+        private volatile boolean fixed; // on screen or being spoken: the text stays (guarded by this)
         DjVoice.Clip clip;      // main thread
         boolean queued;         // main thread: seen in the queue
         boolean ready;          // main thread: clip is final, null = only text
         TasteLogic.DjSong song; // the (first) song it is about, null in a chat
-        boolean fact;           // main thread: from the web or a description, not to be told again
         final List<Talk> notes = new ArrayList<>(); // to the other songs of the block
         final long made = System.currentTimeMillis();
         Talk round = this;      // the block it belongs to
-        private volatile int by; // for a round: 1 = Gemini speaks, 2 = the device; it stays with one voice, what that one cannot say is only shown
+        private volatile int by; // for a round: 1 = Gemini speaks, 2 = the device, 3 = the own service; it stays with one voice, what that one cannot say is only shown
         volatile String why = "";
-        Talk(int gen, List<AudioPlayer.Track> tracks, String title, String lead, String text, String facts) {
-            this.gen = gen; this.tracks = tracks; this.title = title; this.lead = lead; this.text = text; this.facts = facts;
+        Talk(int gen, List<AudioPlayer.Track> tracks, String title, String text) {
+            this.gen = gen; this.tracks = tracks; this.title = title; this.text = text;
         }
         String first() { return tracks.get(0).id(); }
         synchronized String fix() { fixed = true; return text; }
         synchronized void word(String s) { if (!fixed) text = s; }
+        synchronized void word(String s, String story) { if (!fixed) { text = s; sound = story; } }
+        synchronized String sound() { return sound == null ? text : sound; }
     }
 
     // io thread only
@@ -133,6 +137,7 @@ final class Dj implements AudioPlayer.Listener {
         api = new MusicApi(jf);
         ap = AudioPlayer.get(c, jf);
         voice = new DjVoice(c);
+        home = new DjHome(c, jf);
         ap.addListener(this);
     }
 
@@ -172,7 +177,7 @@ final class Dj implements AudioPlayer.Listener {
     static final String TELLS = "djTells"; // index into TasteLogic.TELLS
     private int tells() { return Math.max(0, Math.min(2, jf.prefs.getInt(TELLS, 0))); }
 
-    private String sound() { return DjVoice.SOUNDS[Math.max(0, Math.min(DjVoice.SOUNDS.length - 1, jf.prefs.getInt(DjVoice.SOUND, 0)))]; }
+    private String sound() { return DjVoice.SOUNDS[DjVoice.gemini(jf.prefs)]; }
 
     private void tell() { if (page != null) page.run(); }
 
@@ -199,9 +204,10 @@ final class Dj implements AudioPlayer.Listener {
             away.clear();
             prev = null;
             Talk t = make(g, TasteLogic.GO_ON, Collections.emptySet(), TasteLogic.hello(Taste.part(), bag));
+            if (t != null) t.kind = new String[] {"morgen", "tag", "abend", "nacht"}[Taste.part()];
             main.post(() -> begin(g, t, before));
             loadLibrary(); // so that the first wish needs no time for it
-            if (voice()) voice.ready(); // looks for a German voice of the device before one is needed
+            if (voice() && (!DjVoice.own(jf.prefs) || home.voice().isEmpty())) voice.ready(); // looks for a German voice of the device before one is needed
         });
     }
 
@@ -222,10 +228,15 @@ final class Dj implements AudioPlayer.Listener {
         lastId = t.first();
         pushed = ap.pushedAway;
         ap.playJourney(t.tracks, NAME); // a cut, not "next": the song before was not turned down
-        now.execute(() -> prepare(t, true));
+        now.execute(() -> voiced(Collections.singletonList(t), true));
         notes.clear();
         expect(t);
-        if (!t.notes.isEmpty()) talk.execute(() -> { words(t, false); voiced(t.notes, false); });
+        if (!t.notes.isEmpty()) talk.execute(() -> {
+            Map<String, String> told = new HashMap<>();
+            Set<String> open = words(t.notes, false, told);
+            voiced(t.notes, false);
+            if (!open.isEmpty() && free()) brain.execute(() -> better(t.notes, open, told));
+        });
         say(t);
     }
 
@@ -373,8 +384,9 @@ final class Dj implements AudioPlayer.Listener {
     /** Says something over the song that plays. */
     private void chat(String s) {
         if (s.isEmpty()) { tell(); return; }
-        Talk t = new Talk(generation, Collections.singletonList(ap.current()), title, "", s, "");
-        now.execute(() -> prepare(t, true));
+        Talk t = new Talk(generation, Collections.singletonList(ap.current()), title, s);
+        t.kind = "";
+        now.execute(() -> voiced(Collections.singletonList(t), true));
         say(t);
     }
 
@@ -456,7 +468,7 @@ final class Dj implements AudioPlayer.Listener {
         if (ap.silent() && saying != null) hush(); // paused, or a call or another app took the sound
         Talk note = null;
         if (!c.id().equals(lastId)) {
-            if (ap.pushedAway != pushed) quick++; // two in one block, not only in a row
+            if (ap.pushedAway != pushed) { quick++; skippedAt = System.currentTimeMillis(); } // two in one block, not only in a row
             pushed = ap.pushedAway;
             lastId = c.id();
             Talk t = saying != null ? saying : waiting;
@@ -465,7 +477,7 @@ final class Dj implements AudioPlayer.Listener {
             note = notes.remove(lastId);
         }
         if (next != null && next.first().equals(c.id())) { Talk t = next; next = null; quick = 0; say(t); }
-        else if (note != null && !thinking) { if (note.ready) say(note); else { show(note.fix()); toast(note.text); Log.i("ffdj", "say text only: late"); } } // the voice is late: only the words, nobody talks into the middle of a song
+        else if (note != null && !thinking) { if (note.ready || owned(note)) say(note); else { show(note.fix()); toast(note.text); Log.i("ffdj", "say text only: late"); } } // the voice is late: only the words, nobody talks into the middle of a song
         if (next != null && !next.queued && queued(next.first())) next.queued = true;
         else if (next != null && next.queued && !queued(next.first())) next = null; // taken out of the queue or skipped past
         if (!loading && next == null && ap.upcoming().size() <= 2) {
@@ -492,7 +504,12 @@ final class Dj implements AudioPlayer.Listener {
     private void queue(Talk t) {
         next = t;
         expect(t);
-        talk.execute(() -> prepare(t, false));
+        brain.execute(() -> { // a story may take minutes: nothing else waits for it
+            List<Talk> l = new ArrayList<>(Collections.singletonList(t));
+            l.addAll(t.notes);
+            words(l, true, new HashMap<>());
+            talk.execute(() -> voiced(l, false));
+        });
         tell();
     }
 
@@ -560,12 +577,12 @@ final class Dj implements AudioPlayer.Listener {
             String lead = hello + (wished && fresh ? TasteLogic.opening(criteria, step, replied, bag)
                     : wished && used >= 0 && steps.indexOf(step) > steps.indexOf(used) ? TasteLogic.looser(criteria, used, step, bag) : TasteLogic.lead(ask, had, missed, usedUp, bag));
             if (wished) used = step;
-            Talk t = new Talk(g, tracks, TasteLogic.title(b, part), lead, TasteLogic.speakable(lead + TasteLogic.announce(b, part, today, bag)),
-                    TasteLogic.facts(b, part, today, wish) + (wished ? TasteLogic.basis(criteria, step) : ""));
+            Talk t = new Talk(g, tracks, TasteLogic.title(b, part), TasteLogic.speakable(lead + TasteLogic.announce(b, part, today, bag)));
             t.song = b.songs.get(0);
+            if (wished && fresh && steps.indexOf(step) == 0) t.kind = "wunsch"; // "Wird gemacht!" only when it is
             for (int i : TasteLogic.told(tells(), tracks.size(), rnd)) {
                 TasteLogic.DjSong s = b.songs.get(i);
-                Talk n = new Talk(g, Collections.singletonList(tracks.get(i)), t.title, "", TasteLogic.note(s, b.songs.get(i - 1), today, bag), TasteLogic.line(s, today));
+                Talk n = new Talk(g, Collections.singletonList(tracks.get(i)), t.title, TasteLogic.note(s, b.songs.get(i - 1), today, bag));
                 n.song = s;
                 n.round = t;
                 t.notes.add(n);
@@ -688,13 +705,42 @@ final class Dj implements AudioPlayer.Listener {
 
     private static JSONObject arrayOf(String t) throws Exception { return type("ARRAY").put("items", type(t)); }
 
-    /** The answer object, or null without a key or without an answer in time. */
+    private static final int STORIES_HOUR = 4;
+
+    private synchronized boolean may(int hour) {
+        String t = TasteLogic.asked(jf.prefs.getString("djAsks", ""), System.currentTimeMillis(), hour);
+        if (t != null) jf.prefs.edit().putString("djAsks", t).putInt(DjHome.ASKED, jf.prefs.getInt(DjHome.ASKED, 0) + 1).apply(); // the service counts them too: usually it is the same quota
+        return t != null;
+    }
+
+    /** Stories by Gemini for songs nobody has any for yet, with this device's key: the answer as text, null without one. One request, at most one more by the second model. */
+    private String write(String prompt, JSONObject schema) throws Lyrics.Refused {
+        for (String m : new String[] {"gemini-3.1-flash-lite", "gemini-flash-lite-latest"}) {
+            if (!may(STORIES_HOUR)) return null;
+            try { return Lyrics.geminiAsk(prompt, schema, key(), m, false, 60_000); }
+            catch (Exception e) {
+                String w = String.valueOf(e.getMessage());
+                Log.i("ffdj", "stories " + m + " " + (w.startsWith("HTTP ") ? w : e.getClass().getSimpleName()));
+                if (w.endsWith(" key") || w.startsWith("HTTP 403")) return null;
+                if (w.startsWith("HTTP 429") && e instanceof Lyrics.Refused) { jf.prefs.edit().putLong("djRest", System.currentTimeMillis() + 3_600_000L).apply(); throw (Lyrics.Refused) e; }
+            }
+        }
+        return null;
+    }
+
+    /** Whether this device may ask Gemini for stories now: not while somebody presses on, not after it was refused. */
+    private boolean free() {
+        long t = System.currentTimeMillis();
+        return !key().isEmpty() && t - skippedAt > 20_000 && t > jf.prefs.getLong("djRest", 0) && TasteLogic.asked(jf.prefs.getString("djAsks", ""), t, STORIES_HOUR) != null;
+    }
+
+    /** The answer object, or null without a key, without an answer in time or when the DJ has asked enough. */
     private JSONObject ask(String prompt, JSONObject schema, int maxMs) {
         final String key = key();
         if (key.isEmpty() || schema == null) return null;
         long t = android.os.SystemClock.elapsedRealtime();
         String how = "ok";
-        try { return new JSONObject(Lyrics.geminiQuick(prompt, schema, key, maxMs)); }
+        try { return new JSONObject(Lyrics.geminiQuick(prompt, schema, key, maxMs, 2, 3500, () -> may(TasteLogic.ASKS_HOUR))); }
         catch (Exception e) {
             String m = String.valueOf(e.getMessage());
             how = m.startsWith("HTTP ") ? m : e.getClass().getSimpleName();
@@ -721,160 +767,39 @@ final class Dj implements AudioPlayer.Listener {
         return m;
     }
 
-    /** The answer of the first model that has one, one after the other: nobody waits, and the free requests are few. */
-    private JSONObject askCalm(String prompt, JSONObject schema) {
-        for (String m : new String[] {"gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3.6-flash"}) {
-            long t = android.os.SystemClock.elapsedRealtime();
-            String how = "ok";
-            try { return new JSONObject(Lyrics.geminiAsk(prompt, schema, key(), m, false, 30_000)); }
-            catch (Exception e) {
-                String w = String.valueOf(e.getMessage());
-                how = w.startsWith("HTTP ") ? w : e.getClass().getSimpleName();
-                if (w.endsWith(" key") || w.startsWith("HTTP 403")) return null;
-            } finally { Log.i("ffdj", "words " + m + " " + (android.os.SystemClock.elapsedRealtime() - t) + " ms " + how); }
+    /** The service's stories take the place of the library's sentences ; `l`: the first song's comes after the announcement of its block.
+     * `ask`: takes the time to have missing ones written. The ids still without one are returned, `told` takes the others. Off the main thread. */
+    private Set<String> words(List<Talk> l, boolean ask, Map<String, String> told) {
+        Set<String> open = new HashSet<>();
+        if (l.isEmpty() || l.get(0).gen != generation) return open;
+        List<TasteLogic.DjSong> songs = new ArrayList<>();
+        for (Talk t : l) if (t.song != null && (t.round != t || tells() == 0)) songs.add(t.song);
+        final int g = l.get(0).gen;
+        told.putAll(home.stories(songs, ask && free(), () -> g == generation && System.currentTimeMillis() - skippedAt > 20_000, this::write, open));
+        for (Talk t : l) {
+            String s = t.song == null ? null : told.get(t.song.id);
+            if (s == null) continue;
+            String shown = TasteLogic.speakable(s);
+            if (t.round != t) t.word(TasteLogic.framed(shown, t.song, Taste.today(), bag), s);
+            else if (t.text.length() + s.length() < 480) t.word(t.text + " " + shown, s); // more has no room on the phone
         }
-        return null;
+        Log.i("ffdj", "stories " + told.size() + " of " + songs.size());
+        return open;
     }
 
-    /**
-     * The words of a block by Gemini: its announcement (`whole`) and the sentences to the other songs, all in one request (talk thread).
-     * What is missing, repeats itself or does not follow from the data stays as it is: made from the library alone.
-     */
-    private void words(Talk t, boolean whole) {
-        if (key().isEmpty() || t.gen != generation || !whole && t.notes.isEmpty()) return;
-        List<Talk> songs = new ArrayList<>(t.notes);
-        if (whole && tells() == 0) songs.add(0, t);
-        Map<String, String> about = about(t), told = told();
-        Map<Talk, String> web = web(songs, told);
-        List<String> before = new ArrayList<>(Arrays.asList(said.toArray(new String[0])));
-        List<Talk> open = new ArrayList<>(t.notes);
-        for (Talk n : t.notes) if (web.containsKey(n)) { word(n, web.get(n), true); before.add(web.get(n)); open.remove(n); }
-        if (!whole && open.isEmpty()) return;
-        try {
-            StringBuilder list = new StringBuilder();
-            for (int i = 0; i < open.size(); i++) { Talk n = open.get(i); list.append(TasteLogic.song(i + 1, n.facts, about.getOrDefault(n.first(), ""), told.getOrDefault(n.first(), ""))); }
-            JSONObject p = new JSONObject();
-            List<String> last = before.subList(Math.max(0, before.size() - 6), before.size());
-            String first = "", angle = "", prompt;
-            if (whole) {
-                p.put("ansage", type("STRING"));
-                String fact = web.getOrDefault(t, ""), story = about.getOrDefault(t.first(), "");
-                angle = TasteLogic.angle(!story.isEmpty() || !fact.isEmpty(), bag);
-                first = !fact.isEmpty() ? "\nBelegter Fakt zum ersten Lied, bau ihn ein: " + fact : angle.equals(TasteLogic.STORY) ? "\nHintergrund zum ersten Lied (Auszug): " + story : "";
-                prompt = TasteLogic.wording(t.facts, first, t.lead, angle, last);
-            } else prompt = TasteLogic.wording(t.facts, "", "", "", last) + "\nDie Ansage gibt es schon, es fehlen nur die Sätze zu den Liedern.";
-            if (!open.isEmpty()) {
-                p.put("lieder", type("ARRAY").put("items", type("OBJECT").put("properties", new JSONObject().put("nr", type("INTEGER")).put("satz", type("STRING"))).put("required", new JSONArray().put("nr").put("satz"))));
-                prompt += TasteLogic.notes(list.toString());
-            }
-            JSONObject o = askCalm(prompt, type("OBJECT").put("properties", p).put("required", p.names()));
-            if (o == null) return;
-            int good = 0;
-            if (whole) {
-                String s = TasteLogic.checked(o.optString("ansage"), t.facts + first + t.lead);
-                if (s != null && !TasteLogic.repeats(s, before)) { word(t, s, web.containsKey(t) || angle.equals(TasteLogic.STORY)); before.add(s); good++; }
-            }
-            JSONArray l = o.optJSONArray("lieder");
-            for (int i = 0; l != null && i < l.length(); i++) {
-                JSONObject x = l.optJSONObject(i);
-                int nr = x == null ? 0 : x.optInt("nr");
-                if (nr < 1 || nr > open.size()) continue;
-                Talk n = open.get(nr - 1);
-                String story = about.getOrDefault(n.first(), ""), s = TasteLogic.remark(x.optString("satz"));
-                if (s != null) s = TasteLogic.checked(s, n.facts + story); // only the numbers of this very song
-                if (s == null || TasteLogic.repeats(s, before) || TasteLogic.same(s, told.getOrDefault(n.first(), ""))) continue;
-                word(n, s, !story.isEmpty());
-                before.add(s);
-                good++;
-            }
-            Log.i("ffdj", "words " + good + " of " + (open.size() + (whole ? 1 : 0)) + ", web " + web.size());
-        } catch (Exception e) { Log.i("ffdj", "words failed: " + e.getClass().getSimpleName()); }
-    }
-
-    private void word(Talk t, String s, boolean fact) { t.word(s); if (fact) main.post(() -> t.fact = t.text.equals(s)); }
-
-    /** Facts from the web, each with a source; empty when the key may not search. One request for all songs. */
-    private Map<Talk, String> web(List<Talk> songs, Map<String, String> told) {
-        Map<Talk, String> r = new HashMap<>();
-        if (songs.isEmpty()) return r;
-        StringBuilder list = new StringBuilder();
-        for (int i = 0; i < songs.size(); i++) { TasteLogic.DjSong s = songs.get(i).song; list.append(TasteLogic.song(i + 1, TasteLogic.cut(s.title, 80) + " | " + TasteLogic.cut(s.artist, 60), "", told.getOrDefault(s.id, ""))); }
-        for (String m : new String[] {"gemini-flash-latest", "gemini-2.5-flash-lite"}) { // the second is the only one with free search (December 2026), and only for keys that used 2.5 before
-            long now = System.currentTimeMillis();
-            if (now < jf.prefs.getLong("djWeb+" + m, 0)) continue;
-            String how = "ok";
-            try {
-                JSONObject c = Lyrics.geminiWeb(TasteLogic.research(list.toString()), key(), m, 40_000), g = c.optJSONObject("groundingMetadata");
-                StringBuilder text = new StringBuilder();
-                JSONArray p = c.getJSONObject("content").getJSONArray("parts"), sup = g == null ? null : g.optJSONArray("groundingSupports");
-                for (int i = 0; i < p.length(); i++) text.append(p.getJSONObject(i).optString("text"));
-                List<String> sure = new ArrayList<>();
-                for (int i = 0; sup != null && i < sup.length(); i++) {
-                    JSONObject x = sup.getJSONObject(i);
-                    JSONArray from = x.optJSONArray("groundingChunkIndices");
-                    if (from != null && from.length() > 0 && x.optJSONObject("segment") != null) sure.add(x.getJSONObject("segment").optString("text"));
-                }
-                for (Map.Entry<Integer, String> e : TasteLogic.numbered(text.toString()).entrySet()) {
-                    if (e.getKey() < 1 || e.getKey() > songs.size()) continue;
-                    Talk t = songs.get(e.getKey() - 1);
-                    String s = TasteLogic.sourced(e.getValue(), sure);
-                    if (s != null && !TasteLogic.same(s, told.getOrDefault(t.song.id, ""))) r.put(t, s);
-                }
-                return r;
-            } catch (Exception e) {
-                String w = String.valueOf(e.getMessage());
-                how = w.startsWith("HTTP ") ? w : e.getClass().getSimpleName();
-                if (w.startsWith("HTTP 4")) { // not for this key: asked again tomorrow
-                    TasteLogic.Quota q = w.startsWith("HTTP 429") && e instanceof Lyrics.Refused ? TasteLogic.Quota.of(((Lyrics.Refused) e).body, now) : null;
-                    jf.prefs.edit().putLong("djWeb+" + m, q != null && !q.id.isEmpty() ? q.from : now + 86_400_000L).apply();
-                }
-            } finally { Log.i("ffdj", "web " + m + " " + (System.currentTimeMillis() - now) + " ms " + how + ", facts " + r.size()); }
+    /** The block that plays has its words and sound; stories written meanwhile replace those of songs still to come. Only with the own voice: another request to Gemini for the sound is not worth it, the next time they are there. */
+    private void better(List<Talk> l, Set<String> open, Map<String, String> before) {
+        List<TasteLogic.DjSong> songs = new ArrayList<>();
+        for (Talk t : l) if (open.contains(t.song.id)) songs.add(t.song);
+        final int g = l.get(0).gen;
+        Map<String, String> told = home.stories(songs, true, () -> g == generation && System.currentTimeMillis() - skippedAt > 20_000, this::write, new HashSet<>());
+        for (Talk t : l) {
+            String s = told.get(t.song.id);
+            if (s == null || s.equals(before.get(t.song.id)) || g != generation || t.fixed) continue;
+            String text = TasteLogic.framed(TasteLogic.speakable(s), t.song, Taste.today(), bag);
+            DjVoice.Clip c = voice() && t.round.by == 3 ? voice.own(s, home, home.voice(), true, () -> g == generation && !t.fixed) : null;
+            if (c != null || !voice()) main.post(() -> { if (!t.fixed) { t.word(text, s); t.clip = c; t.ready = true; } });
         }
-        return r;
-    }
-
-    /** What was told about a song before, by id: the same fact does not come twice. */
-    private Map<String, String> told() {
-        Map<String, String> r = new HashMap<>();
-        try {
-            JSONObject o = new JSONObject(jf.prefs.getString("djTold", "{}"));
-            for (java.util.Iterator<String> i = o.keys(); i.hasNext(); ) { String k = i.next(); r.put(k, o.optString(k)); }
-        } catch (Exception ignored) {}
-        return r;
-    }
-
-    private void tellOnce(String id, String s) {
-        try {
-            JSONObject o = new JSONObject(jf.prefs.getString("djTold", "{}"));
-            o.remove(id); // goes to the end
-            o.put(id, s);
-            while (o.length() > 300) o.remove(o.keys().next());
-            jf.prefs.edit().putString("djTold", o.toString()).apply();
-        } catch (Exception ignored) {}
-    }
-
-    /** A short part of what the library says about the album, else the artist, of every song that gets words; by song id. */
-    private Map<String, String> about(Talk t) {
-        Map<String, String> r = new HashMap<>(), text = new HashMap<>();
-        List<AudioPlayer.Track> l = new ArrayList<>();
-        l.add(t.tracks.get(0));
-        for (Talk n : t.notes) l.add(n.tracks.get(0));
-        Set<String> ids = new HashSet<>();
-        for (AudioPlayer.Track x : l) for (String id : sources(x.raw)) if (!id.isEmpty()) ids.add(id);
-        if (ids.isEmpty()) return r;
-        try {
-            for (JSONObject o : api.list("/Items?userId=" + user + "&Ids=" + String.join(",", ids) + "&Fields=Overview&EnableImages=false")) {
-                String s = TasteLogic.cut(o.optString("Overview").replaceAll("<[^>]*>", " "), 400);
-                if (s.length() > 60) text.put(o.optString("Id"), s);
-            }
-        } catch (Exception ignored) {}
-        for (AudioPlayer.Track x : l) for (String id : sources(x.raw)) if (text.containsKey(id)) { r.put(x.id(), text.get(id)); break; }
-        return r;
-    }
-
-    private static String[] sources(JSONObject track) {
-        JSONArray a = track == null ? null : track.optJSONArray("ArtistItems");
-        return new String[] {track == null ? "" : track.optString("AlbumId"), a == null || a.optJSONObject(0) == null ? "" : a.optJSONObject(0).optString("Id")};
     }
 
     private static List<String> strings(JSONArray a) {
@@ -885,22 +810,28 @@ final class Dj implements AudioPlayer.Listener {
 
     // ------------------------------------------------------------------ talking
 
-    /** Words and sound of a block (talk thread). `urgent`: its music plays already, so no time for other words, and only the announcement. */
-    private void prepare(Talk t, boolean urgent) {
-        if (!urgent) words(t, true);
-        List<Talk> l = new ArrayList<>(Collections.singletonList(t));
-        if (!urgent) l.addAll(t.notes);
-        voiced(l, urgent);
-    }
-
-    /** The sound of several texts, all in one request. */
+    /** The sound of several texts, all in one request. `urgent`: the music plays already. */
     private void voiced(List<Talk> l, boolean urgent) {
         if (l.isEmpty() || l.get(0).gen != generation) return;
         List<String> texts = new ArrayList<>();
         for (Talk t : l) texts.add(t.text);
         final int g = l.get(0).gen;
         final Talk round = l.get(0).round;
-        DjVoice.Clip[] c = voice() && round.by != 2 ? voice.gemini(texts, sound(), key(), urgent, () -> g == generation) : new DjVoice.Clip[l.size()];
+        if (voice() && (round.by == 3 || round.by == 0 && DjVoice.own(jf.prefs))) {
+            String v = home.voice();
+            if (!v.isEmpty() || round.by == 3) {
+                round.by = 3; // nobody else speaks beside it, what it has not spoken in time gets a fixed sentence of its own (say)
+                for (Talk t : l) {
+                    DjVoice.Clip x = urgent || v.isEmpty() ? null : voice.own(t.sound(), home, v, false, () -> g == generation && !t.fixed);
+                    t.why = v.isEmpty() ? "own gone" : voice.state;
+                    if (x != null || urgent || v.isEmpty()) done(t, x);
+                    else brain.execute(() -> done(t, voice.own(t.sound(), home, v, true, () -> g == generation && !t.fixed)));
+                }
+                return;
+            }
+        }
+        boolean calm = System.currentTimeMillis() - skippedAt > 20_000;
+        DjVoice.Clip[] c = voice() && round.by != 2 ? voice.gemini(texts, sound(), calm ? key() : "", urgent, () -> g == generation) : new DjVoice.Clip[l.size()];
         for (DjVoice.Clip x : c) if (x != null) round.by = 1;
         String why = !voice() ? "voice off" : round.by == 2 ? "round has the device" : voice.state;
         for (int i = 0; i < c.length; i++) {
@@ -912,6 +843,9 @@ final class Dj implements AudioPlayer.Listener {
             done(l.get(i), c[i]);
         }
     }
+
+    /** Whether the own voice speaks here, and so no other one. */
+    private boolean owned(Talk t) { return voice() && (t.round.by == 3 || t.round.by == 0 && DjVoice.own(jf.prefs) && !home.speaks().isEmpty()); }
 
     private void done(Talk t, DjVoice.Clip c) {
         main.post(() -> {
@@ -932,18 +866,33 @@ final class Dj implements AudioPlayer.Listener {
     /** Main thread, as the first song of `t` begins. */
     private void say(Talk t) {
         if (t.song != null && System.currentTimeMillis() - t.made > OLD_MS) { // made before a long pause: the time of day in it is wrong now
-            Talk n = new Talk(generation, t.tracks, "", "", TasteLogic.note(t.song, null, Taste.today(), bag), "");
-            now.execute(() -> prepare(n, true));
+            Talk n = new Talk(generation, t.tracks, "", TasteLogic.note(t.song, null, Taste.today(), bag));
+            now.execute(() -> voiced(Collections.singletonList(n), true));
             say(n);
             return;
         }
         title = t.title;
         show(t.fix());
-        if (t.fact) tellOnce(t.first(), t.text);
         if (!t.text.equals(said.isEmpty() ? "" : said.get(said.size() - 1))) said.add(t.text);
         if (said.size() > 6) said.remove(0);
         waiting = null;
         if (!voice()) return;
+        if (t.clip == null && owned(t)) { // its name is on the screen, and the same voice says something it has ready
+            String f = home.fixed(t.kind, bag);
+            if (f == null) { toast(t.text); return; }
+            now.execute(() -> {
+                DjVoice.Clip c = voice.own(f, home, home.speaks(), false, () -> t.gen == generation);
+                main.post(() -> {
+                    if (t.gen != generation || saying != null || ap.silent() || !t.first().equals(playingId())) return;
+                    if (c == null) { toast(t.text); return; }
+                    Log.i("ffdj", "say fixed: " + t.why);
+                    saying = t;
+                    ap.setSpeech(QUIET);
+                    sound(c, this::hush);
+                });
+            });
+            return;
+        }
         if (!t.ready) { // the voice is not there yet: the text is, and has to do when it takes too long
             waiting = t;
             main.postDelayed(() -> { if (waiting == t) { waiting = null; Log.i("ffdj", "say text only: late"); toast(t.text); } }, TOO_LATE_MS);

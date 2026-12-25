@@ -34,13 +34,36 @@ final class DjVoice {
         int ms() { return levels.length * AudioLogic.LEVEL_MS; }
     }
 
-    /** Which voice speaks (index into SOUNDS); all female, the first is the one the user asked for: low, smoky, calm. */
-    static final String SOUND = "djSound";
+    /** Which voice speaks: OWN = the user's own service, free and the usual one where it can speak, else an index into SOUNDS (Gemini, all female, the first low and calm). */
+    private static final String SOUND = "djSound2", OLD = "djSound";
+    private static final int OWN = -1;
     static final String[] SOUNDS = {"Laomedeia", "Pulcherrima", "Gacrux", "Despina", "Kore", "Sulafat"}, SOUND_NAMES = {"Tief und sanft", "Femme fatale", "Tief und rauchig", "Samtig", "Klar und fest", "Warm"};
     private static final String STYLE = "confident, charismatic radio host, clear full voice, slightly low pitch, lively and upbeat pace, a little playful";
     private static final String[] MODELS = {"gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"}; // the quicker one first
     private static final int KEEP = 40;
+    static final int MAX_SOUND = 8 << 20; // 600 characters in the service's voice are about 4 MB
     private static final String GAP = "\n<short pause> <short pause> <short pause>\n"; // between two texts of one request
+
+    static boolean own(android.content.SharedPreferences p) { return p.getInt(SOUND, OWN) == OWN; }
+
+    /** Index into SOUNDS: Gemini's voice, also where the own one was chosen but cannot speak. */
+    static int gemini(android.content.SharedPreferences p) { int v = p.getInt(SOUND, OWN); return Math.max(0, Math.min(SOUNDS.length - 1, v == OWN ? p.getInt(OLD, 0) : v)); }
+
+    static String label(android.content.SharedPreferences p) { return own(p) && DjHome.seen(p) ? OWN_NAME : SOUND_NAMES[gemini(p)]; }
+
+    static void choose(android.content.SharedPreferences p, String label) {
+        int i = Arrays.asList(SOUND_NAMES).indexOf(label);
+        p.edit().putInt(SOUND, i < 0 ? OWN : i).apply();
+    }
+
+    /** What the settings offer. */
+    static List<String> labels(android.content.SharedPreferences p) {
+        List<String> l = new ArrayList<>(Arrays.asList(SOUND_NAMES));
+        if (DjHome.seen(p)) l.add(0, OWN_NAME);
+        return l;
+    }
+
+    private static final String OWN_NAME = "Eigene Stimme (kostenlos)";
 
     private final Context app;
     private final File dir;
@@ -118,6 +141,30 @@ final class DjVoice {
         return out;
     }
 
+    private final java.util.concurrent.locks.ReentrantLock turn = new java.util.concurrent.locks.ReentrantLock(true); // the service speaks one text at a time; fair, so that the song that plays now gets its turn
+
+    /** One text in the voice of the user's own service (`version` from DjHome.voice()), or null. `wait`: asks again until it is spoken or no longer `wanted`. */
+    Clip own(String text, DjHome home, String version, boolean wait, java.util.function.BooleanSupplier wanted) {
+        File f = file(version, text);
+        Clip c = load(f);
+        if (c != null) { c.by = "own (kept)"; return c; }
+        long end = android.os.SystemClock.elapsedRealtime() + 1_200_000; // nothing waits longer than a few songs
+        while (wanted.getAsBoolean() && android.os.SystemClock.elapsedRealtime() < end) {
+            try {
+                c = store(f, home.say(text));
+                if (c != null) c.by = "own"; else state = "own unusable";
+                return c;
+            } catch (Exception e) {
+                String m = String.valueOf(e.getMessage());
+                state = "own " + (m.startsWith("HTTP ") ? m : e.getClass().getSimpleName()); // no address
+                boolean later = m.equals("HTTP 202") || m.equals("HTTP 429");
+                if (!later || !wait) { if (!later) Log.i("ffdj", "voice=" + state); return null; }
+            }
+            try { Thread.sleep(5000); } catch (InterruptedException e) { return null; }
+        }
+        return null;
+    }
+
     private File file(String sound, String text) { return new File(dir, Img.sha1(sound + STYLE + text) + ".wav"); }
 
     private long from(String model, String key) { return Img.sha1(key).equals(marks.getString("key", "")) ? marks.getLong(model, 0) : 0; }
@@ -142,7 +189,7 @@ final class DjVoice {
     }
 
     private Clip load(File f) {
-        if (!f.isFile() || f.length() > Lyrics.MAX_BYTES) return null;
+        if (!f.isFile() || f.length() > MAX_SOUND) return null;
         try {
             float[] l = AudioLogic.speech(bytes(f));
             f.setLastModified(System.currentTimeMillis()); // still in use: the oldest go first
@@ -151,7 +198,7 @@ final class DjVoice {
     }
 
     private static byte[] bytes(File f) throws Exception {
-        byte[] b = new byte[(int) Math.min(f.length(), Lyrics.MAX_BYTES)];
+        byte[] b = new byte[(int) Math.min(f.length(), MAX_SOUND)];
         try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) { in.readFully(b); }
         return b;
     }

@@ -16,6 +16,39 @@ const Voice = {
     Taste.write('voice-holds', {...h, told: one.from});
     return one.day ? `Die KI-Stimme hat für heute ihr Gratis-Kontingent verbraucht, ab ${new Date(one.from).toLocaleTimeString('de', {hour: '2-digit', minute: '2-digit'})} Uhr wieder.` : 'Google nimmt den Gemini-Schlüssel für die KI-Stimme gerade nicht an.';
   },
+  offer: {},
+  /** Which voice the user's own service has, '' for none (or when Gemini's is chosen). A yes holds ten minutes, a no one minute. Only out of reach: the
+   *  last answer holds for a day, the listener does not hear somebody else meanwhile. */
+  async offered() {
+    if (opt('djVoice') !== 'own') return '';
+    if (this.offer.base === Ext.base && Date.now() < this.offer.until) return this.offer.voice;
+    const base = Ext.base, last = Taste.read('dj-own', {}); // {v, at}
+    const o = await Ext.json('/api/stimme').catch(e => e.status === 403 || e.status === 404 ? {} : null), voice = o ? o.bereit ? String(o.stimme) : '' : Date.now() - last.at < 864e5 ? last.v : '';
+    if (o) Taste.write('dj-own', {v: voice, at: Date.now()});
+    this.offer = {base, voice, lines: (o || {}).saetze || {}, until: Date.now() + (voice ? 600000 : 60000)};
+    if (voice && !S.djOwnSeen) { S.djOwnSeen = true; save(); }
+    return voice;
+  },
+  /** A sentence without names that the own voice can say at once, '' for none. */
+  fixed(cue, of) { const l = cue && (this.offer.lines || {})[cue]; return l && l.length ? of('own ' + cue, ...l) : ''; },
+  /** One text in that voice, or null. It takes longer than the sound lasts: `wait` asks again until it is spoken or no longer `wanted`. */
+  async own(text, wait, wanted) {
+    const id = 'own' + this.offer.voice + text;
+    if (this.made.has(id)) return this.made.get(id);
+    for (const end = Date.now() + 12e5; wanted() && Date.now() < end;) { // nothing waits longer than a few songs
+      try {
+        const r = await Ext.ask('/api/stimme', {method: 'POST', body: {text}, wait: 30000});
+        if (r.status !== 202) {
+          const b = await this.audio().decodeAudioData(await r.arrayBuffer());
+          return this.keep(id, {buf: b, ms: b.duration * 1000, top: Logic.peak(b.getChannelData(0), Math.round(b.sampleRate * .04))});
+        }
+      } catch (e) { if (e.status !== 429) { console.warn('DJ own voice', e.status || e.name); return null; } }
+      if (!wait) return null;
+      await new Promise(ok => setTimeout(ok, 5000));
+    }
+    return null;
+  },
+  keep(id, clip) { this.made.set(id, clip); while (this.made.size > 16) this.made.delete(this.made.keys().next().value); return clip; },
   /**
    * Sentences as sound, all in one request, because only about ten a day and model are free; null for each without one (no key, quota,
    * refused, too slow, not to be cut). `urgent`: the music already plays, so no waiting for the next minute.
@@ -45,9 +78,8 @@ const Voice = {
           open.forEach((k, n) => {
             const step = Math.round(buf.sampleRate * DjLogic.STEP / 1000), part = data.slice(at[n][0] * step, at[n][1] * step), b = this.audio().createBuffer(1, part.length, buf.sampleRate);
             b.copyToChannel(part, 0);
-            this.made.set(id(texts[k]), out[k] = {buf: b, ms: b.duration * 1000, top: Logic.peak(part, Math.round(b.sampleRate * .04))});
+            out[k] = this.keep(id(texts[k]), {buf: b, ms: b.duration * 1000, top: Logic.peak(part, Math.round(b.sampleRate * .04))});
           });
-          while (this.made.size > 40) this.made.delete(this.made.keys().next().value);
           return out;
         } catch (e) {
           const no = e.status === 401 || e.status === 403 || e.end;

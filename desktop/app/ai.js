@@ -23,15 +23,15 @@ async function geminiAsk(model, prompt, schema, {timeout = 40000, web = false, p
 /** Someone is waiting (advisor, question, DJ): small model without long thinking first, further ones join after 2 s (geminiQuick in Lyrics.java). */
 const QUICK = [['gemini-3.1-flash-lite', 'minimal'], ['gemini-3.6-flash', 'minimal'], ['gemini-flash-latest', 'low']];
 /**
- * One answer. `quick`: see above. Else the models one after the other, the good one first (at once would multiply the quota use).
+ * One answer. `quick`: see above. `most`, `next` and `may` (asked before each request) keep a caller to few of them. Else the models one after the other, the good one first (at once would multiply the quota use).
  * After a 429 it waits and goes round again, once per entry of `waits`.
  */
-async function askGemini(prompt, schema, {quick = false, timeout, waits = [], signal, stop = () => !!signal && signal.aborted} = {}) {
+async function askGemini(prompt, schema, {quick = false, most = 3, next = 2000, may = () => true, timeout, waits = [], signal, stop = () => !!signal && signal.aborted} = {}) {
   for (let round = 0; ; round++) {
     let last, limit = false;
     if (quick) try {
       if (stop()) throw Error('stopped');
-      return await Logic.firstGood(QUICK.map(([m, think]) => s => geminiAsk(m, prompt, schema, {timeout, think, signal: s})), 2000, signal);
+      return await Logic.firstGood(QUICK.slice(0, most).map(([m, think]) => async s => { if (!may()) throw Error('limit'); return geminiAsk(m, prompt, schema, {timeout, think, signal: s}); }), next, signal);
     } catch (e) { if (e.status !== 429) throw e; limit = true; last = e; }
     else for (const m of ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite']) {
       if (stop()) throw Error('stopped');

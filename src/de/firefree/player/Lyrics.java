@@ -390,9 +390,13 @@ final class Lyrics {
     }
 
     /** For someone who waits for the answer: hardly any thinking, the fastest model first, the next one joins in after a moment. */
-    static String geminiQuick(String prompt, org.json.JSONObject schema, String key, int maxMs) throws Exception {
+    static String geminiQuick(String prompt, org.json.JSONObject schema, String key, int maxMs) throws Exception { return geminiQuick(prompt, schema, key, maxMs, 3, 2000, () -> true); }
+
+    /** With at most `models` of them, the next after `wait` ms; `may` is asked before each request. */
+    static String geminiQuick(String prompt, org.json.JSONObject schema, String key, int maxMs, int models, int wait, java.util.function.BooleanSupplier may) throws Exception {
         List<java.util.concurrent.Callable<String>> tries = new ArrayList<>();
-        for (String m : new String[] {"gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"}) tries.add(() -> {
+        for (String m : java.util.Arrays.asList("gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-flash-latest").subList(0, models)) tries.add(() -> {
+            if (!may.getAsBoolean()) throw new java.io.IOException("limit");
             long t = System.currentTimeMillis();
             try {
                 String a = geminiAsk(prompt, schema, key, m, false, maxMs, m.endsWith("-latest") ? "low" : "minimal"); // the newest one knows no "minimal"
@@ -404,7 +408,7 @@ final class Lyrics {
                 throw e;
             }
         });
-        return first(tries, 2000, maxMs);
+        return first(tries, wait, maxMs);
     }
 
     private static String geminiAsk(String prompt, org.json.JSONObject schema, String key, String model, boolean web, int readMs, String think) throws Exception {
@@ -420,15 +424,6 @@ final class Lyrics {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
         return sb.toString();
-    }
-
-    /** Asks with web search and returns the first candidate with its groundingMetadata. Plain text: 2.5 has no schema beside a tool. */
-    static org.json.JSONObject geminiWeb(String prompt, String key, String model, int readMs) throws Exception {
-        org.json.JSONObject req = new org.json.JSONObject()
-                .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
-                .put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
-        return new org.json.JSONObject(post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(),
-                "application/json; charset=UTF-8", key, readMs)).getJSONArray("candidates").getJSONObject(0);
     }
 
     /** `text` spoken by a Gemini speech model: a WAV file (24 kHz, mono, 16 bit). `text` is read word for word, `style` says how. */

@@ -89,7 +89,7 @@ if (speech) speech.getVoices(); // loads them
 const Dj = {
   OLD: 72e5, s: null, text: '', at0: 0, said: 0, speaking: false, quick: 0, asking: 0, // s: the running session; a new direction is a new one, so whatever is still on its way is dropped
   of: DjLogic.bag(),
-  session(more) { return this.s = {w: null, last: null, wish: '', step: 0, used: -1, fresh: false, replied: false, talked: [], lines: [], n: 0, played: new Set(), started: false, loading: true, next: null, notes: new Map(), ...more}; },
+  session(more) { return this.s = {w: null, last: null, wish: '', step: 0, used: -1, fresh: false, replied: false, talked: [], n: 0, played: new Set(), started: false, loading: true, next: null, notes: new Map(), ...more}; },
   show(t, pending) { this.text = t; this.at0 = Date.now(); this.pending = !!pending; }, // pending: he is still looking
   play(tracks) { this.starting = true; try { Music.start(tracks, 0); } finally { this.starting = false; } },
 
@@ -97,6 +97,7 @@ const Dj = {
     const s = this.session();
     this.show(this.of('start', 'Einen Moment, ich suche dir etwas zusammen.', 'Gleich geht es los.', 'Moment, ich blättere kurz durch deine Sammlung.'), true);
     const b = await this.choose(s, {hello: DjLogic.hello(Taste.part(), this.of)});
+    if (b) b.cue = ['morgen', 'tag', 'abend', 'nacht'][Taste.part()];
     this.begin(s, b);
     this.library().catch(() => {}); // so that the first wish needs no time for it
   },
@@ -109,8 +110,8 @@ const Dj = {
     this.quick = 0; s.title = b.title; s.next = null;
     this.play(b.tracks); s.started = true; s.at = b.id; b.used = true;
     s.notes = new Map(b.notes.map(n => [n.song.id, n]));
-    this.say(b.line, undefined, null, b.round);
-    if (b.notes.length) this.words(s, b, false).then(() => this.sound(s, b.notes));
+    this.say(b.line, undefined, null, b.round, b.tracks, b.cue);
+    if (b.notes.length) this.playing(s, b.notes);
     this.song();
   },
 
@@ -171,7 +172,7 @@ const Dj = {
     old.talked = [...old.talked, DjLogic.exchange(text, r)].slice(-3);
     if (old.started && !r.music) { this.chat(r.none ? r.reply + ' Ich lasse es solange weiterlaufen.' : r.reply); if (!DjLogic.empty(r.wish)) this.after(a, text, r.wish, true); return; }
     this.hush();
-    const s = this.session({started: old.started, played: old.played, talked: old.talked, lines: old.lines, n: old.n, ...this.adopt(old, text, r.wish, true, !!r.reply)});
+    const s = this.session({started: old.started, played: old.played, talked: old.talked, n: old.n, ...this.adopt(old, text, r.wish, true, !!r.reply)});
     this.pending = true;
     this.begin(s, await this.choose(s, {hello: r.reply && r.reply + ' '}));
   },
@@ -207,7 +208,7 @@ const Dj = {
   song() {
     const s = this.s;
     if (!s) return;
-    if (this.skipped) this.quick++; // two in one block, not only in a row
+    if (this.skipped) { this.quick++; this.pressed = Date.now(); } // two in one block, not only in a row
     this.skipped = false;
     if (this.quick >= 2 && s.started && !s.loading) return void this.other(true);
     if (!s.started) { if (!this.starting && !this.pending) this.end(); return; } // another song was chosen while it was loading
@@ -215,10 +216,10 @@ const Dj = {
     const id = Music.t.Id, up = Music.list.slice(Music.pos + 1), note = s.notes.get(id);
     if (id !== s.at) { if (s.at && this.speaking) this.hush(); s.at = id; if (note) s.notes.delete(id); } // the words belonged to the song before
     else if (!Music.ended && !(s.next && s.next.id === id)) return this.fill(s, up);
-    if (s.next && id === s.next.id && !Music.ended) { const b = s.next; s.next = null; b.used = true; s.title = b.title; this.quick = 0; if (Date.now() - b.made > this.OLD) this.say(DjLogic.note(b.song, null, Taste.day(), this.of)); else this.say(b.line, b.clip, null, b.round); }
+    if (s.next && id === s.next.id && !Music.ended) { const b = s.next; s.next = null; b.used = true; s.title = b.title; this.quick = 0; if (Date.now() - b.made > this.OLD) this.say(DjLogic.note(b.song, null, Taste.day(), this.of), undefined, null, undefined, b.tracks); else this.say(b.line, b.clip, null, b.round, b.tracks); }
     else {
       if (s.next && !up.some(t => t.Id === s.next.id)) s.next = null; // taken out of the queue or skipped past
-      if (note && !Music.ended && !this.pending) { if (Date.now() - note.made > this.OLD) note.text = DjLogic.note(note.song, null, Taste.day(), this.of), note.clip = null, note.fact = false; this.say(note.text, note.clip, note, note.round); }
+      if (note && !Music.ended && !this.pending) { if (Date.now() - note.made > this.OLD) note.text = DjLogic.note(note.song, null, Taste.day(), this.of), note.clip = null; this.say(note.text, note.clip, note, note.round); }
     }
     this.fill(s, up);
   },
@@ -238,7 +239,7 @@ const Dj = {
   async later(s, b) {
     s.next = b;
     for (const n of b.notes) s.notes.set(n.song.id, n);
-    await this.words(s, b, true);
+    await this.words(s, [b, ...b.notes]);
     this.sound(s, [b, ...b.notes]);
   },
   /** "Mehr davon": the next block stays with the theme of this one. */
@@ -260,7 +261,7 @@ const Dj = {
     const old = this.s;
     if (!old || !old.started) return;
     this.asking++;
-    const s = this.session({started: true, played: old.played, lines: old.lines, talked: old.talked, n: old.n + 1}), away = new Set((Music.t.Genres || []));
+    const s = this.session({started: true, played: old.played, talked: old.talked, n: old.n + 1}), away = new Set((Music.t.Genres || []));
     this.quick = 0; this.hush(); this.show(skipped ? 'Okay, nicht deins. Ich suche etwas anderes.' : this.of('turntext', 'Alles klar, andere Richtung.', 'Gut, etwas anderes.', 'Dann biegen wir ab.'), true);
     this.begin(s, await this.choose(s, {away, hello: DjLogic.lead(skipped ? 'skipped' : 'other', this.of)}));
   },
@@ -290,8 +291,7 @@ const Dj = {
   block(s, kind, tracks, lead) {
     const songs = tracks.map(DjLogic.song), part = Taste.part(), day = Taste.day();
     const round = {by: 0}, made = Date.now(); // by: 1 = Gemini speaks, 2 = the device; a round stays with one voice
-    return {id: tracks[0].Id, round, made, tracks, song: songs[0], lead, title: DjLogic.title(kind, songs, part), line: DjLogic.speakable(lead + DjLogic.announce(kind, songs, part, day, this.of)),
-      facts: DjLogic.facts(kind, songs, part, day, s.wish) + (kind === DjLogic.WISH ? DjLogic.basis(s.w, s.step) : ''),
+    return {id: tracks[0].Id, round, made, tracks, song: songs[0], title: DjLogic.title(kind, songs, part), line: DjLogic.speakable(lead + DjLogic.announce(kind, songs, part, day, this.of)),
       notes: DjLogic.told(opt('djTells'), songs.length).map(i => ({round, made, song: songs[i], track: tracks[i], text: DjLogic.note(songs[i], songs[i - 1], day, this.of)}))};
   },
   /** The next block, or null when the server does not answer. Six to eight songs: all that is said in it costs one speech request, and few are free. */
@@ -328,8 +328,9 @@ const Dj = {
       }
       if (!got.length) return null;
       got.forEach(t => s.played.add(t.Id));
+      const cue = s.fresh && found && s.w && DjLogic.steps(s.w).indexOf(s.step) === 0 ? 'wunsch' : 'weiter'; // the occasion, for a fixed sentence of the own voice
       s.fresh = false; s.n++;
-      return this.block(s, found ? DjLogic.WISH : themed ? theme : DjLogic.MIXED, got, lead);
+      return {cue, ...this.block(s, found ? DjLogic.WISH : themed ? theme : DjLogic.MIXED, got, lead)};
     } catch (e) { console.warn('DJ', e.message); return null; }
   },
 
@@ -339,117 +340,110 @@ const Dj = {
       const liked = await Taste.liked().then(l => l.map(DjLogic.song), () => []), o = G.object({art: {type: 'STRING', enum: ['musik', 'frage', 'plauderei', 'steuerung']}, aktion: G.string, antwort: G.string, vorbild: G.string, vorbild_ist_kuenstler: G.boolean, nur_diese: G.boolean, lieblinge: G.boolean,
         kuenstler: G.array(G.string), aehnliche: G.array(G.string), genres: G.array(G.string), ohne: G.array(G.string), von: G.integer, bis: G.integer});
       o.required = ['art', 'antwort'];
-      return DjLogic.answer(await askGemini(DjLogic.question(text, s.talked, here, Taste.part(), Taste.day(), DjLogic.ranked(genres, liked, false, 80), DjLogic.ranked(artists, liked, true, 250)), o, {quick: true, timeout: 6000}), genres, artists);
+      return DjLogic.answer(await askGemini(DjLogic.question(text, s.talked, here, Taste.part(), Taste.day(), DjLogic.ranked(genres, liked, false, 80), DjLogic.ranked(artists, liked, true, 250)), o, {quick: true, timeout: 6000, most: 2, next: 3500, may: () => this.may()}), genres, artists);
     } catch { return null; }
   },
-  /**
-   * The words of a block by Gemini: its announcement (`whole`) and the sentences to the other songs, all in one request, one more with web
-   * search where the key may do that. What is missing, repeats itself or does not follow from the data stays as it is.
-   */
-  async words(s, b, whole) {
-    if (!S.gemini || s !== this.s || !whole && !b.notes.length) return;
-    try {
-      const old = Taste.read('dj-told', {}), first = whole && opt('djTells') === 0 ? [b] : [], about = await this.about([b.tracks[0], ...b.notes.map(n => n.track)]), web = await this.web([...first, ...b.notes], old);
-      const before = [...s.lines], put = (x, k, text, fact) => { if (!x.used) { x[k] = text; x.fact = fact; } before.push(text); };
-      const open = b.notes.filter(n => { const f = web.get(n); if (f) put(n, 'text', f, true); return !f; });
-      if (!whole && !open.length) return;
-      const list = open.map((n, i) => DjLogic.item(i + 1, DjLogic.line(n.song, Taste.day()), about.get(n.song.id) || '', old[n.song.id] || '')).join(''), last = before.slice(-6), shape = {};
-      let extra = '', angle = '', prompt;
-      if (whole) {
-        const fact = web.get(b) || '', story = about.get(b.song.id) || '';
-        shape.ansage = G.string; angle = DjLogic.angle(!!(story || fact), this.of);
-        extra = fact ? '\nBelegter Fakt zum ersten Lied, bau ihn ein: ' + fact : angle === DjLogic.STORY ? '\nHintergrund zum ersten Lied (Auszug): ' + story : '';
-        prompt = DjLogic.wording(b.facts, extra, b.lead, angle, last);
-      } else prompt = DjLogic.wording(b.facts, '', '', '', last) + '\nDie Ansage gibt es schon, es fehlen nur die Sätze zu den Liedern.';
-      if (open.length) { shape.lieder = G.array(G.object({nr: G.integer, satz: G.string})); prompt += DjLogic.notes(list); }
-      let o = null;
-      for (const m of ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash']) { // one after the other: nobody waits, and the free requests are few
-        try { o = await geminiAsk(m, prompt, G.object(shape), {timeout: 30000}); break; } catch (e) { if (e.end || e.status === 403) return; }
-      }
-      if (!o) return;
-      const said = whole && DjLogic.checked(String(o.ansage || ''), b.facts + extra + b.lead);
-      if (said && !DjLogic.repeats(said, before)) put(b, 'line', said, web.has(b) || angle === DjLogic.STORY);
-      for (const x of Array.isArray(o.lieder) ? o.lieder : []) {
-        const n = open[(x && x.nr) - 1];
-        if (!n) continue;
-        const story = about.get(n.song.id) || '', t = DjLogic.remark(String(x.satz || '')), ok = t && DjLogic.checked(t, DjLogic.line(n.song, Taste.day()) + story); // only the numbers of this very song
-        if (ok && !DjLogic.repeats(ok, before) && !DjLogic.same(ok, old[n.song.id] || '')) put(n, 'text', ok, !!story);
-      }
-    } catch (e) { console.warn('DJ words', e.message); }
+  /** Whether one more request may go to Gemini (DjLogic.asked), and counts it. */
+  may(most) { const l = DjLogic.asked(Taste.read('dj-asks', []), Date.now(), most); if (l) { Taste.write('dj-asks', l); Taste.write('dj-asked', Taste.read('dj-asked', 0) + 1); } return !!l; }, // dj-asked: the service counts them too
+  /** The stories the user's own service knows take the place of the library's sentences; the first song's comes after the announcement of its block. */
+  async words(s, l, missing, ask) {
+    if (s !== this.s) return;
+    l = l.filter(x => !x.tracks || opt('djTells') === 0);
+    if (!l.length) return;
+    const told = await Stories.get(l.map(x => x.song), () => s === this.s && !this.hurried(), missing, ask);
+    for (const x of l) {
+      const t = told[x.song.id] && DjLogic.speakable(told[x.song.id]);
+      if (!t || x.used || x.tracks && x.line.length + t.length >= 480) continue;
+      x.sound = told[x.song.id]; // the own voice says only the story, which the service has spoken ahead
+      if (!x.tracks) x.text = DjLogic.framed(t, x.song, Taste.day(), this.of);
+      else x.line += ' ' + t; // more has no room on a phone
+    }
   },
-  /** Facts from the web, each with a source; empty when the key may not search. */
-  async web(songs, old) {
-    const r = new Map();
-    if (!songs.length) return r;
-    const list = songs.map(({song: x}, i) => DjLogic.item(i + 1, x.title.slice(0, 80) + ' | ' + x.artist.slice(0, 60), '', old[x.id] || '')).join('');
-    for (const m of ['gemini-flash-latest', 'gemini-2.5-flash-lite']) { // the second is the only one with free search (December 2026), and only for keys that used 2.5 before
-      const off = Taste.read('dj-web', {});
-      if (Date.now() < (off[m] || 0)) continue;
-      try {
-        const {text, grounding: g} = await geminiAsk(m, DjLogic.research(list), null, {web: true, plain: true}), sure = ((g || {}).groundingSupports || []).filter(x => (x.groundingChunkIndices || []).length && x.segment).map(x => x.segment.text || '');
-        for (const [nr, line] of DjLogic.numbered(text)) { const n = songs[nr - 1], t = n && DjLogic.sourced(line, sure); if (t && !DjLogic.same(t, old[n.song.id] || '')) r.set(n, t); }
-        return r;
-      } catch (e) {
-        if (!(e.status >= 400 && e.status < 500)) continue;
-        const q = e.status === 429 && DjLogic.quota(e.body || '', Date.now());
-        Taste.write('dj-web', {...off, [m]: q && q.id ? q.from : Date.now() + 864e5}); // not for this key: asked again tomorrow
+  /** The block that plays: words and sound of what is there at once; stories written meanwhile replace those of songs still to come. Only with the own
+   *  voice: another request to Gemini for the sound is not worth it, the next time they are there. */
+  async playing(s, l) {
+    const missing = [];
+    await this.words(s, l, missing, false);
+    await this.sound(s, l);
+    if (!missing.length || !Stories.free()) return;
+    const on = () => s === this.s && !this.hurried(), told = await Stories.get(l.filter(x => missing.includes(x.song.id)).map(x => x.song), on);
+    for (const x of l) {
+      const t = told[x.song.id] && DjLogic.speakable(told[x.song.id]);
+      if (!t || x.used || s !== this.s || x.text.includes(t)) continue;
+      const text = DjLogic.framed(t, x.song, Taste.day(), this.of), clip = x.round.by === 3 ? await Voice.own(told[x.song.id], true, () => this.coming(s, x)) : null;
+      if (!x.used && (clip || S.djSilent)) { x.text = text; x.clip = clip; x.sound = told[x.song.id]; }
+    }
+  },
+  /** The sound of what waits: by the user's own service, else by Gemini, all in one request; it is spoken when its song starts. */
+  async sound(s, l) {
+    if (s !== this.s || S.djSilent || !DUCKS) return;
+    l = l.filter(x => !x.used);
+    if (!l.length) return;
+    const round = l[0].round;
+    if (round.by === 3 || !round.by && await Voice.offered()) {
+      round.by = 3; // nobody else speaks beside it, what it has not spoken in time gets a fixed sentence of its own (say)
+      for (const x of l) {
+        const text = x.sound || x.line || x.text, on = () => this.coming(s, x);
+        x.clip = await Voice.own(text, false, on);
+        if (!x.clip) Voice.own(text, true, on).then(c => { if (on()) x.clip = c; });
       }
     }
-    return r;
-  },
-  /** A short part of what the library says about the album, else the artist, by song id. */
-  async about(tracks) {
-    const from = t => [t.AlbumId, ((t.ArtistItems || [])[0] || {}).Id].filter(Boolean), ids = [...new Set(tracks.flatMap(from))], r = new Map();
-    if (!ids.length) return r;
-    const text = new Map((await api(`/Items?userId=${S.user}&ids=${ids}&fields=Overview&enableImages=false`).then(x => x.Items, () => [])).map(i => [i.Id, String(i.Overview || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400)]));
-    for (const t of tracks) { const x = from(t).map(i => text.get(i)).find(x => x && x.length > 60); if (x) r.set(t.Id, x); }
-    return r;
-  },
-  /** The sound of what waits, all in one request; it is spoken when its song starts. */
-  async sound(s, l) {
-    if (s !== this.s || S.djSilent || !DUCKS || !S.gemini) return;
-    l = l.filter(x => !x.used);
-    if (!l.length || l[0].round.by === 2) return;
+    if (!S.gemini || round.by > 1 || s !== this.s || this.hurried()) return;
     const clips = await Voice.make(l.map(x => x.line || x.text), false, () => s === this.s);
     l.forEach((x, i) => { x.clip = clips[i]; });
   },
+  /** Whether this is still going to be said: not said yet, and its block neither pushed away nor replaced. */
+  coming: (s, x) => s === Dj.s && !x.used && (x.tracks ? s.next === x : s.notes.get(x.song.id) === x),
+  /** While somebody presses on, no request for a voice goes to Gemini. */
+  hurried() { return Date.now() - (this.pressed || 0) < 20000; },
+  /** One sentence at once, for a song that plays already. */
+  async now(text, tracks, round, wanted) {
+    return !S.gemini || round.by > 1 || this.hurried() ? null : (await Voice.make([text], true, wanted))[0];
+  },
 
-  // ---- voice: Gemini's (dj.js) with the user's key, else a German voice of the device itself (online voices would send the text away)
+  // ---- voice: the own service's or Gemini's with the user's key (dj.js), else a German voice of the device itself (online voices would send the text away)
   voice: () => DUCKS && speech && speech.getVoices().find(v => v.localService && /^de/i.test(v.lang)),
   /** `clip`: made ahead, null = there is none; undefined = still to be made. `note`: a word to a song, which is not talked into later. */
-  async say(text, clip, note, round = {by: 0}) {
+  async say(text, clip, note, round = {by: 0}, tracks, cue = note || tracks ? 'weiter' : '') {
     if (note) note.used = true;
     this.hush();
     this.show(text);
-    if (this.s) this.s.lines = [...this.s.lines, text].slice(-8);
-    if (note && note.fact) { const old = Taste.read('dj-told', {}); delete old[note.song.id]; old[note.song.id] = text; Taste.write('dj-told', Object.fromEntries(Object.entries(old).slice(-300))); }
     if (S.djSilent || Music.a.muted || sleep.back) return this.unspoken(text);
-    // Gemini may be slow: its sentence is shown meanwhile, after 13 s the device's voice has to do (TOO_LATE_MS in Dj.java)
+    // the voice may be slow: its sentence is shown meanwhile, after 13 s the device's voice has to do (TOO_LATE_MS in Dj.java)
     const n = this.said, song = Music.t && Music.t.Id;
     let late = false;
-    if (!clip && !note && round.by !== 2 && S.gemini && DUCKS) clip = await Promise.race([Voice.make([text], true, () => !late && n === this.said).then(l => l[0]), new Promise(ok => setTimeout(() => { late = true; ok(null); }, 13000))]);
+    if (!clip && DUCKS && (round.by === 3 || !round.by && await Voice.offered())) { // the name is on the screen, and the same voice says something it has ready
+      round.by = 3;
+      const f = n === this.said && Voice.fixed(cue, this.of);
+      if (f) clip = await Voice.own(f, false, () => n === this.said);
+    } else if (!clip && !note && round.by !== 2 && DUCKS) clip = await Promise.race([this.now(text, tracks, round, () => !late && n === this.said), new Promise(ok => setTimeout(() => { late = true; ok(null); }, 13000))]);
     if (n !== this.said) return; // something newer is being said, or nothing any more
     if (song !== (Music.t && Music.t.Id)) return this.unspoken(text); // its song is over
     if (clip) {
-      round.by = 1;
+      round.by = round.by || 1;
       this.duck(clip.ms + 3000);
       return Voice.play(clip, () => { if (n === this.said) this.loud(); });
     }
-    const v = round.by === 1 ? null : this.voice();
+    const v = round.by === 1 || round.by === 3 ? null : this.voice();
     if (!v) { const why = Voice.why(); this.unspoken(text); if (why) toast(why); return; }
     round.by = 2;
     const u = this.utter = new SpeechSynthesisUtterance(text);
     u.voice = v; u.lang = v.lang; this.at = 0;
     u.onboundary = e => { this.at = (e.charIndex + e.charLength || e.charIndex) / text.length; };
     u.onend = u.onerror = e => { if (e && e.error) console.warn('DJ voice', e.error); if (n === this.said) this.loud(); }; // a cancelled sentence must not turn the music up under a newer one
-    this.duck(25000);
+    this.duck(5000 + text.length * 120);
     speech.speak(u);
   },
   /** Without a voice the sentence is only shown; a short note when the DJ's page is not there. */
   unspoken(text) { if (location.hash !== '#/dj') toast(text); },
   /** Music down while he talks. The timer makes sure it comes up again, also when a voice never reports back. */
-  duck(most) { this.speaking = true; this.watch = setTimeout(() => this.loud(), most); Music.duck = .16; Music.level(); },
-  loud() { clearTimeout(this.watch); this.speaking = false; if (Music.duck !== 1) { Music.duck = 1; Music.level(); } },
+  duck(most) { this.speaking = true; this.watch = setTimeout(() => this.loud(), most); this.fade(.16); },
+  loud() { clearTimeout(this.watch); this.speaking = false; this.fade(1); },
+  /** Down in 0.4 s, up in 0.8 s (AudioPlayer.setSpeech). */
+  fade(to) {
+    clearInterval(this.ramp);
+    if (Music.duck !== to) this.ramp = setInterval(() => { const d = Music.duck; Music.duck = d > to ? Math.max(to, d - .07) : Math.min(to, d + .035); Music.level(); if (Music.duck === to) clearInterval(this.ramp); }, 33);
+  },
   hush() { this.said++; Voice.stop(); if (this.utter) { this.utter = null; speech.cancel(); } this.loud(); },
   /** How much of the sentence is spoken, 0..1. */
   part() { return !this.speaking ? 1 : this.utter ? this.at : Voice.part(); },

@@ -295,7 +295,7 @@ final class DjView extends Screen implements AudioPlayer.Listener {
         if (!dj.text.equals(shownText)) {
             shownText = dj.text;
             int n = shownText.length();
-            float size = tv ? n < 90 ? 32 : n < 190 ? 25 : 20 : n < 90 ? 22 : n < 190 ? 18 : 15; // phone: only below Android 8, else it fits itself
+            float size = tv ? n < 90 ? 32 : n < 190 ? 25 : n < 330 ? 20 : 17 : n < 90 ? 22 : n < 190 ? 18 : 15; // phone: only below Android 8, else it fits itself
             if (tv || android.os.Build.VERSION.SDK_INT < 26) said.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(size));
             said.setText(shownText, TextView.BufferType.SPANNABLE);
             lit = -1;

@@ -277,12 +277,17 @@ console.log('logic ok');
   for (let i = 0; i < 40; i++) for (const s of [here, old]) { const n = D.note(s, s === here ? old : here, day, of); assert(n && !/undefined|null/.test(n), n); lines.add(n); }
   assert(lines.size > 8);
   for (let kind = 0; kind < 6; kind++) for (let i = 0; i < 8; i++) assert(!/undefined|null/.test(D.announce(kind, [here, old], 2, day, of)));
-  assert.deepEqual([D.told(0, 4), D.told(1, 6).length, D.told(2, 6)], [[1, 2, 3], 1, []]);
-  assert.deepEqual([...D.numbered('Hier:\n1: Erster.\n**2.** Zweiter.\n3:\n4) 1984 war das.')], [[1, 'Erster.'], [2, 'Zweiter.'], [4, '1984 war das.']]);
-  const src = ['Das Lied erschien 1984 und stand wochenlang in den Charts'];
-  assert(D.sourced('Das Lied erschien 1984 und stand wochenlang in den Charts. [1, 2]', src) && !D.sourced('Das Lied erschien 1985.', src) && !D.sourced('Geschrieben wurde es in einer Hütte am Meer.', src) && !D.sourced('Das Lied erschien 1984.', []));
-  assert(!D.remark('Darin heißt es: "eins zwei drei vier fünf sechs sieben", schön.') && D.checked('Von 1984.', 'x 1984') && !D.checked('Von 1985.', 'x 1984'));
-  assert(D.same('Das Stück entstand in einer Nacht in Paris.', 'In Paris entstand das Stück, in nur einer Nacht.') && !D.same('Das Stück entstand in Paris.', 'Der Bassist spielte vorher Jazz.'));
+  assert.deepEqual([D.told(0, 4), D.told(1, 7, 0), D.told(1, 7, .9), D.told(2, 6)], [[1, 2, 3], [3, 6], [2, 5], []]);
+  const around = new Set();
+  for (let i = 0; i < 40; i++) { const t = D.framed('Es erschien 1984.', i % 2 ? here : old, day, of); assert(t.includes('Es erschien 1984.') && !/undefined|null/.test(t) && D.speakable(t) === t, t); around.add(t); }
+  assert(around.size > 8);
+  // how much the DJ asks: six an hour, forty a day, never more by pressing again
+  let asks = [], sent = 0;
+  const ask = t => { const l = D.asked(asks, t); if (l) { asks = l; sent++; } };
+  for (let i = 0; i < 30; i++) ask(1e12 + i * 1000);
+  assert(sent === D.ASKS_HOUR && !D.asked(asks, 1e12 + 3599000) && D.asked(asks, 1e12 + 36e5));
+  for (let t = 1e12 + 36e5; t < 1e12 + 864e5; t += 6e4) ask(t);
+  assert(sent === D.ASKS_DAY && D.asked('x', 5).length === 1);
   // quotas, and several texts in one recording
   const now = 1798142400000, daily = '{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier", "quotaValue": "10"}', min = '{"quotaId":"PerMinute","quotaDimensions":{"model":"m"},"quotaValue":"3"}', late = ',{"retryDelay":"34.07s"}';
   assert.deepEqual(D.quota(min + late, now), {id: 'PerMinute', value: '3', day: false, from: now + 35000});
@@ -294,6 +299,72 @@ console.log('logic ok');
   assert.deepEqual(D.levels(Float32Array.from({length: 1920}, (_, i) => i < 960 ? .5 : 0), 24000), [1, 0]);
   console.log('dj and loop ok');
 }
+{ // stories.js, the same cases as StoryLogic.java
+  const L = require('./app/stories.js'), t = 'Tolles Lied ist ein Lied der britischen Band The Beispiele aus ihrem Album Weit weg. Es erschien am 3. Mai 1984 als Single und wurde ein Erfolg.';
+  assert.deepStrictEqual(['Heroes (Remastered 2017)', 'Jezebel - Live', "(I Can't Get No) Satisfaction", 'Stay (feat. X)', 'Umbrella feat. Jay-Z', '1999', 'Live', 'Mond (From Film 2 Score)'].map(L.plain), ['Heroes', 'Jezebel', "(I Can't Get No) Satisfaction", 'Stay', 'Umbrella', '1999', 'Live', 'Mond']);
+  assert(L.fits('Tolles Lied (Lied)', t, 'Tolles Lied', 'Beispiele') && !L.fits('Tolles Lied', t, 'Tolles Lied', 'Andere') && !L.fits('Tolles Lied', t, 'Anderes', 'The Beispiele'));
+  assert(L.fits('Eins / Zwei', 'Eins und Zwei sind zwei Lieder der Band The Beispiele, die gemeinsam als Single erschienen.', 'Zwei', 'The Beispiele'));
+  assert(!L.fits('Weit weg (Album)', 'Weit weg ist das zweite Studioalbum der Band The Beispiele. Es wurde 1984 veröffentlicht und enthält die Single Tolles Lied.', 'Weit weg', 'The Beispiele'));
+  assert(L.fits('The Beispiele', 'The Beispiele waren eine britische Rockband aus Leeds, die 1980 gegründet wurde.', '', 'The Beispiele') && !L.fits('Beispiele', 'Beispiele sind Einzelfälle, die etwas verdeutlichen und erklären sollen, zum Glück.', '', 'The Beispiele'));
+  assert(L.year(t) === 1984 && L.year('Die Band kommt aus Leeds.') === 0 && L.shorten('Erster Satz hier. '.repeat(10), 100).endsWith('hier.') && L.shorten('Wort '.repeat(100), 90).length <= 92);
+  const s = {title: 'Tolles Lied', artist: 'The Beispiele', song: t + ' Produziert hat es Nile Rodgers, es handelt von einer langen Reise.', about: '', year: 1984};
+  const ok = 'Dieses Stück kam Anfang Mai 1984 als Single auf den Markt. Am Pult saß damals Nile Rodgers, und das Ergebnis lief ziemlich gut.', era = '1984 liefen in Los Angeles die Olympischen Spiele, und der erste Macintosh kam in die Läden.';
+  assert.strictEqual(L.why('entstehung', ok, s), ''); assert.strictEqual(L.why('zeit', era, s), '');
+  for (const [a, x, w] of [['entstehung', ok.replace('1984', '1985'), 'Zahl'], ['entstehung', ok.replace('Nile Rodgers', 'Brian Eno'), 'Name'], ['entstehung', ok.replace('Mai', 'Juli'), 'Name'], ['inhalt', 'Zu kurz.', 'Länge'], ['quatsch', ok, 'Länge'], ['inhalt', ok.repeat(4), 'Länge'],
+    ['inhalt', 'Hier geht es um eine Fahrt, und zwar so: „eins zwei drei vier fünf sechs sieben“, sehr schön gemacht.', 'Zitat'], ['inhalt', 'Tolles Lied ist ein Lied der britischen Band The Beispiele aus ihrem Album, und das hört man.', 'abgeschrieben'],
+    ['kuenstler', 'Die Band hatte damals viel Ärger, es ging um Drogen und um allerlei Streit im Studio.', 'heikel'], ['zeit', '1984 war viel los auf der Welt, und deswegen schrieb die Band genau dieses Lied damals auf.', 'Zusammenhang'],
+    ['zeit', '<b>' + era, 'Zeichen'], ['zeit', era + '\u202e', 'Zeichen'], ['zeit', era + ' Mehr auf www.beispiel.example', 'Zeichen']]) assert.strictEqual(L.why(a, x, s), w, x);
+  assert.deepStrictEqual(L.keep([{art: 'entstehung', text: ok}, {art: 'inhalt', text: ok}, null, {art: 'zeit', text: era}, {art: 'zeit', text: era}], s).map(x => x.art), ['entstehung', 'zeit']);
+  // the ways to a story, with stand-ins for the service, Wikipedia and Gemini
+  (async () => {
+    await new Promise(ok => setTimeout(ok, 1500)); // the hedged call below measures real time
+    const run = async (service, gemini, songs = ['a', 'b'], kept = {}) => {
+      const store = {'dj-stories': kept}, seen = {gemini: 0, wiki: 0, posts: []}, g = {console: {warn() {}}, URLSearchParams, AbortSignal, Date, JSON, setTimeout: f => setTimeout(f, 0), S: {gemini: 'k'}, StoryLogic: L, DjLogic: require('./app/djlogic.js'),
+        Dj: {may: () => true, hurried: () => false}, Taste: {read: (k, d) => store[k] || d, write: (k, v) => { store[k] = v; }},
+        Ext: {json: async (p, o) => { seen.posts.push([p, o.body]); return service(p, o.body); }}, geminiAsk: async (m, p) => { seen.gemini++; return gemini(p); },
+        fetch: async u => { seen.wiki++; const q = new URL(u).searchParams.get('gsrsearch'); assert(!u.includes('Bearer')); return {ok: true, json: async () => ({query: {pages: q.startsWith('intitle:"Tolles Lied"') ? [{title: 'Tolles Lied', extract: s.song}] : []}})}; }};
+      const got = await require('vm').runInNewContext(require('fs').readFileSync(__dirname + '/app/stories.js', 'utf8').replace(/^const StoryLogic = [\s\S]*?^\}\)\(\);$/m, '').replace(/^if \(typeof module.*$/m, '') + '\nStories', g).get(songs.map(id => ({id, title: id === 'b' ? 'Tolles Lied' : 'Nichts', artist: 'The Beispiele'})), () => true);
+      return {got: {...got}, store, ...seen};
+    };
+    const fail = status => () => { throw Object.assign(Error('x'), {status}); }, wrote = () => ({lieder: [{nr: 1, fassungen: [{art: 'zeit', text: era}]}]});
+    // half of the block is there: one request for the rest, its answer handed over, the key never
+    const half = (p, b) => p.endsWith('antwort') ? {lieder: {b: {text: 'neu'}}} : {lieder: {a: {text: 'alt'}}, offen: ['b'], auftrag: {id: 'x', lieder: ['b'], text: 'P', schema: {}}};
+    let r = await run(half, wrote);
+    assert.deepStrictEqual([r.got, r.gemini, r.wiki, r.posts[1][1].auftrag], [{a: 'alt', b: 'neu'}, 1, 0, 'x']); assert(!JSON.stringify(r.posts).includes('"k"') && JSON.parse(r.posts[1][1].antwort).lieder.length === 1);
+    // reserved for another device: nothing is asked here
+    let n = 0; r = await run(() => n++ ? {lieder: {b: {text: 'vom anderen'}}} : {lieder: {}, offen: ['b']}, wrote, ['b']);
+    assert.deepStrictEqual([r.got, r.gemini], [{b: 'vom anderen'}, 0]);
+    // 429: told to the service, one try, an hour of rest
+    r = await run((p, b) => p.endsWith('antwort') ? {lieder: {}} : half(p, b), fail(429));
+    assert(r.gemini === 1 && r.posts[1][1].verweigert && !r.posts[1][1].antwort && r.store['dj-rest'] > Date.now() && r.got.a === 'alt');
+    // no service: Wikipedia, one request, kept; what has no article is not asked again; later it is handed over without Gemini
+    r = await run(fail(404), wrote);
+    assert.deepStrictEqual([r.got, r.gemini, Object.keys(r.store['dj-stories'])], [{b: era}, 1, ['a', 'b']]);
+    const again = await run(fail(404), wrote, ['a', 'b'], r.store['dj-stories']); assert.deepStrictEqual([again.got, again.gemini, again.wiki], [{b: era}, 0, 0]);
+    const late = await run(half, wrote, ['a', 'b'], r.store['dj-stories']); assert(late.gemini === 0 && late.posts[1][1].antwort.includes('Macintosh') && !late.store['dj-stories'].b);
+    // some are kept, some are missing: one request, what is kept stays; refused, nothing is lost
+    const two = (p, b) => p.endsWith('antwort') ? {lieder: {}} : {lieder: {}, offen: ['a', 'b'], auftrag: {id: 'x', lieder: ['a', 'b'], text: 'P', schema: {}}}, mixed = {b: {x: [{art: 'zeit', text: era}], n: 1}};
+    r = await run(two, () => ({lieder: [{nr: 1, fassungen: []}, {nr: 2, fassungen: [{art: 'inhalt', text: 'anders'}]}]}), ['a', 'b'], mixed);
+    assert(r.gemini === 1 && r.posts[1][1].antwort.includes('Macintosh') && !r.posts[1][1].antwort.includes('anders') && !r.store['dj-stories'].b);
+    r = await run(two, fail(429), ['a', 'b'], {b: {x: [{art: 'zeit', text: era}], n: 1}}); assert(r.posts[1][1].verweigert && !r.posts[1][1].antwort && r.store['dj-stories'].b);
+    r = await run(fail(403), wrote); assert(!r.gemini && !r.wiki); // switched off there
+    console.log('stories ok');
+  })().catch(e => { console.error(e); process.exitCode = 1; });
+  assert(L.prompt([s, {title: 'A', artist: 'B', song: '', about: '', year: 0}]).includes('Lied 2: A | B | ohne zeit') && L.search('Tolles "Lied"', 'X', '') === 'intitle:"Tolles  Lied" "X"' && L.keep('x', s).length === 0);
+}
+(async () => { // the own voice speaks alone: asked again until it is there, and still the one when the service is out of reach
+  const store = {}, answers = [{status: 202}, Object.assign(Error('x'), {status: 429}), {status: 200, arrayBuffer: async () => 0}];
+  let service = () => ({bereit: true, stimme: 'v', saetze: {weiter: ['Los.'], wunsch: []}}), asked = 0;
+  const V = require('vm').runInNewContext(require('fs').readFileSync(__dirname + '/app/dj.js', 'utf8') + '\nVoice', {console: {warn() {}}, Date, setTimeout: f => setTimeout(f, 0), opt: () => 'own', S: {}, save() {}, Logic: {peak: () => []}, Taste: {read: (k, d) => store[k] || d, write: (k, v) => { store[k] = v; }},
+    Ext: {base: 'x', json: async () => service(), ask: async () => { asked++; const a = answers.shift(); if (a instanceof Error) throw a; return a; }}});
+  V.audio = () => ({decodeAudioData: async () => ({duration: 1, sampleRate: 100, getChannelData: () => []})});
+  assert.equal(await V.offered(), 'v'); assert.equal(V.fixed('weiter', (k, ...l) => l[0]), 'Los.'); assert.equal(V.fixed('wunsch', () => 'x') + V.fixed('', () => 'x'), '');
+  assert.equal(await V.own('Satz', false, () => true), null); assert.equal((await V.own('Satz', true, () => true)).ms, 1000); assert.equal(asked, 3);
+  assert.equal(await V.own('Vorbei', true, () => false), null); assert.equal(asked, 3);
+  service = () => { throw Error('away'); }; V.offer = {}; assert.equal(await V.offered(), 'v');
+  service = () => { throw Object.assign(Error('off'), {status: 403}); }; V.offer = {}; assert.equal(await V.offered(), '');
+  console.log('own voice ok');
+})().catch(e => { console.error(e); process.exit(1); });
 (async () => { // the hedged Gemini call
   const after = (ms, v, bad) => s => new Promise((ok, no) => { const t = setTimeout(() => (bad ? no : ok)(v), ms); s.addEventListener('abort', () => { clearTimeout(t); aborted.push(v); }); });
   let aborted = [];

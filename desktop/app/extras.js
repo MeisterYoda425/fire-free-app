@@ -3,10 +3,10 @@
 const Ext = {
   get base() { return Logic.apiBase(S.server, (S.ext || {})[S.server]); },
   /** The sign-in goes to this one address only, and only after it showed itself to be the service; redirects are refused. A 401 here signs nobody out. */
-  async ask(path, {method = 'GET', wait = 8000} = {}) {
+  async ask(path, {method = 'GET', wait = 8000, body} = {}) {
     const base = this.base;
     if (!S.token || !base || !await this.there()) throw new Error('aus');
-    const r = await fetch(base + path, {method, redirect: 'error', headers: {Authorization: auth()}, signal: AbortSignal.timeout(wait)});
+    const r = await fetch(base + path, {method, redirect: 'error', headers: {Authorization: auth(), ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(wait)});
     if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status});
     return r;
   },
