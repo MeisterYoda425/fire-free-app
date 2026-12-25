@@ -36,7 +36,8 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
     private static final String NEW_ID = "newplaylist";
 
     static Dpad.Cell tile(Context c, JSONObject it, int size) {
-        boolean mix = it.has("Mix"), add = NEW_ID.equals(it.optString("Id"));
+        boolean mix = it.has("Mix"), dj = MusicExtras.DJ_ID.equals(it.optString("Id")), rule = MusicExtras.NEW_RULE_ID.equals(it.optString("Id"));
+        boolean add = NEW_ID.equals(it.optString("Id")) || rule;
         LinearLayout wrap = new LinearLayout(c);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setClipChildren(false);
@@ -49,6 +50,13 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
             TextView t = Ui.text(c, name, Dim.T_LEAD, 0xFFFFFFFF, Ui.BOLD);
             t.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
             f.addView(t, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.START));
+        } else if (dj) {
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFF00C2A8, 0xFF7B2FF7});
+            g.setCornerRadius(r);
+            f.setBackground(g);
+            TextView t = Ui.text(c, name, 56, 0xFFFFFFFF, Ui.BOLD);
+            t.setGravity(Gravity.CENTER);
+            f.addView(t, new FrameLayout.LayoutParams(-1, -1));
         } else {
             f.setBackground(add ? Glass.panel(r) : PhoneAlbum.likedTile(r));
             IconView h = new IconView(c, add ? IconView.PLUS : IconView.HEART, 48);
@@ -58,7 +66,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         }
         Focus.make(f, Dim.R_CARD);
         wrap.addView(f, new LinearLayout.LayoutParams(Ui.dp(size), Ui.dp(size)));
-        MusicUi.caption(c, wrap, size, name, mix ? "Mix · " + PhoneAlbum.MIXES[it.optInt("Mix")][1] : add ? "Playlist anlegen" : "Deine Favoriten");
+        MusicUi.caption(c, wrap, size, name, it.has("Sub") ? it.optString("Sub") : mix ? "Mix · " + PhoneAlbum.MIXES[it.optInt("Mix")][1] : add ? "Playlist anlegen" : "Deine Favoriten");
         return new Dpad.Cell(wrap, f);
     }
 
@@ -155,7 +163,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
                 v.animate().scaleX(s).scaleY(s).setDuration(Focus.MS).start();
                 paint();
                 ui.removeCallbacks(followR);
-                if (f && Focus.kb && idx != filter) { pending = idx; ui.postDelayed(followR, 350); } // the grid follows the focus once it rests
+                if (f && Focus.kb && idx != filter) { pending = idx; ui.postDelayed(followR, 200); } // the grid follows the focus once it rests
             });
             Press.click(t, Focus.SCALE, .94f, () -> select(idx == filter && idx != VIEWS ? VIEWS : idx)); // the active chip again = back to "Mediatheken", like the phone
             chips.add(t); // chips stay indexed by filter id

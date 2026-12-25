@@ -52,6 +52,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     final AudioPlayer ap;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-music-net"); t.setDaemon(true); return t; });
+    /** Disk cache and the user's own actions: they never wait behind the lists `io` is loading (up to 24 requests for the playlists). */
+    private final ExecutorService quick = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-music-quick"); t.setDaemon(true); return t; });
 
     private final MusicUi.Amb amb;
     private final Page page;
@@ -182,7 +184,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
                 v.animate().scaleX(s).scaleY(s).setDuration(Focus.MS).start();
                 paintSub();
                 ui.removeCallbacks(subPauseR);
-                if (f && Focus.kb && idx != sub) { subPending = idx; ui.postDelayed(subPauseR, 350); } // like the main header: the page follows the focus once it rests
+                if (f && Focus.kb && idx != sub) { subPending = idx; ui.postDelayed(subPauseR, 200); } // like the main header: the page follows the focus once it rests
             });
             Press.click(t, Focus.SCALE, .94f, () -> selectSub(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL - 2 * Dim.S0));
@@ -201,7 +203,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
         // ---- mini player
         miniFade = new View(a);
-        miniFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0xD9000000, 0xFF000000}));
+        miniFade.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, 0xD9000000, 0xFF000000));
         miniFade.setVisibility(GONE);
         addView(miniFade, new LayoutParams(-1, Ui.dp(Dim.MINI_H + Dim.S3), Gravity.BOTTOM));
         mini = new Mini(a);
@@ -247,6 +249,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         ap.removeListener(this);
         ui.removeCallbacksAndMessages(null);
         io.shutdownNow();
+        quick.shutdownNow();
         mosaics.clear();
         if (np != null) np.destroy();
         if (detail != null) detail.destroy();
@@ -289,20 +292,24 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
     /** Disk cache first (instant), then the server; `apply` runs on the UI thread with the parsed items, once per differing answer. */
     private void load(String key, Fetch f, java.util.function.Consumer<List<JSONObject>> apply, Runnable fail) {
-        io.execute(() -> {
+        quick.execute(() -> {
             String cached = jf.cachedRow(key);
             if (cached != null) { List<JSONObject> l = MusicApi.parse(cached); ui.post(() -> { if (!destroyed) apply.accept(l); }); }
-            try {
-                String fresh = f.get();
-                if (!fresh.equals(cached)) {
-                    try { Jf.write(jf.cacheFile(key), fresh); } catch (Exception ignored) {}
-                    List<JSONObject> l = MusicApi.parse(fresh);
-                    ui.post(() -> { if (!destroyed) apply.accept(l); });
-                }
-            } catch (Exception e) {
-                if (cached == null) ui.post(() -> { if (!destroyed && fail != null) fail.run(); });
-            }
+            try { io.execute(() -> refresh(key, cached, f, apply, fail)); } catch (java.util.concurrent.RejectedExecutionException ignored) {} // closed meanwhile
         });
+    }
+
+    private void refresh(String key, String cached, Fetch f, java.util.function.Consumer<List<JSONObject>> apply, Runnable fail) {
+        try {
+            String fresh = f.get();
+            if (!fresh.equals(cached)) {
+                try { Jf.write(jf.cacheFile(key), fresh); } catch (Exception ignored) {}
+                List<JSONObject> l = MusicApi.parse(fresh);
+                ui.post(() -> { if (!destroyed) apply.accept(l); });
+            }
+        } catch (Exception e) {
+            if (cached == null) ui.post(() -> { if (!destroyed && fail != null) fail.run(); });
+        }
     }
 
     private static String pack(List<JSONObject> l) {
@@ -319,15 +326,15 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
     private void loadAll() {
         load("m_recent", () -> pack(api.recentAlbums(16)), l -> { boolean same = sameIds(recent, l); recent = l; recentLoaded = true; if (sub == SUB_RECENT && !(same && heroView != null)) fillRecent(); }, () -> { offline = true; recentLoaded = true; if (sub == SUB_RECENT) fillRecent(); });
-        load("m_albums", api::allAlbumsJson, l -> { boolean same = sameIds(albums, l); albums = l; albumsLoaded = true; if (same) return; if (sub == SUB_ALBUMS) buildAlbums(); else if (sub == SUB_RECENT) fillRecent(); },
+        load("m_albums", api::allAlbumsJson, l -> { boolean same = sameIds(albums, l); albums = l; albumsLoaded = true; if (same) return; if (sub == SUB_ALBUMS) buildAlbums(); else if (sub == SUB_RECENT && recent.isEmpty()) fillRecent(); }, // only the hero without history uses them
                 () -> { offline = true; albumsLoaded = true; if (sub == SUB_ALBUMS) buildAlbums(); });
-        load("m_lists", () -> pack(withCovers(api.playlists(24))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (sub == SUB_LISTS) buildLists(); else if (sub == SUB_RECENT) fillRecent(); },
+        load("m_lists", () -> pack(withCovers(api.playlists(24))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (sub == SUB_LISTS) buildLists(); else if (sub == SUB_RECENT) fillRecent(1); },
                 () -> { listsLoaded = true; if (sub == SUB_LISTS) buildLists(); });
-        load("m_top", () -> pack(api.topAlbums(10)), l -> { boolean same = sameIds(top, l); top = l; if (!same && sub == SUB_RECENT) fillRecent(); }, null);
+        load("m_top", () -> pack(api.topAlbums(10)), l -> { boolean same = sameIds(top, l); top = l; if (!same && sub == SUB_RECENT) fillRecent(3); }, null);
         io.execute(() -> { // newest music videos for the start page (an empty answer = no music videos = no row)
             try {
                 List<Jf.Item> l = Jf.parse(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=MusicVideo&Recursive=true&SortBy=DateCreated&SortOrder=Descending&Limit=16&EnableUserData=false", null));
-                ui.post(() -> { if (destroyed) return; newVideos = l; if (sub == SUB_RECENT) fillRecent(); });
+                ui.post(() -> { if (destroyed) return; newVideos = l; if (sub == SUB_RECENT) fillRecent(4); });
             } catch (Exception ignored) {}
         });
         load("m_artists", api::allArtistsJson, l -> { boolean same = sameIds(artists, l); artists = l; artistsLoaded = true; if (!same && sub == SUB_ARTISTS) buildArtists(); }, () -> { artistsLoaded = true; if (sub == SUB_ARTISTS) buildArtists(); });
@@ -491,7 +498,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
         rows = new Dpad.Rows(page, Ui.dp(Dim.S0), Ui.dp(Dim.EDGE));
         rows.moved = this::windowSoon;
-        String[] titles = {"Zuletzt gehört", "Playlists", "Mixe", "Top 10 der Woche", "Neue Musikvideos"};
+        String[] titles = {"Zuletzt gehört", "Für dich", "Mixe", "Top 10 der Woche", "Neue Musikvideos"};
         for (String t : titles) {
             LinearLayout sec = new LinearLayout(act);
             sec.setOrientation(LinearLayout.VERTICAL);
@@ -511,26 +518,30 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     private FocusRow rowOf(int s) { return (FocusRow) ((LinearLayout) sections.get(s)).getChildAt(1); }
 
     /** (Re)fills hero and rows from the loaded data; empty rows stay hidden. */
-    private void fillRecent() {
+    private void fillRecent() { fillRecent(-1); }
+
+    /** `only` >= 0: just that row has new data; the hero and the other rows stay as they are. */
+    private void fillRecent(int only) {
         if (sub != SUB_RECENT || rows == null || destroyed) return;
         View focused = act.getCurrentFocus();
         int hi = heroLine.v.indexOf(focused), ri = -1; // where the focus was: hero button or card idx in a row (keyed by its section view)
         View hadSec = null;
         for (Dpad.Rows.R r : rows.rows) if (r.foc.indexOf(focused) >= 0) { hadSec = r.section; ri = r.foc.indexOf(focused); }
-        for (int s = 0; s < sections.size(); s++) rowOf(s).items.removeAllViews();
+        for (int s = 0; s < sections.size(); s++) if (only < 0 || only == s) rowOf(s).items.removeAllViews();
         rows.rows.clear();
-        heroLine.v.clear();
-        ((FrameLayout) heroView).removeAllViews();
 
         // hero: the album played last, else a random one
         JSONObject hero = !recent.isEmpty() ? recent.get(0) : albums.isEmpty() ? null : albums.get((int) (Math.abs(jf.deviceId.hashCode()) % albums.size()));
-        if (hero != null) buildHero(hero, !recent.isEmpty()); else heroView.setVisibility(GONE);
-
-        fillAlbumRow(0, recent);
-        fillMixRow();
-        fillMixesRow();
-        fillTopRow();
-        fillVideoRow();
+        if (only < 0) {
+            heroLine.v.clear();
+            ((FrameLayout) heroView).removeAllViews();
+            if (hero != null) buildHero(hero, !recent.isEmpty()); else heroView.setVisibility(GONE);
+            fillAlbumRow(0, recent);
+            fillMixesRow();
+        }
+        if (only < 0 || only == 1) fillMixRow();
+        if (only < 0 || only == 3) fillTopRow();
+        if (only < 0 || only == 4) fillVideoRow();
         boolean any = hero != null || !lists.isEmpty() || !top.isEmpty() || !newVideos.isEmpty();
         for (int s = 0; s < sections.size(); s++) sections.get(s).setVisibility(rowOf(s).items.getChildCount() > 0 ? VISIBLE : GONE);
         for (int s = 0; s < sections.size(); s++) {
@@ -650,7 +661,13 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     }
 
     /** OK held on an album / artist / playlist / mix tile: play, shuffle, next, queue. */
-    private void held(View v, JSONObject o) { v.setOnLongClickListener(x -> { AlbumView.tileMenu(act, jf, nav, ap, o); return true; }); }
+    private void held(View v, JSONObject o) {
+        v.setOnLongClickListener(x -> {
+            if (o.has("Rule")) MusicExtras.ruleMenu(act, jf, nav, o.optString("Rule"), () -> openTile(o), this::rulesChanged);
+            else AlbumView.tileMenu(act, jf, nav, ap, o);
+            return true;
+        });
+    }
 
     private LinearLayout.LayoutParams cardLp(FocusRow fr) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -660,13 +677,19 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
     private void fillMixRow() {
         FocusRow fr = rowOf(1);
+        Dpad.Cell djCell = TvLibraryView.tile(act, MusicExtras.djItem(), Dim.SQUARE);
+        Press.click(djCell.foc, Focus.SCALE, .94f, () -> MusicExtras.dj(act));
+        djCell.wrap.setTag(djCell.foc);
+        fr.items.addView(djCell.wrap, cardLp(fr));
+        addTile(fr, PhoneAlbum.mixItem(PhoneAlbum.WEEK));
+        addTile(fr, PhoneAlbum.mixItem(PhoneAlbum.DAY));
         addTile(fr, PhoneAlbum.likedItem()); // pinned first, like the phone's library
         for (JSONObject pl : lists) {
             Dpad.Cell c = playlistCard(pl, Dim.SQUARE);
             Press.click(c.foc, Focus.SCALE, .94f, () -> openList(pl)); held(c.foc, pl);
             c.wrap.setTag(c.foc);
             fr.items.addView(c.wrap, cardLp(fr));
-            if (fr.items.getChildCount() >= 12) break;
+            if (fr.items.getChildCount() >= 15) break;
         }
     }
 
@@ -679,7 +702,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
     private void fillMixesRow() {
         FocusRow fr = rowOf(2);
-        for (int i = 0; i < PhoneAlbum.MIXES.length; i++) addTile(fr, PhoneAlbum.mixItem(i));
+        for (int i = 0; i < PhoneAlbum.FIXED; i++) addTile(fr, PhoneAlbum.mixItem(i));
     }
 
     private void fillTopRow() {
@@ -846,10 +869,12 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         List<JSONObject> list = new ArrayList<>(albums);
         final Collator col = Collator.getInstance(Locale.GERMAN); // umlauts sort with their base letter, like AudioLogic.letter
         col.setStrength(Collator.SECONDARY); // case does not matter
-        final Comparator<String> cmp = col::compare;
-        if (albumSort == 0) Collections.sort(list, (x, y) -> cmp.compare(x.optString("Name"), y.optString("Name")));
-        else if (albumSort == 1) Collections.sort(list, (x, y) -> { int c = cmp.compare(x.optString("AlbumArtist"), y.optString("AlbumArtist")); return c != 0 ? c : cmp.compare(x.optString("Name"), y.optString("Name")); });
-        else Collections.sort(list, (x, y) -> { int c = y.optInt("ProductionYear") - x.optInt("ProductionYear"); return c != 0 ? c : cmp.compare(x.optString("Name"), y.optString("Name")); });
+        final Map<JSONObject, java.text.CollationKey> name = new HashMap<>(), by = new HashMap<>(); // worked out once per album, not at every comparison
+        for (JSONObject x : list) { name.put(x, col.getCollationKey(x.optString("Name"))); if (albumSort == 1) by.put(x, col.getCollationKey(x.optString("AlbumArtist"))); }
+        final Comparator<JSONObject> byName = (x, y) -> name.get(x).compareTo(name.get(y));
+        if (albumSort == 0) Collections.sort(list, byName);
+        else if (albumSort == 1) Collections.sort(list, (x, y) -> { int c = by.get(x).compareTo(by.get(y)); return c != 0 ? c : byName.compare(x, y); });
+        else Collections.sort(list, (x, y) -> { int c = y.optInt("ProductionYear") - x.optInt("ProductionYear"); return c != 0 ? c : byName.compare(x, y); });
         final List<JSONObject> sorted = list;
         if (sorted.isEmpty()) {
             msg.setText(albumsLoaded ? (offline ? "Keine Verbindung zum Server." : "Keine Alben gefunden.") : "Lädt …");
@@ -969,14 +994,19 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         msg.setVisibility(GONE);
         final List<JSONObject> list = new ArrayList<>(); // Lieblingssongs pinned first, then the playlists, then the mixes
         list.add(PhoneAlbum.likedItem());
+        list.add(PhoneAlbum.mixItem(PhoneAlbum.WEEK));
+        list.add(PhoneAlbum.mixItem(PhoneAlbum.DAY));
+        for (TasteLogic.Rule r : Taste.rules(jf)) list.add(Taste.ruleItem(r));
+        list.add(MusicExtras.newRuleItem());
         list.addAll(lists);
-        for (int m = 0; m < PhoneAlbum.MIXES.length; m++) list.add(PhoneAlbum.mixItem(m));
+        for (int m = 0; m < PhoneAlbum.FIXED; m++) list.add(PhoneAlbum.mixItem(m));
         lazy = new Dpad.Lazy(act, page, list.size(), gridCols(Dim.SQUARE), Ui.dp(Dim.S2 + gridSize(gridCols(Dim.SQUARE)) + Dim.CAPTION_H + Dim.ROW_GAP), Ui.dp(Dim.GAP), Ui.dp(Dim.EDGE), Ui.dp(Dim.S1), Ui.dp(Dim.MINI_H + Dim.S3), i -> {
             JSONObject pl = list.get(i);
-            boolean tile = pl.has("Mix") || "liked".equals(pl.optString("Id"));
+            boolean add = MusicExtras.NEW_RULE_ID.equals(pl.optString("Id")), tile = add || pl.has("Mix") || "liked".equals(pl.optString("Id"));
             Dpad.Cell c = tile ? TvLibraryView.tile(act, pl, gridSize(gridCols(Dim.SQUARE))) : playlistCard(pl, gridSize(gridCols(Dim.SQUARE)));
             c.wrap.setPadding(0, Ui.dp(Dim.S2), 0, 0);
-            Press.click(c.foc, Focus.SCALE, .94f, () -> { if (tile) openTile(pl); else openList(pl); }); held(c.foc, pl);
+            Press.click(c.foc, Focus.SCALE, .94f, () -> { if (add) MusicExtras.newRule(act, jf, nav, this::rulesChanged); else if (tile) openTile(pl); else openList(pl); });
+            if (!add) held(c.foc, pl);
             return c;
         });
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
@@ -987,7 +1017,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     // ------------------------------------------------------------------ actions
     void playAlbum(JSONObject al, boolean shuffle) {
         final String id = al.optString("Id");
-        io.execute(() -> {
+        quick.execute(() -> {
             try {
                 List<AudioPlayer.Track> l = new ArrayList<>();
                 for (JSONObject o : api.albumTracks(id)) l.add(AudioPlayer.Track.of(o));
@@ -998,7 +1028,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
     private void queueAlbum(JSONObject al, Ico plus) {
         final String id = al.optString("Id");
-        io.execute(() -> {
+        quick.execute(() -> {
             try {
                 List<AudioPlayer.Track> l = new ArrayList<>();
                 for (JSONObject o : api.albumTracks(id)) l.add(AudioPlayer.Track.of(o));
@@ -1009,6 +1039,12 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
                 });
             } catch (Exception ignored) {}
         });
+    }
+
+    /** The automatic playlists were edited: the grid is built anew, the focus must not go with the old tiles. */
+    private void rulesChanged() {
+        buildLists();
+        ui.post(this::restoreFocus);
     }
 
     @Override public Nav nav() { return nav; }
@@ -1037,7 +1073,11 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         detailHost.setVisibility(VISIBLE);
         head.setVisibility(GONE); // the detail page has its own header; ours (sub tabs) would cover its title
         detail.firstFocus();
+        // the opaque detail page covers the list below: do not draw that in every frame; only once the focus has left it
+        for (int i = 0; detail.hasFocus() && i < indexOfChild(detailHost); i++) { View v = getChildAt(i); if (v.getVisibility() == VISIBLE) { v.setVisibility(INVISIBLE); below.add(v); } }
     }
+
+    private final List<View> below = new ArrayList<>(); // hidden while a detail page covers them
 
     /** Closes the top detail page (the one below it comes back). */
     @Override public void closeDetail() {
@@ -1050,6 +1090,9 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             detailHost.addView(detail, new FrameLayout.LayoutParams(-1, -1));
             detail.restoreFocus();
         } else {
+            for (View v : below) if (v.getVisibility() == INVISIBLE) v.setVisibility(VISIBLE);
+            below.clear();
+            windowSoon();
             detailHost.setVisibility(GONE);
             head.setVisibility(VISIBLE);
             restoreFocus();
@@ -1065,15 +1108,23 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         addView(np, new LayoutParams(-1, -1));
         if (resumed) np.resume();
         np.focusDefault();
+        // the page below was still drawn in every frame of the visualizer and the lyrics, and its header kept bouncing; only after the focus has moved
+        for (int i = 0; i < getChildCount(); i++) { View v = getChildAt(i); if (v != np && v.getVisibility() == VISIBLE) { v.setVisibility(INVISIBLE); under.add(v); } }
     }
+
+    private final List<View> under = new ArrayList<>(); // hidden while Now Playing covers them
 
     private void closeNowPlaying() {
         if (np == null) return;
+        for (View v : under) if (v.getVisibility() == INVISIBLE) v.setVisibility(VISIBLE); // one that was switched meanwhile keeps its new state
+        under.clear();
+        windowSoon();
         np.pause();
         np.destroy();
         removeView(np);
         np = null;
         if (sub == SUB_BOOKS) books.refresh(); // the player saved a new position meanwhile
+        if (videos != null && sub == SUB_VIDEOS) videos.resume(); // its pictures are not loaded while it is covered
         restoreFocus();
     }
 
@@ -1235,6 +1286,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     boolean handleKey(KeyEvent e) {
         int k = e.getKeyCode();
         if (np != null) return np.handleKey(e);
+        if (detail != null && detail.sortKey(e)) return true;
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         // transport keys of the remote work everywhere on this screen while something is queued
         if (ap.hasTrack()) {

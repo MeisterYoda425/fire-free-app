@@ -93,7 +93,7 @@ final class PhoneSettings extends Screen {
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
     private final Page page;
     private final LinearLayout col;
-    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, geminiV, cacheV, fadeV, rgV, sleepV, introV, themeV;
+    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, geminiV, cacheV, fadeV, rgV, djV, tellsV, sleepV, introV, themeV;
     private Toggle spoilerT;
     private boolean destroyed;
     private static List<String[]> cultures; // {code, German name}, loaded once
@@ -278,8 +278,12 @@ final class PhoneSettings extends Screen {
         divider(mus);
         switchRow(mus, "Danach ähnliche Titel", "Nach der Warteschlange läuft ein passender Mix weiter", AUTOMIX, true);
         divider(mus);
-        geminiV = row(mus, "Liedtext übersetzen mit Gemini", () -> keyDialog("Gemini-API-Schlüssel",
-                "Mit Schlüssel übersetzt Google Gemini die Liedtexte, auch Dialekte wie algerisches Darja. Kostenlos unter aistudio.google.com. Gesendet werden Liedzeilen, Titel und Künstler; im Gratis-Tarif darf Google sie zum Verbessern nutzen. Ohne Schlüssel übersetzt Google Übersetzer. Leer lassen und speichern entfernt ihn.",
+        djV = row(mus, "Stimme des DJs", () -> pickInt("Stimme des DJs", DjVoice.SOUND_NAMES, null, DjVoice.SOUND, 0));
+        divider(mus);
+        tellsV = row(mus, "DJ erzählt", () -> pickInt("DJ erzählt etwas zum Lied", TasteLogic.TELLS, null, Dj.TELLS, 0));
+        divider(mus);
+        geminiV = row(mus, "Gemini-Schlüssel", () -> keyDialog("Gemini-API-Schlüssel",
+                "Mit Schlüssel übersetzt Google Gemini die Liedtexte, auch Dialekte wie algerisches Darja. Kostenlos unter aistudio.google.com. Außerdem für Film-Berater, Fragen zum Film und Untertitel-Übersetzung. Gesendet werden Liedzeilen, Titel und Künstler, dein Wunsch oder deine Frage, Titel, Jahr, Genres, Laufzeit, Rollen und Untertitelzeilen. Beim DJ: was du ihm sagst, die Genres und bis zu 250 Künstler deiner Sammlung, das laufende Lied und die Lieder seiner Ansagen mit Künstler, Titel, Album, Jahr, ungefährer Hörzeit und einem kurzen Auszug der Beschreibung. Im Gratis-Tarif darf Google sie zum Verbessern nutzen. Ohne Schlüssel übersetzt Google Übersetzer. Leer lassen und speichern entfernt ihn.",
                 !Lyrics.geminiKey(jf.prefs).isEmpty(), k -> jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k).apply()));
         divider(mus);
         sleepV = row(mus, "Einschlaftimer", () -> pickInt("Einschlaftimer", SLEEP_NAMES, SLEEP_VALUES, SLEEP_DEFAULT, 0));
@@ -624,6 +628,8 @@ final class PhoneSettings extends Screen {
         set(geminiV, Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an");
         set(fadeV, CROSSFADE_NAMES[indexOf(CROSSFADE_VALUES, jf.prefs.getInt(CROSSFADE, 0))]);
         set(rgV, RG_NAMES[indexOf(RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))]);
+        set(tellsV, TasteLogic.TELLS[Math.max(0, Math.min(TasteLogic.TELLS.length - 1, jf.prefs.getInt(Dj.TELLS, 0)))]);
+        set(djV, DjVoice.SOUND_NAMES[Math.max(0, Math.min(DjVoice.SOUND_NAMES.length - 1, jf.prefs.getInt(DjVoice.SOUND, 0)))]);
         set(sleepV, SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
         if (themeV != null) themeV.setText(ThemeLogic.LEVEL_NAMES[ThemeLogic.nearestLevel(ThemeMusic.volume(jf))]);
         set(introV, INTRO_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SKIP_INTRO, 0)))]);

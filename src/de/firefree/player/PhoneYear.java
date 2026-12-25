@@ -1,7 +1,6 @@
 package de.firefree.player;
 
 import android.animation.ValueAnimator;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -24,7 +23,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -141,7 +139,7 @@ final class PhoneYear extends Screen {
         Poster() {
             super(a);
             View sh = new View(a);
-            sh.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x73000000, 0x00000000, 0x00000000, 0xA6000000, 0xF2000000}));
+            sh.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x73000000, 0x00000000, 0x00000000, 0xA6000000, 0xF2000000));
             addView(sh, new LayoutParams(-1, -1));
         }
 
@@ -606,7 +604,7 @@ final class PhoneYear extends Screen {
                 LinearLayout w = new LinearLayout(a);
                 w.setOrientation(LinearLayout.VERTICAL);
                 w.setGravity(Gravity.BOTTOM);
-                w.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x33000000, 0xE6000000}));
+                w.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, 0x33000000, 0xE6000000));
                 w.setPadding(Ui.dp(28), 0, Ui.dp(28), Ui.dp(t == res.newest ? 40 : 18));
                 TextView n = big("0", 76);
                 w.addView(n);
@@ -622,7 +620,7 @@ final class PhoneYear extends Screen {
         if (mosaic != null && mosaic.size() >= 3 && id != SUMMARY) {
             page.addView(new Mosaic(a, mosaic), new FrameLayout.LayoutParams(-1, -1));
             View scrim = new View(a);
-            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0xCC000000, 0xFF000000}));
+            scrim.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, 0xCC000000, 0xFF000000));
             page.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
         }
         LinearLayout c;
@@ -1273,21 +1271,7 @@ final class PhoneYear extends Screen {
         cv.scale(scale, scale);
         card.draw(cv);
         io.execute(() -> {
-            File dir = new File(a.getCacheDir(), "year");
-            dir.mkdirs();
-            File[] old = dir.listFiles();
-            if (old != null) for (File f : old) f.delete();
-            File f = new File(dir, "dein-jahr-" + year + ".png");
-            try (FileOutputStream o = new FileOutputStream(f)) { bmp.compress(Bitmap.CompressFormat.PNG, 100, o); } catch (Exception ex) { return; }
-            ui.post(() -> {
-                if (destroyed) return;
-                Intent i = new Intent(Intent.ACTION_SEND).setType("image/png");
-                android.net.Uri u = ArtProvider.file(f);
-                i.putExtra(Intent.EXTRA_STREAM, u);
-                i.setClipData(android.content.ClipData.newRawUri("", u));
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try { a.startActivity(Intent.createChooser(i, "Dein Jahr teilen")); } catch (Exception ignored) {}
-            });
+            ArtProvider.share(a, bmp, "dein-jahr-" + year + ".png", "Dein Jahr teilen");
         });
     }
 

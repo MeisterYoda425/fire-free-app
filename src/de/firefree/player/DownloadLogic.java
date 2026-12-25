@@ -25,6 +25,14 @@ final class DownloadLogic {
     static final int ORIGINAL = 1, Q1080 = 1080, Q720 = 720;
 
     /** One downloaded or queued item. Everything here ends up in index.json (never a token or a URL). */
+    /** An unreadable index is kept as index.bad; while that exists nothing is swept: its files are the user's downloads. */
+    static boolean setAside(java.io.File dir, boolean unreadable) {
+        java.io.File bad = new java.io.File(dir, "index.bad");
+        if (unreadable && !bad.exists() && !new java.io.File(dir, "index.json").renameTo(bad))
+            try { bad.createNewFile(); } catch (java.io.IOException ignored) {} // an empty marker still stops the sweep at later starts
+        return unreadable || bad.exists();
+    }
+
     static final class Entry {
         String id, type, title, file, container, userId, coverId, raw;
         /** Music: album, albumId, artist (track), albumArtist; video: series, seriesId, seasonId. */
@@ -436,6 +444,16 @@ final class DownloadLogic {
     }
 
     public static void main(String[] args) {
+        try {
+            java.io.File d = java.io.File.createTempFile("ffidx", "");
+            d.delete(); d.mkdirs();
+            java.io.File index = new java.io.File(d, "index.json"), bad = new java.io.File(d, "index.bad");
+            assert !setAside(d, false);
+            new java.io.FileOutputStream(index).close();
+            assert setAside(d, true) && bad.isFile() && !index.exists();
+            assert setAside(d, false); // still there at the next start
+            bad.delete(); d.delete();
+        } catch (java.io.IOException e) { throw new AssertionError(e); }
         { Set<String> f = new java.util.HashSet<>(); f.add("a|1000"); assert failedRecently(f, "a", 2000) && !failedRecently(f, "b", 2000) && !failedRecently(f, "a", 1000 + RETRY_AFTER_MS) && !failedRecently(f, "a", 500); }
         // smart downloads
         {

@@ -189,6 +189,7 @@ final class DlButton extends View implements Downloads.Listener {
         if (g.state == DownloadLogic.DONE) {
             PhoneSheet s = PhoneSheet.of(a).header(null, what, "Heruntergeladen");
             s.row(PhoneNowIcon.CLOSE, "Download entfernen", null, () -> Downloads.remove(a, ids)).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
+            keepRow(a, s, ids);
             s.row(PhoneSheet.DL, "Zu den Downloads", null, () -> a.push(new PhoneDownloads(a, null)));
             s.show();
         } else if (g.state == DownloadLogic.QUEUED || g.state == DownloadLogic.ACTIVE) {
@@ -198,10 +199,16 @@ final class DlButton extends View implements Downloads.Listener {
                 for (String id : ids) { Entry e = Downloads.entry(a, id); if (e != null && !e.done) pending.add(id); }
                 Downloads.remove(a, pending);
             }).color(0xFFFF6B6B).iconColor(0xFFFF6B6B);
+            keepRow(a, s, ids);
             s.show();
         } else {
             start(a, what, items);
         }
+    }
+
+    /** For what the automation loaded: makes it the user's own, so it is never tidied away. */
+    static void keepRow(PhoneActivity a, PhoneSheet s, List<String> ids) {
+        if (SmartDownloads.anyAuto(a, ids)) s.row(PhoneSheet.DL, "Dauerhaft behalten", null, () -> SmartDownloads.manual(a, ids));
     }
 
     /** Starts the download; for video first the quality (Original / 1080p / 720p, remembered as pref_dl_quality). */
@@ -222,7 +229,13 @@ final class DlButton extends View implements Downloads.Listener {
     }
 
     private static void go(PhoneActivity a, List<Entry> items) {
-        int n = Downloads.enqueue(a, items);
+        java.util.List<String> byHand = new java.util.ArrayList<>();
+        for (DownloadLogic.Entry e : items) if (e != null) byHand.add(e.id);
+        int n;
+        synchronized (SmartDownloads.SETS) { // together: the automation cannot mark one of them in between
+            n = Downloads.enqueue(a, items);
+            SmartDownloads.manual(a, byHand);
+        }
         PhoneTrackMenu.say(a, n == 0 ? "Schon heruntergeladen" : Downloads.wifiOnly(a) ? "Download gestartet (nur über WLAN)" : "Download gestartet");
     }
 }

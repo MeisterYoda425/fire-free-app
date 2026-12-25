@@ -254,7 +254,7 @@ final class AudioPlayer {
         q.artistOf = t -> t.artist;
         q.albumOf = t -> t.raw == null ? t.album : t.raw.optString("AlbumId", t.album);
         heard.addAll(java.util.Arrays.asList(jf.prefs.getString("heard", "").split(",")));
-        q.heard = t -> { Integer n = heardAt.get(t.id()); return n == null ? 0 : n; };
+        q.heard = t -> { if (Taste.holdBack(jf, t.id())) return Integer.MAX_VALUE; Integer n = heardAt.get(t.id()); return n == null ? 0 : n; }; // often skipped: behind, like just heard
         rankHeard();
         session = new MediaSession(c, "FireFreePlayer");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
@@ -572,12 +572,15 @@ final class AudioPlayer {
     /** Name of a "Klang-Reise" queue (shown as the queue title, forces a crossfade); any other playList() clears it. */
     volatile String journey;
     private String nextJourney;
+    /** Counts the queues put on by playList(): the DJ sees whether something else was chosen while he was thinking. */
+    int lists;
 
     void playJourney(List<Track> tracks, String name) { nextJourney = name; playList(tracks, 0, false); }
 
     void playList(List<Track> tracks, int start, boolean shuffle, long startMs) {
         if (tracks.isEmpty()) return;
         TrailerBg.stopAll();
+        lists++;
         journey = nextJourney;
         nextJourney = null;
         reportStop();
@@ -650,6 +653,9 @@ final class AudioPlayer {
         fire(TRACK | STATE | QUEUE);
     }
 
+    /** Counts the songs skipped within their first 30 s (the DJ changes direction after two). */
+    int pushedAway;
+
     /** Next track (or, in an audiobook file with chapters, the next chapter). */
     void next() {
         Track t = q.current();
@@ -659,6 +665,7 @@ final class AudioPlayer {
             int c = AudioLogic.chapterAt(t.chapMs, positionMs());
             if (c + 1 < t.chapMs.length) { seekTo(t.chapMs[c + 1]); return; }
         }
+        if (!t.isBook() && !t.isExternal() && positionMs() < 30_000 && (autoMix || q.peekNext(false) >= 0)) { pushedAway++; Taste.note(jf, t.id(), true); }
         if (q.peekNext(false) < 0) {
             if (!t.isBook() && !t.isExternal() && autoMix) { appendMixThen(false); return; }
             return;
@@ -889,6 +896,18 @@ final class AudioPlayer {
     /** Repeat-all: the prepared next was the wrap to the first track; after an append it may be wrong, hence resyncNext. */
     void addToQueue(Track t) { Track b = nextTrack(); q.append(t); resyncNext(b); fire(QUEUE); }
 
+    /** Everything after the current track gives way to `l` (a new wish to the DJ). */
+    void replaceUpcoming(List<Track> l) {
+        if (q.current() == null || l.isEmpty()) return;
+        Track before = nextTrack();
+        List<Integer> up = new ArrayList<>(q.upcoming());
+        java.util.Collections.sort(up, java.util.Collections.reverseOrder()); // from the back: the other indexes stay valid
+        for (int i : up) q.remove(i);
+        for (Track t : l) q.append(t);
+        resyncNext(before);
+        fire(QUEUE);
+    }
+
     /** Adds several tracks at the end; starts them when nothing plays. */
     void addAll(List<Track> l) {
         if (l.isEmpty()) return;
@@ -1071,6 +1090,20 @@ final class AudioPlayer {
     private java.io.File local(Track t) {
         if (t.transcoded) return null;
         try { return Downloads.localFile(app, t.id()); } catch (Throwable e) { return null; }
+    }
+
+    /** Opens the song a second time for the visualizer; false = not possible (radio, stream converted by the server, mobile data). */
+    boolean open(Track t, android.media.MediaExtractor ex) throws Exception {
+        java.io.File f = local(t);
+        if (t.isRadio() || viaServer(t) || (f == null && !DataCache.Droid.unmetered(app))) return false;
+        Map<String, String> h = new HashMap<>();
+        if (!t.isExternal()) { // like newPlayer: the token only as a header, only to our server, never along a redirect
+            h.put("Authorization", jf.auth());
+            h.put("android-allow-cross-domain-redirect", "0");
+        }
+        if (f != null) ex.setDataSource(f.getAbsolutePath());
+        else ex.setDataSource(t.isExternal() ? t.streamUrl : streamUrl(t, 0), h);
+        return true;
     }
 
     private MediaPlayer newPlayer(Track t, boolean book, long startMs) throws Exception {
@@ -1618,9 +1651,26 @@ final class AudioPlayer {
     /** Alarm ramp-up factor (0..1) applied on top of ducking / sleep fade / loudness matching. */
     void setAlarmRamp(float f) { alarmRamp = f; setVol(duck ? .25f : 1f); }
 
+    private float speech = 1f, speechTo = 1f; // turned down while the DJ talks; every player that starts meanwhile gets it too
+    private final Runnable speechRamp = new Runnable() {
+        @Override public void run() {
+            main.removeCallbacks(this);
+            speech = speech > speechTo ? Math.max(speechTo, speech - .07f) : Math.min(speechTo, speech + .035f); // down in 0.4 s, up in 0.8 s
+            setVol(duck ? .25f : 1f);
+            if (speech != speechTo) main.postDelayed(this, 33);
+        }
+    };
+    void setSpeech(float f) { if (f != speechTo) { speechTo = f; speechRamp.run(); } }
+    /** Nothing is heard on purpose: paused, stopped, or a call or another app has the sound for now. */
+    boolean silent() { return !want || lostFocus; }
+    /** Not meant to be playing (paused or stopped), as opposed to still loading. */
+    boolean paused() { return !want; }
+    /** The queue ran out: what is added now does not start by itself. */
+    boolean ended() { return ended; }
+
     private void setVol(float v) {
         // v = duck level, fade = the sleep timer's fade-out, rampIn/rampOut = the crossfade. Only the MediaPlayers' own volume, never the system volume.
-        float f = v * fade * alarmRamp;
+        float f = v * fade * alarmRamp * speech;
         try {
             if (mp != null) mp.setVolume(f * rampIn * gMp, f * rampIn * gMp);
             if (fadeMp != null) fadeMp.setVolume(f * rampOut * gFade, f * rampOut * gFade);
@@ -1689,6 +1739,7 @@ final class AudioPlayer {
             if (heard.size() > HEARD_MAX) heard.remove(heard.iterator().next());
             rankHeard();
             jf.prefs.edit().putString("heard", String.join(",", heard)).apply();
+            if (posMs >= 30_000) Taste.note(jf, t.id(), false);
         }
         String b = body(t, posMs, null);
         io.execute(() -> { try { jf.http("POST", "/Sessions/Playing/Stopped", b); } catch (Exception ignored) {} });

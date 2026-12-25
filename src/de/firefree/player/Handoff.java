@@ -65,7 +65,7 @@ final class Handoff {
                     if (devs.size() == 1) { send(a, jf, devs.get(0), itemId, posMs, pauseLocal); return; }
                     String[] names = new String[devs.size()];
                     for (int i = 0; i < names.length; i++) names[i] = devs.get(i).name;
-                    new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Weiter auf …")
+                    new AlertDialog.Builder(a, R.style.PlayerDialog).setTitle("Weiter auf …")
                             .setItems(names, (d, i) -> send(a, jf, devs.get(i), itemId, posMs, pauseLocal)).setNegativeButton("Abbrechen", null).show();
                 });
             } catch (Exception e) {

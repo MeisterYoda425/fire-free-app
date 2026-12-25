@@ -19,6 +19,9 @@ final class MusicApi {
 
     final Jf jf;
 
+    /** Playlist changes one after the other, also when the page closes meanwhile: every move counts from the order before it. */
+    static final java.util.concurrent.ExecutorService EDITS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-playlist"); t.setDaemon(true); return t; });
+
     MusicApi(Jf jf) { this.jf = jf; }
 
     private String u() { return "userId=" + jf.user(); }
@@ -54,8 +57,11 @@ final class MusicApi {
     String pageJson(int kind, String id) throws Exception {
         List<JSONObject> t = kind == PhoneAlbum.ALBUM ? albumTracks(id) : kind == PhoneAlbum.PLAYLIST ? playlistTracks(id)
                 : kind == PhoneAlbum.LIKED ? likedTracks()
+                : kind == PhoneAlbum.MIX && id.startsWith("mix:@") ? Taste.mix(this, jf, id.substring(5))
                 : kind == PhoneAlbum.MIX ? list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true" + jf.musicScope() + (id.startsWith("mix:") ? id.substring(4) : "") + TRACKS) // id = "mix:" + query
                 : artistTracks(id);
+        if (kind == PhoneAlbum.MIX && id.contains("SortBy=Random")) // often skipped songs to the end, none is dropped
+            java.util.Collections.sort(t, java.util.Comparator.comparingInt(o -> Taste.holdBack(jf, o.optString("Id")) ? 1 : 0));
         List<JSONObject> al = kind == PhoneAlbum.ARTIST ? artistAlbums(id) : new ArrayList<JSONObject>();
         return new JSONObject().put("t", new JSONArray(t)).put("a", new JSONArray(al)).toString();
     }
@@ -173,6 +179,11 @@ final class MusicApi {
     void addToPlaylist(String playlistId, List<String> ids) throws Exception {
         for (int i = 0; i < ids.size(); i += 100) // the URL stays short (Kestrel caps the request line at about 8 KB)
             jf.http("POST", "/Playlists/" + playlistId + "/Items?ids=" + String.join(",", ids.subList(i, Math.min(ids.size(), i + 100))) + "&" + u(), "");
+    }
+
+    /** Puts one entry of a playlist (its PlaylistItemId, not the song id: a song can be in twice) at position `to`. */
+    void movePlaylistEntry(String playlistId, String entry, int to) throws Exception {
+        jf.http("POST", "/Playlists/" + playlistId + "/Items/" + java.net.URLEncoder.encode(entry, "UTF-8") + "/Move/" + to, "");
     }
 
     List<JSONObject> playlistTracks(String id) throws Exception {

@@ -84,6 +84,7 @@ final class Downloads {
             if (d == null) d = new File(app.getFilesDir(), "offline");
             d.mkdirs();
             dir = d;
+            boolean unreadable = false;
             try {
                 File f = new File(dir, "index.json");
                 if (f.isFile()) {
@@ -98,11 +99,17 @@ final class Downloads {
                         if (e.done) DONE.put(e.id, new File(dir, e.file));
                     }
                 }
-            } catch (Exception ignored) { indexBroken = true; /* unreadable index: start empty, but sweep nothing (that would delete every download) */ }
+            } catch (Exception ignored) { unreadable = true; }
+            indexBroken = DownloadLogic.setAside(dir, unreadable);
             ready = true;
         }
-        if (!indexBroken) { IO.execute(Downloads::sweep); backfill(app); SmartDownloads.sync(app, false); }
+        if (!indexBroken) IO.execute(Downloads::sweep);
+        backfill(app);
+        SmartDownloads.sync(app, false);
     }
+
+    /** The index could not be read once (kept as index.bad): nothing is swept and nothing loaded or removed automatically. */
+    static boolean broken() { return indexBroken; }
 
     /** Deletes leftovers: temp files and files of ids that are not in the index (not the .part of a queued item). */
     private static boolean indexBroken;
@@ -358,6 +365,12 @@ final class Downloads {
 
     /** Removes items: stops them if they run, deletes files (also subtitles and an unused cover). */
     static void remove(Context ctx, Collection<String> ids) {
+        SmartDownloads.removed(ctx, ids); // by hand: it stays away
+        discard(ctx, ids);
+    }
+
+    /** remove() for the automation, which keeps its own marks. */
+    static void discard(Context ctx, Collection<String> ids) {
         if (!ready) init(ctx);
         List<Entry> gone = new ArrayList<>();
         synchronized (LOCK) {
@@ -586,18 +599,28 @@ final class Downloads {
         return ni != null && ni.isConnected();
     }
 
-    private static boolean allowed() {
+    private static boolean metered() {
         ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
-        boolean metered = cm != null && cm.isActiveNetworkMetered();
-        return DownloadLogic.mayRun(wifiOnly(app), connected(), metered);
+        return cm != null && cm.isActiveNetworkMetered();
+    }
+
+    /** `e`: the entry being loaded (null: extras). Automatic music never uses mobile data, whatever "Nur über WLAN" says. */
+    private static boolean allowed(Entry e) {
+        return DownloadLogic.mayRun(wifiOnly(app) || e != null && SmartDownloads.autoMusic(app, e.id), connected(), metered());
     }
 
     private static void check(Entry e) throws Gone { if (e.cancelled) throw new Gone(); }
 
     /** Blocks while the network policy forbids downloading (no connection, or mobile data with "nur WLAN"). */
     private static void waitForNetwork(Entry e) throws Gone {
-        while (!allowed()) {
+        while (!allowed(e)) {
             check(e);
+            if (metered() && SmartDownloads.autoMusic(app, e.id)) { // it would block what is queued behind it: out, it comes back later
+                List<String> one = java.util.Collections.singletonList(e.id);
+                SmartDownloads.manual(app, one); // forget the mark
+                discard(app, one);
+                throw new Gone();
+            }
             lock(false);
             waiting = connected() ? "Warte auf WLAN" : "Warte auf Verbindung";
             notifyProgress(e, true);
@@ -625,11 +648,11 @@ final class Downloads {
                 if (h.code >= 300 && h.code < 500 && h.code != 408 && h.code != 429) throw new Fatal(h.getMessage()); // 3xx: redirects are off (token), so it can never work
                 if (++errors >= 12) throw new Fatal(h.getMessage());
             } catch (IOException io) {
-                if (allowed() && ++errors >= 12) throw new Fatal("Netzwerkfehler");
+                if (allowed(e) && ++errors >= 12) throw new Fatal("Netzwerkfehler");
             }
             // waits grow to a minute: about 10 minutes in all, so a server restart or a short proxy hiccup does not throw away
             // a half-loaded film (the .part goes on with a Range request on the next try)
-            try { Thread.sleep(allowed() ? Math.min(60_000L, 2000L * errors * errors) : 500); } catch (InterruptedException ie) { throw new Gone(); }
+            try { Thread.sleep(allowed(e) ? Math.min(60_000L, 2000L * errors * errors) : 500); } catch (InterruptedException ie) { throw new Gone(); }
         }
     }
 
@@ -719,7 +742,7 @@ final class Downloads {
                         long now = System.currentTimeMillis();
                         if (now - last > 800) {
                             last = now;
-                            if (!allowed()) throw new IOException("paused");
+                            if (!allowed(e)) throw new IOException("paused");
                             notifyProgress(e, false);
                             fire();
                         }
@@ -840,10 +863,10 @@ final class Downloads {
                 Jf jf = new Jf(app);
                 if (!jf.connected()) return;
                 for (Entry e : done(app)) {
-                    if (!allowed()) return;
+                    if (!allowed(null)) return;
                     for (String n : DownloadLogic.missing(DownloadLogic.extras(e, artistIds(e)), haveExtras())) {
                         synchronized (LOCK) { if (idx.get(e.id) != e) break; } // removed meanwhile
-                        if (!allowed() || !fetchExtra(jf, n)) return; // false = network trouble: try again next time
+                        if (!allowed(null) || !fetchExtra(jf, n)) return; // false = network trouble: try again next time
                     }
                 }
             } catch (Throwable ignored) {

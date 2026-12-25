@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Image loader: memory LRU + disk cache, RGB_565 decode, 8 LIFO worker threads. */
+/** Image loader: memory LRU + disk cache, RGB_565 decode (cards), 8 LIFO worker threads. */
 final class Img {
     static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(Trim.cap(Runtime.getRuntime().maxMemory())) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
@@ -256,7 +256,7 @@ final class Img {
             Bitmap b = null;
             try {
                 b = load(app, url, st);
-                if (b != null && !hidden) MEM.put(url, b);
+                if (b != null && !hidden && b.getByteCount() <= MEM.maxSize() / 4) MEM.put(url, b); // a full-screen picture (8 MB) would push the cards out
             } catch (Throwable t) { // incl. OutOfMemoryError: waiters still get an answer, the key is freed (CO-16/17)
                 b = null; st[0] = FAILED;
             } finally {
@@ -274,12 +274,15 @@ final class Img {
         File dir = new File(c.getCacheDir(), "img");
         File f = new File(dir, sha1(url)); // a 32-bit hashCode could map two images to one file
         BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inPreferredConfig = url.contains("/Images/Logo") ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565; // logos need alpha
+        // logos need alpha; full-screen art shows steps in dark areas with 16-bit colour
+        o.inPreferredConfig = url.contains("/Images/Logo") || url.contains("/Images/Backdrop") && url.contains("maxWidth=1920") ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        boolean own = url.contains("/Images/"); // our server sends the size asked for; foreign pictures come as they are, up to 3000 px
         if (f.exists()) {
+            if (!own) { o.inJustDecodeBounds = true; BitmapFactory.decodeFile(f.getPath(), o); fit(c, o); }
             Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
             if (b != null) { f.setLastModified(System.currentTimeMillis()); return b; } // touched: the trim is LRU, not FIFO
         }
-        File loc = url.contains("/Images/") ? Downloads.imageFor(c, url) : null; // stored with a download: works without a connection
+        File loc = own ? Downloads.imageFor(c, url) : null; // stored with a download: works without a connection
         if (loc != null) { Bitmap b = BitmapFactory.decodeFile(loc.getPath(), o); if (b != null) return b; }
         File tmp = null;
         try {
@@ -296,6 +299,7 @@ final class Img {
             try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(data); }
             if (!tmp.renameTo(f)) tmp.delete();
             if (downloads.getAndIncrement() % TRIM_EVERY == 0) trim(dir); // at the first download after the start, then every 50th
+            if (!own) { o.inJustDecodeBounds = true; BitmapFactory.decodeByteArray(data, 0, data.length, o); fit(c, o); }
             Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, o);
             if (decoded == null) status[0] = MISSING; // not a picture
             return decoded;
@@ -305,6 +309,13 @@ final class Img {
         } finally {
             if (tmp != null && tmp.exists()) tmp.delete(); // a failed write leaves no half file
         }
+    }
+
+    /** After a bounds pass: the picture still covers the largest place it is shown in, the cover of Now Playing (TV: under half the screen's height, phone: its full width). */
+    private static void fit(Context c, BitmapFactory.Options o) {
+        android.util.DisplayMetrics d = c.getResources().getDisplayMetrics();
+        o.inSampleSize = ImgLogic.sample(o.outWidth, o.outHeight, Math.min(d.widthPixels, d.heightPixels) / (PhoneActivity.isTv(c) ? 2 : 1));
+        o.inJustDecodeBounds = false;
     }
 
     private static final String HEX = "0123456789abcdef";

@@ -405,6 +405,22 @@ final class AudioLogic {
         return sb.toString();
     }
 
+    /** "Tarkan, The Weeknd, Hikaru Utada und 18 weitere": the artists of a playlist, the most frequent first. */
+    static String artistsLine(java.util.List<String> names) {
+        java.util.Map<String, Integer> n = new java.util.LinkedHashMap<>();
+        for (String s : names) if (s != null && !s.isEmpty()) { Integer c = n.get(s); n.put(s, c == null ? 1 : c + 1); }
+        java.util.List<String> l = new java.util.ArrayList<>(n.keySet());
+        java.util.Collections.sort(l, (a, b) -> n.get(b) - n.get(a)); // stable: equal counts keep the order of the list
+        String out = String.join(", ", l.subList(0, Math.min(3, l.size())));
+        return l.size() <= 3 ? out : out + " und " + (l.size() - 3) + (l.size() == 4 ? " weiterer" : " weitere");
+    }
+
+    /** The one quality all songs share, else "" (shown per song then). */
+    static String sameQuality(java.util.List<String> badges) {
+        for (String b : badges) if (!b.equals(badges.get(0))) return "";
+        return badges.isEmpty() ? "" : badges.get(0);
+    }
+
     /** Short quality badge of the mini player and the cover page: "FLAC 24/96", "MP3 320", "AAC 256" (empty when nothing is known). */
     static String badge(String codec, int bits, int hz, int kbps) {
         if (codec == null || codec.isEmpty()) return "";
@@ -460,14 +476,75 @@ final class AudioLogic {
         return b.toString();
     }
 
-    /** Visualizer FFT bytes (re/im pairs from bin 1) to `out.length` log-spaced band levels 0..1. */
-    static void bands(byte[] fft, float[] out) {
-        int bins = fft.length / 2, n = out.length;
-        for (int b = 0; b < n; b++) {
-            int lo = Math.max(1, (int) Math.pow(bins, b / (double) n)), hi = Math.min(bins, Math.max(lo + 1, (int) Math.pow(bins, (b + 1) / (double) n)));
-            double m = 0;
-            for (int k = lo; k < hi; k++) m = Math.max(m, Math.hypot(fft[2 * k], fft[2 * k + 1]));
-            out[b] = (float) Math.max(0, Math.min(1, (20 * Math.log10(m + 1) - 6) / 36));
+    /** Band levels 0..1 from sound samples: low to high notes in even musical steps (45 Hz to 14 kHz), loudness evened out. */
+    static final class Spectrum {
+        private final int n, rate;
+        private final float[] ring, re, im, win;
+        private int head;
+        private float peak = -50;
+
+        /** `size` = window length, a power of two. */
+        Spectrum(int size, int rate) {
+            n = size;
+            this.rate = rate;
+            ring = new float[n]; re = new float[n]; im = new float[n]; win = new float[n];
+            for (int i = 0; i < n; i++) win[i] = (float) (.5 - .5 * Math.cos(2 * Math.PI * i / n));
+        }
+
+        int size() { return n; }
+        void clear() { java.util.Arrays.fill(ring, 0); }
+        void add(float s) { ring[head] = s; head = (head + 1) & (n - 1); }
+
+        void bands(float[] out) {
+            for (int i = 0; i < n; i++) { re[i] = ring[(head + i) & (n - 1)] * win[i]; im[i] = 0; }
+            fft();
+            int m = out.length;
+            float top = -200;
+            double span = 14_000 / 45.0, octaves = Math.log(span) / Math.log(2);
+            for (int b = 0; b < m; b++) {
+                double lo = 45 * Math.pow(span, b / (double) m) * n / rate, hi = 45 * Math.pow(span, (b + 1) / (double) m) * n / rate, a = 0;
+                if (hi - lo < 1) { double mid = (lo + hi) / 2; int k = (int) mid; a = mag(k) + (mag(k + 1) - mag(k)) * (mid - k); } // finer than the FFT
+                else for (int k = (int) Math.ceil(lo); k <= hi; k++) a = Math.max(a, mag(k));
+                out[b] = (float) (20 * Math.log10(a + 1e-7) + 4 * octaves * b / m); // music falls by about 4 dB per octave: without this only the bass moves
+                top = Math.max(top, out[b]);
+            }
+            peak = Math.max(-50, Math.max(top, peak - .05f)); // quiet songs move as much as loud ones
+            for (int b = 0; b < m; b++) out[b] = (float) Math.pow(Math.max(0, (out[b] - peak + 36) / 36), 1.4);
+        }
+
+        private double mag(int k) { return k >= n / 2 ? 0 : 4 * Math.hypot(re[k], im[k]) / n; }
+
+        private void fft() {
+            for (int i = 1, j = 0; i < n; i++) {
+                int bit = n >> 1;
+                for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+                j ^= bit;
+                if (i < j) { float x = re[i]; re[i] = re[j]; re[j] = x; x = im[i]; im[i] = im[j]; im[j] = x; }
+            }
+            for (int len = 2; len <= n; len <<= 1) {
+                double a = -2 * Math.PI / len;
+                for (int k = 0; k < len / 2; k++) {
+                    float wr = (float) Math.cos(a * k), wi = (float) Math.sin(a * k);
+                    for (int i = k; i < n; i += len) {
+                        int o = i + len / 2;
+                        float xr = re[o] * wr - im[o] * wi, xi = re[o] * wi + im[o] * wr;
+                        re[o] = re[i] - xr; im[o] = im[i] - xi; re[i] += xr; im[i] += xi;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Beat for the visualizer: the bass clearly above its own recent average, at most every 250 ms. */
+    static final class Beat {
+        private float avg = .3f;
+        private long at;
+
+        boolean hit(float bass, long now) {
+            boolean b = bass > .3f && bass > avg * 1.18f && now - at > 250;
+            avg += (bass - avg) * .04f;
+            if (b) at = now;
+            return b;
         }
     }
 
@@ -502,7 +579,161 @@ final class AudioLogic {
         }
     }
 
+    static final int LEVEL_MS = 40;
+
+    /**
+     * Loudness of a spoken 16-bit WAV per LEVEL_MS (0..1), for the light that moves with the voice. Quiet recordings are turned up in
+     * place. Null when it is no such WAV (then it is not played).
+     */
+    static float[] speech(byte[] b) {
+        if (b == null || b.length < 44 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F' || b[8] != 'W' || b[9] != 'A') return null;
+        java.nio.ByteBuffer w = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int ch = 0, hz = 0, at = 12;
+        while (at + 8 <= b.length) {
+            int id = w.getInt(at), len = w.getInt(at + 4);
+            at += 8;
+            if (id == 0x20746d66 && at + 16 <= b.length) { // "fmt "
+                ch = w.getShort(at + 2);
+                hz = w.getInt(at + 4);
+                if (w.getShort(at + 14) != 16) return null;
+            } else if (id == 0x61746164) { // "data"; a streamed file does not know its length
+                int end = len <= 0 || len > b.length - at ? b.length : at + len, n = (end - at) / 2;
+                if (ch < 1 || ch > 2 || hz < 8000 || hz > 48_000 || n == 0) return null;
+                int peak = 1;
+                for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs(w.getShort(at + 2 * i)));
+                float gain = Math.max(1, Math.min(4, 31_000f / peak));
+                int step = hz * ch * LEVEL_MS / 1000;
+                float[] out = new float[(n + step - 1) / step];
+                float top = 1;
+                for (int k = 0; k < out.length; k++) {
+                    double sum = 0;
+                    int to = Math.min(n, (k + 1) * step);
+                    for (int i = k * step; i < to; i++) { short v = (short) (w.getShort(at + 2 * i) * gain); w.putShort(at + 2 * i, v); sum += (double) v * v; }
+                    top = Math.max(top, out[k] = (float) Math.sqrt(sum / (to - k * step)));
+                }
+                for (int k = 0; k < out.length; k++) out[k] = (float) Math.sqrt(out[k] / top);
+                return out;
+            }
+            if (len < 0 || len > b.length - at) return null;
+            at += len + (len & 1);
+        }
+        return null;
+    }
+
+    private static final float SILENT = .12f; // of speech()'s levels
+
+    /**
+     * Where `chars.length` texts spoken in one go lie in the recording: [from, to) per text in steps of LEVEL_MS. The pauses between them
+     * must stand out from all others and every piece must be about as long as its text, else null: never half a sentence.
+     */
+    static int[][] cuts(float[] levels, int[] chars) {
+        int n = chars.length, a = 0, z = levels.length;
+        while (a < z && levels[a] < SILENT) a++;
+        while (z > a && levels[z - 1] < SILENT) z--;
+        if (n == 0 || a == z) return null;
+        java.util.List<int[]> gaps = new java.util.ArrayList<>();
+        for (int i = a; i < z; i++) if (levels[i] < SILENT) { int s = i; while (levels[i] < SILENT) i++; gaps.add(new int[] {s, i}); }
+        gaps.sort((x, y) -> (y[1] - y[0]) - (x[1] - x[0]));
+        if (gaps.size() < n - 1) return null;
+        int least = n == 1 ? 0 : gaps.get(n - 2)[1] - gaps.get(n - 2)[0], next = gaps.size() < n ? 0 : gaps.get(n - 1)[1] - gaps.get(n - 1)[0];
+        if (n > 1 && (least < 400 / LEVEL_MS || least < next * 1.25f)) return null;
+        java.util.List<int[]> at = new java.util.ArrayList<>(gaps.subList(0, n - 1));
+        at.sort((x, y) -> x[0] - y[0]);
+        int[][] r = new int[n][];
+        float spoken = z - a, all = 0;
+        for (int[] g : at) spoken -= g[1] - g[0];
+        for (int c : chars) all += c + 8;
+        for (int i = 0; i < n; i++) {
+            int s = i == 0 ? a : at.get(i - 1)[1], e = i == n - 1 ? z : at.get(i)[0];
+            float fit = (e - s) / spoken / ((chars[i] + 8) / all);
+            if (fit < .5f || fit > 2) return null;
+            r[i] = new int[] {Math.max(0, s - 2), Math.min(levels.length, e + 4)}; // soft beginnings and ends
+        }
+        return r;
+    }
+
+    /** The longest silences inside a recording in ms, for the log: how far apart pauses between and within sentences are. */
+    static String gaps(float[] levels, int n) {
+        java.util.List<Integer> l = new java.util.ArrayList<>();
+        for (int i = 0, s = -1; i < levels.length; i++) {
+            if (levels[i] >= SILENT) { if (s > 0) l.add((i - s) * LEVEL_MS); s = -1; } else if (s < 0) s = i;
+        }
+        l.sort(java.util.Collections.reverseOrder());
+        return l.subList(0, Math.min(n, l.size())).toString();
+    }
+
+    /** A piece of a WAV that speech() has read, as a WAV of its own; `from` and `to` in steps of LEVEL_MS. */
+    static byte[] piece(byte[] wav, int from, int to) {
+        java.nio.ByteBuffer w = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int at = 12, ch = 1, hz = 24_000;
+        for (; w.getInt(at) != 0x61746164; at += 8 + w.getInt(at + 4) + (w.getInt(at + 4) & 1)) if (w.getInt(at) == 0x20746d66) { ch = w.getShort(at + 10); hz = w.getInt(at + 12); }
+        at += 8;
+        int step = hz * ch * LEVEL_MS / 1000 * 2, a = Math.min(wav.length, at + from * step), len = (Math.min(wav.length, at + to * step) - a) & -2 * ch;
+        return java.nio.ByteBuffer.allocate(44 + len).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(0x46464952).putInt(36 + len).putInt(0x45564157).putInt(0x20746d66).putInt(16)
+                .putShort((short) 1).putShort((short) ch).putInt(hz).putInt(hz * ch * 2).putShort((short) (ch * 2)).putShort((short) 16).putInt(0x61746164).putInt(len).put(wav, a, len).array();
+    }
+
+    /** Levels of speech pieces and silences, in turn. */
+    private static float[] talk(int... len) {
+        int n = 0, k = 0;
+        for (int l : len) n += l;
+        float[] r = new float[n];
+        for (int i = 0; i < len.length; i++) for (int j = 0; j < len[i]; j++) r[k++] = i % 2 == 0 ? .6f : .02f;
+        return r;
+    }
+
+    private static void cutsTest() {
+        int[] three = {92, 42, 67}; // characters; 100, 50 and 75 steps of speech
+        int[][] c = cuts(talk(40, 9, 60, 30, 50, 28, 75), three);
+        assert c.length == 3 && c[0][0] == 0 && c[0][1] == 113 && c[1][0] == 137 && c[1][1] == 193 && c[2][1] == 292 : java.util.Arrays.deepToString(c);
+        assert cuts(talk(100, 30, 50, 9, 75), three) == null; // one pause is missing, a breath is none
+        assert cuts(talk(40, 28, 60, 30, 50, 28, 75), three) == null; // a pause as long inside a sentence
+        assert cuts(talk(20, 40, 80, 8, 50, 40, 75), three) == null; // clear pauses, but the pieces do not fit the texts
+        assert cuts(talk(100), new int[] {50}).length == 1 && cuts(new float[50], three) == null;
+        assert gaps(talk(40, 9, 60, 30, 50), 5).equals("[1200, 360]");
+    }
+
+    private static void speechTest() {
+        cutsTest();
+        int n = 24_000; // one second, the second half silent
+        java.nio.ByteBuffer w = java.nio.ByteBuffer.allocate(44 + 2 * n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        w.put("RIFF".getBytes()).putInt(36 + 2 * n).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1).putInt(24_000).putInt(48_000).putShort((short) 2).putShort((short) 16)
+                .put("data".getBytes()).putInt(2 * n);
+        for (int i = 0; i < n; i++) w.putShort((short) (i < n / 2 ? 10_000 * Math.sin(i * .05) : 0));
+        float[] l = speech(w.array());
+        assert l.length == 25 && l[3] > .9f && l[20] == 0;
+        assert Math.abs(w.getShort(44 + 2 * 31)) > 25_000; // turned up
+        byte[] p = piece(w.array(), 5, 15);
+        assert p.length == 44 + 2 * 9600 && speech(p).length == 10 && p[44] == w.get(44 + 2 * 4800) && speech(piece(w.array(), 20, 99)).length == 5;
+        w.putInt(40, -1); // streamed: length unknown
+        assert speech(w.array()).length == 25 && speech(new byte[100]) == null && speech(java.util.Arrays.copyOf(w.array(), 30)) == null;
+    }
+
+    /** Quadratic B-spline over the values, `per` steps from one to the next: out[(in.length - 1) * per + 1]. */
+    static void smooth(float[] in, int per, float[] out) {
+        for (int i = 0; i < out.length; i++) {
+            int j = (i + per / 2) / per;
+            float u = i / (float) per - j, a = in[Math.max(0, j - 1)], b = in[Math.min(in.length - 1, j)], d = in[Math.min(in.length - 1, j + 1)];
+            out[i] = .5f * (.5f - u) * (.5f - u) * a + (.75f - u * u) * b + .5f * (.5f + u) * (.5f + u) * d;
+        }
+    }
+
     public static void main(String[] x) {
+        float[] sm = new float[9];
+        smooth(new float[] {2, 2, 2}, 4, sm);
+        for (float v : sm) assert Math.abs(v - 2) < 1e-5; // weights add up to 1
+        smooth(new float[] {0, 4, 0}, 4, sm);
+        assert Math.abs(sm[4] - 3) < 1e-5 && Math.abs(sm[2] - 2) < 1e-5 && Math.abs(sm[2] - sm[6]) < 1e-5 && sm[3] > sm[2];
+        speechTest();
+        Beat bt = new Beat();
+        int beats = 0;
+        for (int i = 0; i < 600; i++) if (bt.hit(i % 30 < 4 ? .9f : .3f, 1000 + i * 16)) beats++; // 20 kicks in 10 s
+        assert beats == 20 : beats;
+        bt = new Beat();
+        for (int i = 0; i < 300; i++) assert !bt.hit(.25f, 1000 + i * 16); // quiet: no rings
+        assert artistsLine(java.util.Arrays.asList("A", "B", "B", "", "C", "D", null, "E")).equals("B, A, C und 2 weitere");
+        assert artistsLine(java.util.Arrays.asList("A", "B", "C", "D")).equals("A, B, C und 1 weiterer") && artistsLine(new java.util.ArrayList<>()).isEmpty();
+        assert sameQuality(java.util.Arrays.asList("FLAC 16/44.1", "FLAC 16/44.1")).equals("FLAC 16/44.1") && sameQuality(java.util.Arrays.asList("AAC", "MP3")).isEmpty() && sameQuality(new java.util.ArrayList<>()).isEmpty();
         SmoothClock sc = new SmoothClock();
         long last = 0, pos = 0;
         for (long t = 0; t < 4000; t += 16) { // the sound starts after 700 ms and stalls from 2000 to 2600
@@ -516,7 +747,24 @@ final class AudioLogic {
         assert sc.at(4000, 1500, true, 1f) == 1500 : "seek back";
         assert sc.at(4016, 90_000, false, 1f) == 90_000 && sc.at(4032, 10_000, false, 1f) == 10_000 : "far jumps are real";
         assert earlyEnd(12 * 60_000L, 45 * 60_000L) && !earlyEnd(44 * 60_000L + 58_000L, 45 * 60_000L) && !earlyEnd(0, 0) && !earlyEnd(1000, 10_000);
-        { byte[] f = new byte[1024]; float[] o = new float[40]; bands(f, o); for (float lv : o) assert lv == 0; f[2] = 100; f[3] = 100; bands(f, o); assert o[0] > .5f && o[39] == 0; }
+        for (int hz : new int[] {60, 1000, 9000}) { // a tone shows up in its own place, nowhere else
+            Spectrum s = new Spectrum(2048, 44100);
+            float[] o = new float[48];
+            s.bands(o);
+            for (float lv : o) assert lv == 0 : "silence";
+            for (int i = 0; i < 4096; i++) s.add((float) Math.sin(2 * Math.PI * hz * i / 44100) * .5f);
+            s.bands(o);
+            int best = 0, want = (int) (48 * Math.log(hz / 45.0) / Math.log(14_000 / 45.0));
+            for (int b = 0; b < 48; b++) if (o[b] > o[best]) best = b;
+            assert Math.abs(best - want) <= 3 && o[(want + 24) % 48] < .1f : hz + " Hz in band " + best;
+        }
+        {
+            Spectrum s = new Spectrum(2048, 44100);
+            float[] o = new float[48];
+            for (int i = 0; i < 4096; i++) s.add((float) (Math.sin(2 * Math.PI * 100 * i / 44100) * .5 + Math.sin(2 * Math.PI * 5000 * i / 44100) * .05));
+            s.bands(o);
+            assert o[6] > .3f && o[39] > .5f : "soft high notes count as much as loud low ones: " + o[6] + " " + o[39];
+        }
         assert fold("Don't Stöp!").equals("dontstop");
         assert bestHit(new String[] {"Linkin Park", "Linkin Park Mix"}, new String[] {"MusicArtist", "Playlist"}, "linkin park") == 0 : "exact name beats type";
         assert bestHit(new String[] {"Hybrid Theory", "Best of"}, new String[] {"MusicAlbum", "Playlist"}, "x") == 1 : "else playlist first";

@@ -291,11 +291,19 @@ final class Lyrics {
 
     /** POST a form, 6 s connect, at most 2 MB back, no redirects. */
     private static String post(String url, String form) throws java.io.IOException {
-        return post(url, form, "application/x-www-form-urlencoded; charset=UTF-8", null, 8000);
+        return post(url, form, "application/x-www-form-urlencoded; charset=UTF-8", null, 8000, MAX_BYTES);
+    }
+
+    /** Another answer than 200, with what the server wrote about it (for TasteLogic.Quota; never to be logged as a whole). */
+    static final class Refused extends java.io.IOException {
+        final String body;
+        Refused(String message, String body) { super(message); this.body = body; }
     }
 
     /** POST `body`; `key` (may be null) goes in the x-goog-api-key header, never into the URL or a log. */
-    private static String post(String url, String body, String type, String key, int readMs) throws java.io.IOException {
+    private static String post(String url, String body, String type, String key, int readMs) throws java.io.IOException { return post(url, body, type, key, readMs, MAX_BYTES); }
+
+    private static String post(String url, String body, String type, String key, int readMs, int most) throws java.io.IOException {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         try {
             c.setConnectTimeout(6000);
@@ -307,16 +315,16 @@ final class Lyrics {
             if (key != null) c.setRequestProperty("x-goog-api-key", key);
             c.getOutputStream().write(body.getBytes("UTF-8"));
             if (c.getResponseCode() != 200) {
-                String why = "";
-                if (key != null && c.getErrorStream() != null) try (java.util.Scanner e = new java.util.Scanner(c.getErrorStream(), "UTF-8").useDelimiter("\\A")) { if (e.hasNext() && e.next().contains("API_KEY_INVALID")) why = " key"; }
-                throw new java.io.IOException("HTTP " + c.getResponseCode() + why);
+                String why = "", error = "";
+                if (key != null && c.getErrorStream() != null) try (java.util.Scanner e = new java.util.Scanner(c.getErrorStream(), "UTF-8").useDelimiter("\\A")) { if (e.hasNext()) error = e.next(); if (error.contains("API_KEY_INVALID")) why = " key"; }
+                throw new Refused("HTTP " + c.getResponseCode() + why, error);
             }
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             try (java.io.InputStream in = c.getInputStream()) {
                 for (int r; (r = in.read(buf)) > 0; ) {
                     out.write(buf, 0, r);
-                    if (out.size() > MAX_BYTES) throw new java.io.IOException("too big");
+                    if (out.size() > most) throw new java.io.IOException("too big");
                 }
             }
             return out.toString("UTF-8");
@@ -369,22 +377,70 @@ final class Lyrics {
         org.json.JSONObject str = new org.json.JSONObject().put("type", "STRING"), num = new org.json.JSONObject().put("type", "INTEGER");
         org.json.JSONObject item = new org.json.JSONObject().put("type", "OBJECT").put("properties", new org.json.JSONObject().put("n", num).put("t", str))
                 .put("required", new org.json.JSONArray().put("n").put("t"));
-        org.json.JSONObject req = new org.json.JSONObject()
-                .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
-                .put("generationConfig", new org.json.JSONObject()
-                        // the big model thinks for a minute by default, "low" answers in seconds; the small one gets the time instead
-                        .put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", model.contains("lite") ? "high" : "low"))
-                        .put("responseMimeType", "application/json").put("responseSchema", new org.json.JSONObject().put("type", "ARRAY").put("items", item)));
-        if (web) req.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
-        String body = post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(),
-                "application/json; charset=UTF-8", key, 40_000);
-        org.json.JSONArray parts = new org.json.JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
-        org.json.JSONArray a = new org.json.JSONArray(sb.toString());
+        org.json.JSONArray a = new org.json.JSONArray(geminiAsk(prompt, new org.json.JSONObject().put("type", "ARRAY").put("items", item), key, model, web, 40_000));
         java.util.Map<Integer, String> got = new java.util.HashMap<>();
         for (int i = 0; i < a.length(); i++) { org.json.JSONObject o = a.optJSONObject(i); if (o != null) got.put(o.optInt("n", -1), o.optString("t")); }
         return fill(lines, uniq, got);
+    }
+
+    /** One Gemini request that must answer in JSON of `schema`; returns that JSON text. The key goes in a header, never in the address. */
+    static String geminiAsk(String prompt, org.json.JSONObject schema, String key, String model, boolean web, int readMs) throws Exception {
+        // the big model thinks for a minute by default, "low" answers in seconds; the small one gets the time instead
+        return geminiAsk(prompt, schema, key, model, web, readMs, model.contains("lite") ? "high" : "low");
+    }
+
+    /** For someone who waits for the answer: hardly any thinking, the fastest model first, the next one joins in after a moment. */
+    static String geminiQuick(String prompt, org.json.JSONObject schema, String key, int maxMs) throws Exception {
+        List<java.util.concurrent.Callable<String>> tries = new ArrayList<>();
+        for (String m : new String[] {"gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"}) tries.add(() -> {
+            long t = System.currentTimeMillis();
+            try {
+                String a = geminiAsk(prompt, schema, key, m, false, maxMs, m.endsWith("-latest") ? "low" : "minimal"); // the newest one knows no "minimal"
+                android.util.Log.i("ffai", m + " " + (System.currentTimeMillis() - t) + " ms");
+                return a;
+            } catch (Exception e) {
+                String w = String.valueOf(e.getMessage());
+                android.util.Log.i("ffai", m + " " + (System.currentTimeMillis() - t) + " ms " + (w.startsWith("HTTP ") ? w : e.getClass().getSimpleName()));
+                throw e;
+            }
+        });
+        return first(tries, 2000, maxMs);
+    }
+
+    private static String geminiAsk(String prompt, org.json.JSONObject schema, String key, String model, boolean web, int readMs, String think) throws Exception {
+        org.json.JSONObject req = new org.json.JSONObject()
+                .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
+                .put("generationConfig", new org.json.JSONObject()
+                        .put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", think))
+                        .put("responseMimeType", "application/json").put("responseSchema", schema));
+        if (web) req.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
+        String body = post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(),
+                "application/json; charset=UTF-8", key, readMs);
+        org.json.JSONArray parts = new org.json.JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
+        return sb.toString();
+    }
+
+    /** Asks with web search and returns the first candidate with its groundingMetadata. Plain text: 2.5 has no schema beside a tool. */
+    static org.json.JSONObject geminiWeb(String prompt, String key, String model, int readMs) throws Exception {
+        org.json.JSONObject req = new org.json.JSONObject()
+                .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
+                .put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
+        return new org.json.JSONObject(post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(),
+                "application/json; charset=UTF-8", key, readMs)).getJSONArray("candidates").getJSONObject(0);
+    }
+
+    /** `text` spoken by a Gemini speech model: a WAV file (24 kHz, mono, 16 bit). `text` is read word for word, `style` says how. */
+    static byte[] geminiSpeech(String text, String style, String voice, String key, String model, int readMs) throws Exception {
+        org.json.JSONObject part = new org.json.JSONObject().put("text", text).put("speech_metadata", new org.json.JSONObject().put("style", style));
+        org.json.JSONObject req = new org.json.JSONObject()
+                .put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("role", "user").put("parts", new org.json.JSONArray().put(part))))
+                .put("generationConfig", new org.json.JSONObject().put("responseModalities", new org.json.JSONArray().put("AUDIO"))
+                        .put("speechConfig", new org.json.JSONObject().put("voiceConfig", new org.json.JSONObject().put("voice", voice))));
+        String body = post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", req.toString(), "application/json; charset=UTF-8", key, readMs, 16 << 20); // 64 KB per second of speech: MAX_BYTES ends after 32 s, a block has about 60
+        return android.util.Base64.decode(new org.json.JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                .getJSONArray("parts").getJSONObject(0).getJSONObject("inlineData").getString("data"), android.util.Base64.DEFAULT);
     }
 
     /** The answers (by number in `uniq`) for every line; a few missing ones stay as sung, null when more than a fifth is missing. */
@@ -398,7 +454,7 @@ final class Lyrics {
     }
 
     /** Best first; "+web" may search the web, which free keys are refused at once. The big model is often overloaded, so the others join in. */
-    private static final String[] GEMINI = {"gemini-flash-latest+web", "gemini-flash-latest", "gemini-3.6-flash", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"};
+    static final String[] GEMINI = {"gemini-flash-latest+web", "gemini-flash-latest", "gemini-3.6-flash", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"};
 
     private static void checkFirst() throws Exception {
         java.util.concurrent.Callable<String> slow = () -> { Thread.sleep(5000); return "slow"; }, bad = () -> { throw new java.io.IOException("HTTP 503"); }, good = () -> "good",

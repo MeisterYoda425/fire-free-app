@@ -195,7 +195,7 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
         in.setHintTextColor(0xFF6A6A6E);
         TextView ttl = Ui.text(a, "Podcast suchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
         ttl.setPadding(Ui.dp(24), Ui.dp(18), Ui.dp(24), Ui.dp(4));
-        AlertDialog d = new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setCustomTitle(ttl).setView(in)
+        AlertDialog d = new AlertDialog.Builder(a, R.style.PlayerDialog).setCustomTitle(ttl).setView(in)
                 .setPositiveButton("Suchen", (x, w) -> search(in.getText().toString())).setNegativeButton("Abbrechen", null).create();
         in.setOnEditorActionListener((v, id, e) -> { d.dismiss(); search(in.getText().toString()); return true; });
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);

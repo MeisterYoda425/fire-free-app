@@ -169,6 +169,18 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
         w.right = Downloads.wifiOnly(a) ? "An" : "Aus";
         w.tap = () -> { Downloads.setWifiOnly(a, !Downloads.wifiOnly(a)); rebuild(); };
         rows.add(w);
+        M am = new M();
+        am.kind = S;
+        am.title = "Musik automatisch laden";
+        am.right = SmartDownloads.music(a) ? "Bis " + SmartDownloads.musicGb(a) + " GB" : "Aus";
+        am.tap = () -> {
+            PhoneSheet s = PhoneSheet.of(a).header(null, "Musik automatisch laden", "Viel Gehörtes, nur im WLAN");
+            s.row(-1, "Aus", null, () -> { SmartDownloads.setMusic(a, false, SmartDownloads.musicGb(a)); rebuild(); }).checked(!SmartDownloads.music(a));
+            for (int gb : new int[] {1, 2, 5, 10})
+                s.row(-1, "Bis " + gb + " GB", null, () -> { SmartDownloads.setMusic(a, true, gb); rebuild(); }).checked(SmartDownloads.music(a) && SmartDownloads.musicGb(a) == gb);
+            s.show();
+        };
+        rows.add(am);
 
         List<Entry> music = new ArrayList<>(), films = new ArrayList<>(), eps = new ArrayList<>();
         for (Entry e : all) { if (e.isAudio()) music.add(e); else if (e.isEpisode()) eps.add(e); else films.add(e); }

@@ -159,6 +159,8 @@ final class MusicUi {
             if (w == 0) return;
             int c = color & 0xFFFFFF;
             // ellipses are circles drawn with a scaled canvas: unit circle, radius 1
+            a.setDither(true); // very faint colours over a whole page: without it their steps show
+            b.setDither(true);
             a.setShader(new RadialGradient(0, 0, 1, (31 << 24) | c, c, Shader.TileMode.CLAMP));
             b.setShader(new RadialGradient(0, 0, 1, (16 << 24) | c, c, Shader.TileMode.CLAMP));
             built = true;

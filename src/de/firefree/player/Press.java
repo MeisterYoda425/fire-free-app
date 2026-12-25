@@ -10,11 +10,11 @@ import android.view.animation.PathInterpolator;
 
 /**
  * Press feedback for OK: the focused view dips on key DOWN (110 ms), and the action runs on key UP once that dip has
- * finished (never later than 140 ms after the key went down). Nothing stays pending: reset() on start/stop puts the
+ * finished (never later than 70 ms after the key went down). Nothing stays pending: reset() on start/stop puts the
  * view back. With "Animationen entfernen" (animator scale 0) there is no dip and no delay at all.
  */
 final class Press {
-    static final int MS = 110, MAX = 140;
+    static final int MS = 60, MAX = 70;
     static final PathInterpolator EASE = new PathInterpolator(.2f, 0f, 0f, 1f);
     private static final Handler H = new Handler(Looper.getMainLooper());
     private static View held;

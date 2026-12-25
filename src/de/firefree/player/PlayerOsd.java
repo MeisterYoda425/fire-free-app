@@ -119,10 +119,10 @@ final class PlayerOsd {
         view.setVisibility(View.GONE);
 
         View top = new View(c); // strips: black fading to nothing, no other full-screen layer
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x99000000, 0x00000000}));
+        top.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x99000000, 0x00000000));
         view.addView(top, new FrameLayout.LayoutParams(-1, Ui.dp(Dim.OSD_SHADE_TOP), Gravity.TOP));
         View bot = new View(c);
-        bot.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xF0000000, 0xA0000000, 0x00000000}));
+        bot.setBackground(Ui.fade(GradientDrawable.Orientation.BOTTOM_TOP, 0xF0000000, 0xA0000000, 0x00000000));
         view.addView(bot, new FrameLayout.LayoutParams(-1, Ui.dp(Dim.OSD_SHADE_BOTTOM + Dim.S4), Gravity.BOTTOM));
 
         // top left: round glass back button

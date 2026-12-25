@@ -19,6 +19,8 @@ final class LineLoop implements Runnable {
 
     void stop() { to = -1; }
 
+    boolean on() { return to >= 0; }
+
     /** Starts with line i; while one is repeated it ends that instead. */
     void toggle(int i, String how) {
         AudioPlayer.Track t = ap.current();

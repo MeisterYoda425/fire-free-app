@@ -39,7 +39,7 @@ final class SettingsView extends Screen implements Zoner.Host {
     private final LinearLayout box;
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), listZone = new Zoner.Zone("list").cols(1);
     private final List<Runnable> painters = new ArrayList<>();
-    private final int rowW = Math.min(Ui.W - 2 * Dim.EDGE, 2 * Dim.U280);
+    private final int rowW = Ui.dp(Math.min(Ui.W - 2 * Dim.EDGE, 2 * Dim.U280));
     private LinearLayout rowsBox;
     private int rowsAt; // index in listZone.v of the first start-page row
     private TextView cacheV;
@@ -66,13 +66,13 @@ final class SettingsView extends Screen implements Zoner.Host {
         box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.U8), Ui.dp(Dim.EDGE), Ui.dp(Dim.U60));
         page.content.addView(box, new LinearLayout.LayoutParams(-1, -2));
 
         TextView t = Ui.text(a, "Einstellungen", Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
-        LayoutParams tl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        tl.leftMargin = Ui.dp(Dim.EDGE);
-        tl.topMargin = Ui.dp(Dim.U84);
+        LayoutParams tl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        tl.topMargin = Ui.dp(Dim.U100);
         addView(t, tl);
 
         header = new Header(a, true, -1, new Header.Cb() {
@@ -119,12 +119,25 @@ final class SettingsView extends Screen implements Zoner.Host {
         toggle("Smart Shuffle", AudioPlayer.SMART_SHUFFLE, true);
         toggle("Lückenlos", PhoneSettings.GAPLESS, true);
         toggle("Danach ähnliche Titel", PhoneSettings.AUTOMIX, true);
+        choice("Stimme des DJs", () -> DjVoice.SOUND_NAMES[clamp(jf.prefs.getInt(DjVoice.SOUND, 0), DjVoice.SOUND_NAMES.length - 1)],
+                () -> pickInt("Stimme des DJs", DjVoice.SOUND_NAMES, null, DjVoice.SOUND, 0));
+        choice("DJ erzählt", () -> TasteLogic.TELLS[clamp(jf.prefs.getInt(Dj.TELLS, 0), TasteLogic.TELLS.length - 1)],
+                () -> pickInt("DJ erzählt etwas zum Lied", TasteLogic.TELLS, null, Dj.TELLS, 0));
         choice("Wecker", () -> {
             android.content.SharedPreferences ap = AlarmReceiver.prefs(act);
             return ap.getBoolean("on", false) ? String.format(Locale.GERMANY, "%02d:%02d", ap.getInt("h", 7), ap.getInt("m", 0)) : "Aus";
         }, () -> PhoneAlarm.open(act, AudioPlayer.get(act, jf), this::paint));
         choice("Einschlaftimer", () -> PhoneSettings.SLEEP_NAMES[PhoneSettings.indexOf(PhoneSettings.SLEEP_VALUES, jf.prefs.getInt(PhoneSettings.SLEEP_DEFAULT, 0))],
                 () -> pickInt("Einschlaftimer", PhoneSettings.SLEEP_NAMES, PhoneSettings.SLEEP_VALUES, PhoneSettings.SLEEP_DEFAULT, 0));
+
+        // ---- Gemini (film advisor, questions, subtitle and lyrics translation)
+        label("Gemini");
+        choice("Gemini-Schlüssel", () -> Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an", // never shown; OK with an empty line removes it
+                () -> TvKeyboard.ask(act, "Gemini-API-Schlüssel (aistudio.google.com)", "", k -> { jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k.trim()).apply(); paint(); }));
+        TextView gemNote = Ui.text(act, "Für Liedtexte, Untertitel, Film-Berater, Fragen und den DJ. An Google gehen dafür der Text selbst und Angaben zum Titel; beim DJ, was du ihm sagst, die Genres "
+                + "und bis zu 250 Künstler deiner Sammlung, das laufende Lied und die Lieder seiner Ansagen mit Künstler, Titel, Album, Jahr, ungefährer Hörzeit und einem kurzen Auszug der Beschreibung.", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        gemNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
+        box.addView(gemNote, new LinearLayout.LayoutParams(rowW, -2));
 
         // ---- title pages
         label("Titelseiten");
@@ -328,7 +341,7 @@ final class SettingsView extends Screen implements Zoner.Host {
     }
 
     private void menu(List<Overlays.Row> rows) {
-        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+        nav.showOverlay(Overlays.menu(act, nav, rows, Dim.U400, (Ui.W - Dim.U400) / 2, -1, Dim.U88, Dim.MENU_MAX_H));
     }
 
     /** Menu for an Int pref: values[i] is stored for names[i]; values == null = the index itself. */

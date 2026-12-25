@@ -66,6 +66,7 @@ final class PhoneTrackMenu {
             if (dl == DownloadLogic.DONE) s.row(PhoneNowIcon.CLOSE, "Download entfernen", null, () -> Downloads.remove(a, java.util.Collections.singletonList(t.id())));
             else if (dl != DownloadLogic.NONE) s.row(PhoneNowIcon.CLOSE, "Download abbrechen", null, () -> Downloads.remove(a, java.util.Collections.singletonList(t.id())));
             else s.row(PhoneSheet.DL, "Herunterladen", null, () -> DlButton.start(a, t.title, java.util.Collections.singletonList(Downloads.of(t))));
+            if (dl != DownloadLogic.NONE) DlButton.keepRow(a, s, java.util.Collections.singletonList(t.id()));
         }
         if (t.video()) s.row(PhoneNowIcon.NEXT_UP, "Video ansehen", null, () -> {
             List<Jf.Item> l = new ArrayList<>();
@@ -207,7 +208,9 @@ final class PhoneTrackMenu {
     }
 
     /** One line of text in a dialog; an empty one keeps it open. */
-    static void askName(PhoneActivity a, String title, String hint, java.util.function.Consumer<String> ok) {
+    static void askName(PhoneActivity a, String title, String hint, java.util.function.Consumer<String> ok) { askLine(a, title, hint, "Erstellen", ok); }
+
+    static void askLine(PhoneActivity a, String title, String hint, String button, java.util.function.Consumer<String> ok) {
         android.widget.EditText in = new android.widget.EditText(a);
         in.setHint(hint);
         in.setSingleLine(true);
@@ -215,15 +218,15 @@ final class PhoneTrackMenu {
         android.widget.FrameLayout box = new android.widget.FrameLayout(a);
         box.setPadding(pad, Ui.dp(8), pad, 0);
         box.addView(in);
-        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, R.style.PlayerDialog)
                 .setTitle(title).setView(box)
                 .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Erstellen", null).create(); // listener set after show(): an empty name keeps the dialog open
+                .setPositiveButton(button, null).create(); // listener set after show(): an empty name keeps the dialog open
         dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dlg.show();
         dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String name = in.getText().toString().trim();
-            if (name.isEmpty()) { in.setError("Bitte einen Namen eingeben"); in.requestFocus(); return; }
+            if (name.isEmpty()) { in.setError("Bitte etwas eingeben"); in.requestFocus(); return; }
             dlg.dismiss();
             ok.accept(name);
         });

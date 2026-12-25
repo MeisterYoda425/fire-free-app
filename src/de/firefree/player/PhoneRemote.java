@@ -403,7 +403,7 @@ final class PhoneRemote extends Screen {
         FrameLayout box = new FrameLayout(a);
         box.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(20), 0);
         box.addView(in);
-        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, R.style.PlayerDialog)
                 .setTitle("Am Fernseher eintippen").setView(box).setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Senden", (x, w) -> sendText(in.getText().toString())).create();
         in.setOnEditorActionListener((v, act, e) -> { sendText(in.getText().toString()); dlg.dismiss(); return true; });

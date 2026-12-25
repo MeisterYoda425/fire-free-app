@@ -1,8 +1,14 @@
 // Fire Free for Windows: a window around the app folder, drawn by the WebView2 that Windows already has.
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -12,8 +18,26 @@ using Microsoft.Web.WebView2.WinForms;
 
 static class Program {
     [STAThread] static void Main() {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; // for the socket, podcast feeds and updates
         Application.EnableVisualStyles();
-        Application.Run(new Window());
+        // one window only: a second one would share the storage and clear away the first one's running download
+        bool first;
+        using (var one = new Mutex(true, @"Local\FireFree.App", out first)) {
+            if (first) Application.Run(new Window()); else Front();
+        }
+    }
+
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
+
+    static void Front() {
+        Process me = Process.GetCurrentProcess();
+        foreach (Process p in Process.GetProcessesByName(me.ProcessName)) {
+            if (p.Id == me.Id || p.SessionId != me.SessionId || p.MainWindowHandle == IntPtr.Zero) continue;
+            if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9); // restore
+            SetForegroundWindow(p.MainWindowHandle);
+        }
     }
 }
 
@@ -68,13 +92,147 @@ sealed class Window : Form {
         Marshal.WriteInt32(m.LParam, 4, IsZoomed(Handle) ? top + GetSystemMetrics(33) + GetSystemMetrics(92) : top);
     }
 
-    /** The page draws the window buttons and reports where the mouse went down. */
+    /** The page draws the window buttons and reports where the mouse went down. Longer requests are lines: name, then arguments. */
     void Page(string what) {
-        if (what == "close") Close();
+        string[] a = what.Split('\n');
+        if (a[0] == "link" && a.Length == 4) Link(a[1], a[2], a[3]);
+        else if (what == "unlink") Unlink();
+        else if (a[0] == "get" && a.Length == 3) Get(a[1], a[2]);
+        else if (what == "mini") Mini(true);
+        else if (what == "unmini") Mini(false);
+        else if (what == "show") { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; }
+        else if (what == "disk") Say("disk\n" + new DriveInfo(Path.GetPathRoot(Data)).AvailableFreeSpace);
+        else if (what == "close") Close();
         else if (what == "update") Renew();
         else if (what == "min") WindowState = FormWindowState.Minimized;
         else if (what == "max") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
         else if (what == "move" || what == "top") { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)(what == "top" ? 12 : 2), IntPtr.Zero); }
+    }
+
+    void Say(string what) { if (!IsDisposed && web.CoreWebView2 != null) web.CoreWebView2.PostWebMessageAsString(what); }
+
+    // ------------------------------------------------------------------ "play on this PC": Jellyfin's socket. A browser cannot put the token in a header there, so the shell holds it.
+    CancellationTokenSource link;
+
+    void Unlink() { if (link != null) link.Cancel(); link = null; }
+
+    async void Link(string server, string auth, string device) {
+        Unlink();
+        Uri u;
+        if (!Uri.TryCreate(server.TrimEnd('/') + "/socket?deviceId=" + Uri.EscapeDataString(device), UriKind.Absolute, out u) || (u.Scheme != "http" && u.Scheme != "https")) return;
+        Uri at = new UriBuilder(u) { Scheme = u.Scheme == "https" ? "wss" : "ws" }.Uri;
+        CancellationTokenSource stop = link = new CancellationTokenSource();
+        int wait = 1000;
+        while (!stop.IsCancellationRequested) {
+            DateTime since = DateTime.UtcNow;
+            try {
+                using (var ws = new ClientWebSocket()) {
+                    ws.Options.SetRequestHeader("Authorization", auth); // never in the address; .NET drops it on a redirect
+                    await ws.ConnectAsync(at, stop.Token);
+                    Say("link");
+                    KeepAlive(ws, stop.Token);
+                    var part = new byte[16384];
+                    var all = new MemoryStream();
+                    while (ws.State == WebSocketState.Open) {
+                        var r = await ws.ReceiveAsync(new ArraySegment<byte>(part), stop.Token);
+                        if (r.MessageType == WebSocketMessageType.Close) break;
+                        all.Write(part, 0, r.Count);
+                        if (all.Length > 1 << 20) break;
+                        if (!r.EndOfMessage) continue;
+                        if (!stop.IsCancellationRequested) Say("ws\n" + Encoding.UTF8.GetString(all.ToArray()));
+                        all.SetLength(0);
+                    }
+                }
+            } catch (Exception) { } // server away or restarting: try again, never show or log the request
+            wait = (DateTime.UtcNow - since).TotalSeconds > 15 ? 1000 : Math.Min(60000, wait * 2);
+            try { await Task.Delay(wait, stop.Token); } catch (OperationCanceledException) { return; }
+        }
+    }
+
+    static async void KeepAlive(ClientWebSocket ws, CancellationToken stop) {
+        var hello = new ArraySegment<byte>(Encoding.UTF8.GetBytes("{\"MessageType\":\"KeepAlive\"}"));
+        try {
+            while (ws.State == WebSocketState.Open) {
+                await Task.Delay(30000, stop);
+                await ws.SendAsync(hello, WebSocketMessageType.Text, true, stop);
+            }
+        } catch (Exception) { } // the socket is gone, the loop above notices
+    }
+
+    // ------------------------------------------------------------------ podcast feeds: they allow no other web page to read them, so the shell does. Only the open internet, without any sign-in.
+    async void Get(string id, string url) {
+        try { string text = await Task.Run(() => Download(url)); Say("get\n" + id + "\nok\n" + text); }
+        catch (Exception) { Say("get\n" + id + "\nno\n"); }
+    }
+
+    static bool Public(IPAddress a) {
+        if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+        byte[] b = a.GetAddressBytes();
+        if (a.AddressFamily == AddressFamily.InterNetworkV6) return (b[0] & 0xE0) == 0x20 && !(b[0] == 0x20 && b[1] == 2); // global unicast, without 6to4
+        return !(b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224 || (b[0] == 169 && b[1] == 254) || (b[0] == 172 && b[1] >= 16 && b[1] < 32)
+            || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128));
+    }
+
+    // shortcut: the name is looked up once for the check and again by the request; a name that changes in between would slip through
+    static string Download(string url) {
+        DateTime end = DateTime.UtcNow.AddSeconds(30);
+        for (int hop = 0; hop < 5; hop++) {
+            var u = new Uri(url);
+            if (u.Scheme != "http" && u.Scheme != "https") throw new IOException("scheme");
+            IPAddress[] l = Dns.GetHostAddresses(u.DnsSafeHost);
+            foreach (IPAddress a in l) if (!Public(a)) throw new IOException("local address");
+            var q = (HttpWebRequest)WebRequest.Create(u);
+            q.AllowAutoRedirect = false; // every hop is checked
+            q.UserAgent = "FireFreePlayer/1.0";
+            q.Timeout = q.ReadWriteTimeout = 12000;
+            q.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            using (var r = (HttpWebResponse)q.GetResponse()) {
+                int code = (int)r.StatusCode;
+                if (code >= 300 && code < 400 && r.Headers["Location"] != null) { url = new Uri(u, r.Headers["Location"]).AbsoluteUri; continue; }
+                if (code != 200) throw new IOException("status");
+                using (var s = r.GetResponseStream()) {
+                    var all = new MemoryStream();
+                    var part = new byte[16384];
+                    int n;
+                    while (all.Length < 8000000 && (n = s.Read(part, 0, part.Length)) > 0) {
+                        all.Write(part, 0, n);
+                        if (DateTime.UtcNow > end) throw new IOException("too slow");
+                    }
+                    byte[] bytes = all.ToArray();
+                    string head = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 200));
+                    return (Regex.IsMatch(head, "encoding=[\"'](iso-8859-1|windows-1252)", RegexOptions.IgnoreCase) ? Encoding.GetEncoding(1252) : Encoding.UTF8).GetString(bytes);
+                }
+            }
+        }
+        throw new IOException("redirects");
+    }
+
+    // ------------------------------------------------------------------ the small player: this same window, small and on top
+    Rectangle bounds;
+    FormWindowState was;
+    bool mini;
+
+    float Zoom() { using (Graphics g = Graphics.FromHwnd(Handle)) return g.DpiX / 96; }
+
+    void Mini(bool on) {
+        if (on == mini || Full) return;
+        mini = on;
+        float z = Zoom();
+        if (on) {
+            was = WindowState;
+            WindowState = FormWindowState.Normal;
+            bounds = Bounds;
+            MinimumSize = new Size((int)(320 * z), (int)(150 * z));
+            Size = new Size((int)(400 * z), (int)(180 * z));
+            Rectangle desk = Screen.FromControl(this).WorkingArea;
+            Location = new Point(desk.Right - Width - (int)(16 * z), desk.Bottom - Height - (int)(16 * z));
+            TopMost = true;
+        } else {
+            TopMost = false;
+            MinimumSize = new Size((int)(420 * z), (int)(480 * z));
+            Bounds = bounds;
+            WindowState = was;
+        }
     }
 
     /** Fetches the newest installer from GitHub, checks it against SHA256SUMS and lets it replace this version. */
@@ -84,7 +242,6 @@ sealed class Window : Form {
         renewing = true;
         try {
             string file = Path.Combine(Path.GetTempPath(), name), sums, hash;
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             using (var w = new WebClient()) sums = await w.DownloadStringTaskAsync(from + "SHA256SUMS");
             using (var w = new WebClient()) {
                 int last = -1;
@@ -99,10 +256,13 @@ sealed class Window : Form {
     }
     bool renewing;
 
+    static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FireFree");
+
     async System.Threading.Tasks.Task Start() {
         // the sign-in lives here, never next to the exe (that folder may be synced or shared)
-        string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FireFree");
-        await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, data));
+        // a command from the phone may start sound before anyone has clicked
+        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+        await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Data, options));
         CoreWebView2 c = web.CoreWebView2;
         c.SetVirtualHostNameToFolderMapping(Host, Path.Combine(Application.StartupPath, "app"), CoreWebView2HostResourceAccessKind.DenyCors);
         c.Settings.AreDefaultContextMenusEnabled = false;
@@ -110,7 +270,8 @@ sealed class Window : Form {
         c.Settings.IsStatusBarEnabled = false;
         c.Settings.IsZoomControlEnabled = false; // the page has its own size setting
         c.NavigationStarting += (s, e) => { if (new Uri(e.Uri).Host != Host) e.Cancel = true; }; // this window only ever shows the app
-        c.WebMessageReceived += (s, e) => { string what = e.TryGetWebMessageAsString(); BeginInvoke((Action)(() => Page(what))); };
+        c.ContentLoading += (s, e) => { Unlink(); Mini(false); }; // a reloaded page asks again; not raised for #-changes
+        c.WebMessageReceived += (s, e) => { if (new Uri(e.Source).Host != Host) return; string what = e.TryGetWebMessageAsString(); BeginInvoke((Action)(() => Page(what))); };
         c.NewWindowRequested += (s, e) => { // links to the outside (Jellyfin's own web page) belong in the normal browser
             e.Handled = true;
             Uri u;

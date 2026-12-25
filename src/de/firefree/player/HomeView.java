@@ -16,6 +16,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -360,19 +361,31 @@ final class HomeView extends Screen implements Zoner.Host {
     /** Page of tab 0/1/2: new rows and a new hero draw. */
     private void rebuild() {
         gen++;
-        loadedAt = System.currentTimeMillis();
         for (RowUi r : slots) if (r.section != null) page.content.removeView(r.section);
-        rowsPref = jf.prefs.getString(RowPrefs.PREF, "");
-        RowDef[] defs = rowsShown(tab);
-        slots = new RowUi[defs.length];
-        for (int i = 0; i < defs.length; i++) slots[i] = new RowUi(defs[i]);
+        if (slotsTab >= 0 && slotsTab != tab) { kept[slotsTab] = slots; keptAt[slotsTab] = loadedAt; }
+        loadedAt = System.currentTimeMillis();
+        String pref = jf.prefs.getString(RowPrefs.PREF, "");
+        if (!pref.equals(rowsPref)) Arrays.fill(kept, null);
+        rowsPref = pref;
+        RowUi[] old = slotsTab != tab && loadedAt - keptAt[tab] < KEEP_MS ? kept[tab] : null;
+        kept[tab] = null;
+        slotsTab = tab;
+        slots = old != null ? old : newSlots(tab);
+        for (RowUi r : slots) {
+            if (r.section == null) continue;
+            page.content.addView(r.section, new LinearLayout.LayoutParams(-1, -2));
+            r.section.setAlpha(0f);
+            r.section.animate().alpha(1f).setDuration(180).start();
+        }
         heroItems.clear();
         heroCur = -1;
         heroFails = 0;
         heroLoading = false;
         htxt.setVisibility(INVISIBLE);
         offline.setVisibility(GONE);
-        heroBack.setImageDrawable(null);
+        heroTop.animate().cancel(); // the picture of the tab before stays until the new one fades in over it: no black gap
+        htxt.animate().cancel();
+        htxt.setAlpha(1f);
         heroTop.setImageDrawable(null);
         heroTop.setAlpha(0f);
         dots.set(0, 0);
@@ -384,8 +397,39 @@ final class HomeView extends Screen implements Zoner.Host {
         if (tab == 1) heroZone.v.add(surprise);
         loadHeroItems();
         final int g = gen;
-        for (int i = 0; i < slots.length && i < 2; i++) loadRow(i); // hero and the first visible rows now, the rest after the next frame
-        ui.post(() -> { if (g == gen) for (int i = 2; i < slots.length; i++) loadRow(i); });
+        for (int i = 0; i < slots.length && i < 2; i++) if (slots[i].json == null) loadRow(i); // hero and the first visible rows now, the rest after the next frame
+        for (int i = 2; i < slots.length; i++) if (slots[i].json == null) { final int slot = i; ui.post(() -> { if (g == gen && !destroyed) loadRow(slot); }); } // one message each: keys and frames get in between
+    }
+
+    private static final long KEEP_MS = 10 * 60_000;
+    private final RowUi[][] kept = new RowUi[3][]; // built rows of the other two tabs: switching only swaps them in
+    private final long[] keptAt = new long[3];
+    private int slotsTab = -1; // tab the current slots belong to
+    private boolean offscreen; // applyRow builds for another tab: nothing is added to the page
+
+    private RowUi[] newSlots(int t) {
+        RowDef[] defs = rowsShown(t);
+        RowUi[] out = new RowUi[defs.length];
+        for (int i = 0; i < defs.length; i++) out[i] = new RowUi(defs[i]);
+        return out;
+    }
+
+    /** Builds the rows of the film and series tabs ahead from the disk cache, one row per message and only while no key is pressed. */
+    private void ahead(int t, RowUi[] pre, int slot) {
+        if (destroyed || t > 2) return;
+        if (t == tab || pre == null && kept[t] != null) { ahead(t + 1, null, 0); return; }
+        if (!resumed || !MainActivity.idle()) { ui.postDelayed(() -> ahead(t, pre, slot), 1500); return; }
+        RowUi[] p = pre != null ? pre : newSlots(t);
+        if (slot >= p.length) { kept[t] = p; keptAt[t] = System.currentTimeMillis(); ahead(t + 1, null, 0); return; }
+        String json = jf.cachedRow(p[slot].def.key);
+        if (json != null) {
+            RowUi[] was = slots;
+            slots = p;
+            offscreen = true;
+            try { applyRow(slot, json); } finally { slots = was; offscreen = false; }
+            for (int i = 0; slot < 2 && i < 7 && i < p[slot].pics.size(); i++) Img.reload(p[slot].pics.get(i)); // what the first screen shows
+        }
+        ui.postDelayed(() -> ahead(t, p, slot + 1), 60);
     }
 
     /** Page dots: the active one is a short bar (preview: 5 dp dots, 22 dp bar, gap 6, white at 30 %). */
@@ -412,6 +456,7 @@ final class HomeView extends Screen implements Zoner.Host {
     void start() {
         headerZone.v.get(header.tabView(0)).requestFocus();
         rebuild();
+        ui.postDelayed(() -> ahead(1, null, 0), 3000);
     }
 
     private String rowsPref = ""; // pref_rows the shown rows were built from
@@ -421,6 +466,8 @@ final class HomeView extends Screen implements Zoner.Host {
         resumed = true;
         if (ratingSeen != RatingFilter.max || tab == 0 && !rowsPref.equals(jf.prefs.getString(RowPrefs.PREF, ""))) { // rows were re-ordered / hidden, or the age limit changed, in the settings
             ratingSeen = RatingFilter.max;
+            Arrays.fill(kept, null);
+            slotsTab = -1; // build anew
             rebuild();
             ui.removeCallbacks(heroTick);
             ui.postDelayed(heroTick, HERO_MS);
@@ -525,7 +572,6 @@ final class HomeView extends Screen implements Zoner.Host {
         offline.setVisibility(GONE);
         dots.set(heroItems.size(), 0);
         loadHero(0);
-        for (int i = 1; i < heroItems.size(); i++) Img.get(act, Jf.backdrop(heroItems.get(i), Math.min(1920, Ui.dp(Ui.W))).url, b -> {}); // warm the cache: the next hero swaps in at once
     }
 
     private final Runnable heroTick = new Runnable() {
@@ -552,6 +598,8 @@ final class HomeView extends Screen implements Zoner.Host {
         heroLoading = true;
         final int g = gen;
         Jf.Item it = heroItems.get(idx);
+        String next = heroItems.size() > 1 ? Jf.backdrop(heroItems.get((idx + 1) % heroItems.size()), Math.min(1920, Ui.dp(Ui.W))).url : null;
+        if (next != null && !Img.onDisk(act, next)) Img.get(act, next, b -> {}); // only fetched to the disk: too big for the memory cache
         Prep p = new Prep();
         Jf.Pic lg = Jf.logo(it);
         java.util.concurrent.atomic.AtomicBoolean shown = new java.util.concurrent.atomic.AtomicBoolean(), bgDone = new java.util.concurrent.atomic.AtomicBoolean(), logoDone = new java.util.concurrent.atomic.AtomicBoolean(lg == null);
@@ -559,7 +607,7 @@ final class HomeView extends Screen implements Zoner.Host {
         Img.get(act, Jf.backdrop(it, Math.min(1920, Ui.dp(Ui.W))).url, src -> {
             if (src == null || destroyed) { bgDone.set(true); show.run(); return; }
             heroExec.execute(() -> {
-                try { p.bg = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_PIC_H)); } catch (Throwable ignored) {}
+                try { p.bg = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_PIC_H)); p.bg.prepareToDraw(); } catch (Throwable ignored) {} // its 8 MB go to the GPU before the fade, not during it
                 bgDone.set(true);
                 if (p.bg == null || logoDone.get()) show.run(); else ui.postDelayed(show, 350);
             });
@@ -606,7 +654,11 @@ final class HomeView extends Screen implements Zoner.Host {
         dots.set(heroItems.size(), idx);
         Runnable swap = () -> heroText(it, p);
         if (first) {
-            heroBack.setImageBitmap(p.bg);
+            if (heroBack.getDrawable() == null) heroBack.setImageBitmap(p.bg);
+            else { // another tab's picture is still there
+                heroTop.setImageBitmap(p.bg);
+                heroTop.animate().alpha(1f).setDuration(200).withEndAction(() -> { heroBack.setImageBitmap(p.bg); heroTop.setAlpha(0f); heroTop.setImageDrawable(null); }).start();
+            }
             swap.run();
             htxt.setVisibility(VISIBLE);
             if (!navigated && act.getCurrentFocus() == headerZone.v.get(header.tabView(0))) play.requestFocus();
@@ -697,7 +749,7 @@ final class HomeView extends Screen implements Zoner.Host {
             r.section = sec;
             int at = 1;
             for (int i = 0; i < slot; i++) if (slots[i].section != null) at++;
-            page.content.addView(sec, at, new LinearLayout.LayoutParams(-1, -2));
+            if (!offscreen) page.content.addView(sec, at, new LinearLayout.LayoutParams(-1, -2));
         } else {
             r.titleView.setText(r.title);
         }
@@ -849,6 +901,7 @@ final class HomeView extends Screen implements Zoner.Host {
     /** Memory trim: pictures are dropped, the BlurHash previews stay. */
     @Override void trim() {
         for (RowUi r : slots) for (RoundImage p : r.pics) p.release();
+        Arrays.fill(kept, null); // built again when needed
     }
 
     // ------------------------------------------------------------------ D-pad zones: header, hero buttons, per row "Alle anzeigen" + cards

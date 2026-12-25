@@ -15,6 +15,14 @@ final class LyricsAnim {
 
     static float easeInOut(float t) { t = clamp01(t); return t * t * (3f - 2f * t); }
 
+    /**
+     * Exponential ease that never gets slower than `min` px/ms: text moves in whole pixels, so the endless slow tail of a plain ease looks like stutter.
+     */
+    static float glide(float x, float goal, float dtMs, float rate, float min) {
+        float d = goal - x, step = Math.max(Math.abs(d) * (1f - (float) Math.exp(-dtMs * rate)), dtMs * min);
+        return step >= Math.abs(d) ? goal : x + Math.signum(d) * step;
+    }
+
     /** Lift (0..1) of a word that has been sung to `frac` (0..1): rises with a short ease-out. */
     static float lift(float frac) { return easeOut(frac); }
 
@@ -85,6 +93,12 @@ final class LyricsAnim {
         assert easeInOut(.5f) == .5f && easeInOut(0) == 0f && easeInOut(1) == 1f;
         assert blurLevel(1f, false) == 0 && blurLevel(.5f, false) == 0 && blurLevel(.34f, false) == 1 && blurLevel(.26f, false) == 3 && blurLevel(.05f, true) == 0;
         assert stagger(0, 30, 5) == 0 && stagger(3, 30, 5) == 90 && stagger(50, 30, 5) == 150;
+        // glide: arrives exactly, within 0.6 s, and at least one pixel per frame until then (both directions)
+        for (float from : new float[] {-120f, 120f}) {
+            float g = from; int n = 0;
+            while (g != 0f) { float b = g; g = glide(g, 0f, 16f, .006f, .07f); n++; assert g == 0f || Math.abs(b - g) >= 1f && Math.abs(g) < Math.abs(b); }
+            assert n * 16 < 600 : n;
+        }
         // spring: converges, stays finite even with a 100 ms frame, small overshoot only
         float[] v = {0};
         float x = 0, peak = 0;

@@ -31,7 +31,7 @@ async function itemMenu(i) {
   menu(i.SeriesName || i.Name, i.SeriesName ? sub(i) : String(i.ProductionYear || ''), [[at(i) ? 'Fortsetzen' : 'Abspielen', () => playNow(i)], at(i) > 0 && ['Von vorn', () => Video.play(i, 0)], i.Type !== 'MusicVideo' && ['Details', () => open(i.Type === 'Episode' ? {Id: i.SeriesId} : i)],
     favRow(i), /^(Movie|Series)$/.test(i.Type) && [u.Likes ? 'Aus „Später ansehen“ entfernen' : 'Später ansehen', async () => { if (await setLater(i, !u.Likes)) route(); }], u.Played ? ['Als ungesehen markieren', seen(false)] : ['Als gesehen markieren', seen(true)],
     at(i) > 0 && ['Aus Weiterschauen entfernen', async () => { if (await change('POST', `/UserItems/${i.Id}/UserData?userId=${S.user}`, 'Aus Weiterschauen entfernt', {PlaybackPositionTicks: 0})) route(); }],
-    i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit && /^(Movie|Series)$/.test(i.Type) && ['Zur Sammlung hinzufügen', () => toCollection(i)], edit]);
+    i.Type !== 'Series' && Films.row(i), i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit && /^(Movie|Series)$/.test(i.Type) && ['Zur Sammlung hinzufügen', () => toCollection(i)], edit]);
 }
 /** "Später ansehen" is Jellyfin's like, as on phone and TV. */
 const setLater = (i, on) => change(on ? 'POST' : 'DELETE', `/UserItems/${i.Id}/Rating?userId=${S.user}${on ? '&likes=true' : ''}`, on ? 'Für später gemerkt' : 'Von der Liste genommen');
@@ -66,6 +66,9 @@ const tile = (name, note, [a, b], run) => { const e = h('button', {className: 't
 const strip = (title, list) => list.length ? h('section', {className: 'row'}, h('h2', {}, title), h('div', {className: 'scroll tiles'}, ...list)) : null;
 
 const dur = l => { const m = Math.round(l.reduce((x, t) => x + (t.RunTimeTicks || 0), 0) / TICKS / 60); return m ? length(m) : ''; };
+let dragged = -1; // the row being dragged
+/** Makes a song row movable with the mouse; `move(from, to)` runs on the drop. */
+const dragRow = (e, i, move) => Object.assign(e, {draggable: true, ondragstart: x => { dragged = i; x.dataTransfer.effectAllowed = 'move'; }, ondragover: x => { x.preventDefault(); e.classList.add('over'); }, ondragleave: () => e.classList.remove('over'), ondrop: x => { x.preventDefault(); e.classList.remove('over'); if (dragged >= 0) move(dragged, i); dragged = -1; }});
 const trackList = (l, numbered, extra) => h('div', {className: 'tracks'}, ...l.map((t, k) => trackRow(t, () => Music.start(l, k), numbered ? t.IndexNumber || k + 1 : null, extra && extra(t))));
 
 /** Sheet for the sound journey: mood, energy, decades, length. */

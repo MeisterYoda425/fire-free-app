@@ -98,10 +98,10 @@ final class PhoneDetail extends Screen {
         trailer = new TrailerBg(a, jf, true, false);
         hero.addView(trailer.box, new FrameLayout.LayoutParams(-1, -1));
         View topShade = new View(a);
-        topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x8C000000, 0x00000000}));
+        topShade.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x8C000000, 0x00000000));
         hero.addView(topShade, new FrameLayout.LayoutParams(-1, P.top + d(110), Gravity.TOP));
         View scrim = new View(a);
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xFF000000, 0xC7000000, 0x00000000}));
+        scrim.setBackground(Ui.fade(GradientDrawable.Orientation.BOTTOM_TOP, 0xFF000000, 0xC7000000, 0x00000000));
         hero.addView(scrim, new FrameLayout.LayoutParams(-1, Math.round(heroH * .66f), Gravity.BOTTOM));
 
         // text column: sits over the lower part of the backdrop

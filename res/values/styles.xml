@@ -3,9 +3,21 @@
     <!-- black fullscreen: what the system shows until the first frame -->
     <style name="Player" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#FF6A2B</item>
+        <item name="android:textColorHighlight">#66FF6A2B</item>
+    </style>
+    <!-- start page on the TV: no black start window, the launcher's growing tile stays up until the first frame -->
+    <style name="PlayerStart" parent="Player">
+        <item name="android:windowDisablePreview">true</item>
     </style>
     <!-- phone pages: status bar stays visible (PhoneActivity draws behind it) -->
     <style name="PlayerPhone" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#FF6A2B</item>
+        <item name="android:textColorHighlight">#66FF6A2B</item>
+    </style>
+    <!-- system dialogs with our accent instead of blue -->
+    <style name="PlayerDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:colorAccent">#FF6A2B</item>
     </style>
 </resources>

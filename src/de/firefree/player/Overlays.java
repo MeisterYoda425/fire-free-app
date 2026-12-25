@@ -126,7 +126,7 @@ final class Overlays {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(widthDp), Ui.dp(h), (leftDp >= 0 ? Gravity.START : Gravity.END) | Gravity.TOP);
         lp.topMargin = Ui.dp(topDp);
         lp.leftMargin = Ui.dp(Math.max(0, leftDp));
-        lp.rightMargin = Ui.dp(rightDp);
+        lp.rightMargin = Ui.dp(Math.max(0, rightDp));
         o.addView(sv, lp);
         return o;
     }

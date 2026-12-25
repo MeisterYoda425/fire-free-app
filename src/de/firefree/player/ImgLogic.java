@@ -78,10 +78,14 @@ final class ImgLogic {
     /** Power of two that brings a picture of this width down to 320..639 px. */
     static int shrink(int width) { int k = 1; while (width / (k * 2) >= 320) k *= 2; return k; }
 
+    /** Power of two by which a picture from a foreign server (station logo, podcast cover) is decoded smaller; its short side stays at least `min` px. */
+    static int sample(int w, int h, int min) { int k = 1; while (min > 0 && Math.min(w, h) / (k * 2) >= min) k *= 2; return k; }
+
     /** Memory-cache decision: bytes of sheets to keep (24 MB). */
     static final long MEM_SHEETS = 24L << 20;
 
     public static void main(String[] a) {
+        assert sample(3000, 3000, 540) == 4 && sample(1400, 1400, 540) == 2 && sample(3000, 3000, 1440) == 2 && sample(1400, 1400, 1440) == 1 && sample(3000, 600, 540) == 1 && sample(-1, -1, 540) == 1 && sample(48, 48, 0) == 1;
         assert evict(new long[] {10, 10}, new long[] {1, 2}, 100).length == 0;
         int[] e = evict(new long[] {40, 40, 40}, new long[] {30, 10, 20}, 80); // oldest (index 1) goes first, one is enough
         assert e.length == 1 && e[0] == 1;

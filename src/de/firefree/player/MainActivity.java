@@ -109,7 +109,7 @@ public final class MainActivity extends Activity implements Nav {
     /** Token revoked (Jf dropped the session on a worker thread): back to the login, the server address stays. */
     private final Runnable signedOut = () -> runOnUiThread(() -> { if (!isDestroyed() && login == null) showLogin(); });
 
-    /** Public intent for the launcher: extras `id` (Jellyfin item id), optional `play` (boolean) and `startTicks` (long). */
+    /** Public intent for the launcher: extras `id` (Jellyfin item id), optional `play` (boolean) and `startTicks` (long); or `go` = one of goTo(). */
     static final String OPEN = "de.firefree.player.OPEN";
 
     private void route(Intent i) {
@@ -124,8 +124,11 @@ public final class MainActivity extends Activity implements Nav {
         }
         PlayerActivity.testQuality = 0; // a forced test quality never outlives ADB being switched off
         if (i != null && OPEN.equals(i.getAction())) { // the Fire Free launcher opens a title here (hero, "Weiterschauen")
-            String id = i.getStringExtra("id");
-            if (id != null && id.matches("[0-9a-fA-F]{32}")) { // exported: only a plain Jellyfin id gets through
+            String id = i.getStringExtra("id"), go = i.getStringExtra("go");
+            boolean valid = id != null && id.matches("[0-9a-fA-F]{32}"); // exported: only a plain Jellyfin id gets through
+            if (go != null || valid) { TvKeyboard.close(); if (AlbumView.asking != null) AlbumView.asking.dismiss(); closeOverlay(); } // nothing stays open above the new page
+            if (go != null) { i.removeExtra("go"); goTo(go, valid ? id : null); return; } // once: a recreate must not go there again
+            if (valid) {
                 if (i.getBooleanExtra("play", false)) PlayerActivity.play(this, id, Math.max(0, i.getLongExtra("startTicks", 0)));
                 else openDetail(id);
             }
@@ -146,6 +149,31 @@ public final class MainActivity extends Activity implements Nav {
             g.title = "Filme";
             openGrid(g);
         }
+    }
+
+    /** Jump targets of the launcher (extra `go`); anything else is ignored. */
+    private void goTo(String go, String id) {
+        switch (go) {
+            case "filme": goTab(1); break;
+            case "serien": goTab(2); break;
+            case "musik": goTab(3); break;
+            case "musikvideos": goMusic(MusicView.SUB_VIDEOS); break;
+            case "radio": goMusic(MusicView.SUB_RADIO); break;
+            case "podcasts": goMusic(MusicView.SUB_PODCASTS); break;
+            case "suche": openSearch(); break;
+            case "berater": openSearch(); if (top() instanceof SearchView) { SearchView v = (SearchView) top(); v.post(v::askAdvisor); } break;
+            case "dj": openDj(); break;
+            case "woche": openMusic(AlbumView.MIX, PhoneAlbum.mixItem(PhoneAlbum.WEEK)); break;
+            case "tageszeit": openMusic(AlbumView.MIX, PhoneAlbum.mixItem(PhoneAlbum.DAY)); break;
+            case "musikvideo": LibraryView.shuffleVideos(this, jf, id); break;
+            default: // unknown: the app just opens
+        }
+    }
+
+    private void goMusic(int sub) {
+        goTab(3);
+        Screen s = tabCache.get(3);
+        if (s instanceof MusicView) s.post(() -> ((MusicView) s).selectSub(sub));
     }
 
     // ------------------------------------------------------------------ stack
@@ -177,6 +205,8 @@ public final class MainActivity extends Activity implements Nav {
         root.addView(home, new FrameLayout.LayoutParams(-1, -1));
         home.start();
         if (resumed) home.resume();
+        idleUi.removeCallbacks(ahead);
+        idleUi.postDelayed(ahead, 6000);
     }
 
     /** Album, artist or playlist (AlbumView kinds) as a page of its own. */
@@ -239,8 +269,19 @@ public final class MainActivity extends Activity implements Nav {
     @Override
     public void back() { onBackPressed(); }
 
-    /** Musik tab with "Läuft gerade" open; nothing loaded = a short hint instead. */
+    /** The DJ's page; starts him when he is not at work yet. */
+    void openDj() {
+        Dj dj = Dj.of(this, jf);
+        if (!dj.active()) dj.start();
+        if (top() instanceof DjView) return;
+        final DjView[] me = new DjView[1];
+        push(me[0] = new DjView(this, jf, this::openNowPlaying, () -> { if (top() == me[0]) pop(); }));
+        me[0].firstFocus();
+    }
+
+    /** Musik tab with "Läuft gerade" open (the DJ's page first while he is at work); nothing loaded = a short hint instead. */
     void openNowPlaying() {
+        if (Dj.on() && !(top() instanceof DjView)) { openDj(); return; }
         if (!AudioPlayer.get(this, jf).hasTrack()) { android.widget.Toast.makeText(this, "Gerade läuft keine Musik", android.widget.Toast.LENGTH_SHORT).show(); return; }
         AudioPlayer.Track bt = AudioPlayer.get(this, jf).current();
         if (bt != null && bt.isBook()) { // audiobook: its own player instead of the music "Läuft gerade"
@@ -269,7 +310,7 @@ public final class MainActivity extends Activity implements Nav {
         if (tab <= 2) {
             ((HomeView) h).goTab(tab);
             if (resumed) h.resume();
-            h.post(() -> focusTab(h, tab));
+            focusTab(h, tab);
             return;
         }
         Screen s = tabCache.get(tab);
@@ -288,8 +329,8 @@ public final class MainActivity extends Activity implements Nav {
         }
         tabScreen = s;
         tabScreenTab = tab;
-        final Screen fs = s;
-        s.post(() -> focusTab(fs, tab));
+        focusTab(s, tab); // at once: a posted focus undid an arrow key pressed in the meantime
+        Ui.fadeIn(s);
     }
 
     /** Puts the focus on the header tab `tab` of a screen (found by its label), so the arrow keys carry on along the bar. */
@@ -330,6 +371,9 @@ public final class MainActivity extends Activity implements Nav {
         View f = o.first();
         if (f != null) f.requestFocus();
     }
+
+    /** A menu lies over the pages of this window. */
+    boolean covers(View window) { return overlay != null && window == getWindow().getDecorView(); }
 
     @Override
     public void closeOverlay() {
@@ -431,6 +475,25 @@ public final class MainActivity extends Activity implements Nav {
         return false;
     }
 
+    /** Channel keys: next / previous song while music plays (and on the music page); without music they jump three rows. */
+    private boolean channelKey(KeyEvent e) {
+        boolean up = e.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_UP;
+        AudioPlayer ap = AudioPlayer.peek();
+        if (ap != null && ap.hasTrack() && (ap.playing() || top() instanceof MusicView || top() instanceof DjView)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { if (up) ap.next(); else ap.prev(); }
+            return true;
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) for (int i = 0; i < 3; i++) {
+            int k = up ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN;
+            if (!dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, k)) && getCurrentFocus() != null) { // the system moves the focus only for real keys
+                android.view.View n = getCurrentFocus().focusSearch(up ? android.view.View.FOCUS_UP : android.view.View.FOCUS_DOWN);
+                if (n != null) n.requestFocus();
+            }
+            dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, k));
+        }
+        return true;
+    }
+
     /** Transport keys of the remote control the music from any page (the video player is its own activity). True = consumed. */
     private boolean mediaKey(KeyEvent e) {
         int k = e.getKeyCode();
@@ -447,8 +510,30 @@ public final class MainActivity extends Activity implements Nav {
         return true;
     }
 
+    /** Time of the last key: pages are only built ahead while nobody is pressing. */
+    static long keyAt;
+    static boolean idle() { return android.os.SystemClock.uptimeMillis() - keyAt > 1500; }
+
+    /** Builds the music and library pages ahead, one at a time, so that the first switch to them is instant too. */
+    private final android.os.Handler idleUi = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable ahead = new Runnable() {
+        @Override public void run() {
+            int tab = !tabCache.containsKey(3) ? 3 : !tabCache.containsKey(4) ? 4 : 0;
+            if (tab == 0 || isDestroyed()) return;
+            if (!resumed || !(top() instanceof HomeView)) { idleUi.postDelayed(this, 5000); return; }
+            if (idle()) {
+                long t0 = android.os.SystemClock.uptimeMillis();
+                tabCache.put(tab, tab == 3 ? MusicView.create(MainActivity.this, jf, MainActivity.this) : TvLibraryView.create(MainActivity.this, jf, MainActivity.this));
+                android.util.Log.i("fftab", "ahead " + tab + " " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
+            }
+            idleUi.postDelayed(this, 2000);
+        }
+    };
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        keyAt = android.os.SystemClock.uptimeMillis();
+        if (e.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_UP || e.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_DOWN) return channelKey(e);
         if (RadioPlayer.handleKey(e)) return true; // play/pause/stop go to the radio while a station is loaded, on every page
         int k = e.getKeyCode();
         boolean dpad = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;

@@ -87,7 +87,7 @@ final class PhoneAlarm {
         Press.click(on, Focus.SCALE, .94f, () -> { p.edit().putBoolean("on", !p.getBoolean("on", false)).apply(); r.run(); });
         Focus.make(time, Dim.R_CARD); // D-pad focus ring on the TV
         // TV: the spinner variant (Holo) takes D-pad up / down; the clock face of the default theme does not
-        Press.click(time, Focus.SCALE, .98f, () -> new TimePickerDialog(a, PhoneActivity.isTv(a) ? android.R.style.Theme_Holo_Dialog : android.R.style.Theme_DeviceDefault_Dialog_Alert,
+        Press.click(time, Focus.SCALE, .98f, () -> new TimePickerDialog(a, PhoneActivity.isTv(a) ? android.R.style.Theme_Holo_Dialog : R.style.PlayerDialog,
                 (v, h, m) -> { p.edit().putInt("h", h).putInt("m", m).putBoolean("on", true).apply(); r.run(); },
                 p.getInt("h", 7), p.getInt("m", 0), true).show());
         Press.click(liked, Focus.SCALE, .94f, () -> { p.edit().putInt("src", 0).apply(); r.run(); });
@@ -97,7 +97,7 @@ final class PhoneAlarm {
             if (f.isEmpty()) { Toast.makeText(a, "Noch keine Radio-Favoriten.", Toast.LENGTH_SHORT).show(); return; }
             String[] n = new String[f.size()];
             for (int i = 0; i < n.length; i++) n[i] = f.get(i).name;
-            new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Radio-Favorit").setItems(n, (x, w) -> {
+            new AlertDialog.Builder(a, R.style.PlayerDialog).setTitle("Radio-Favorit").setItems(n, (x, w) -> {
                 List<RadioLogic.Station> one = new ArrayList<>();
                 one.add(f.get(w));
                 p.edit().putInt("src", 2).putString("radio", RadioLogic.toJson(one)).apply();
@@ -133,7 +133,7 @@ final class PhoneAlarm {
                     if (l.isEmpty()) { Toast.makeText(a, "Keine Playlists vorhanden.", Toast.LENGTH_SHORT).show(); return; }
                     String[] n = new String[l.size()];
                     for (int i = 0; i < n.length; i++) n[i] = l.get(i).optString("Name");
-                    new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Playlist").setItems(n, (x, w) -> {
+                    new AlertDialog.Builder(a, R.style.PlayerDialog).setTitle("Playlist").setItems(n, (x, w) -> {
                         p.edit().putInt("src", 1).putString("pl", l.get(w).optString("Id")).putString("plName", n[w]).apply();
                         done.run();
                     }).show();

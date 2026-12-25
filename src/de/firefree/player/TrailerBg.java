@@ -73,7 +73,7 @@ final class TrailerBg {
         box.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setClipBounds(new android.graphics.Rect(0, 0, r - l, b - t))); // the enlarged video never reaches below the picture
         if (scrim) {
             View sh = new View(c);
-            sh.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x99000000, 0x33000000, 0x55000000, 0xFF000000}));
+            sh.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0x99000000, 0x33000000, 0x55000000, 0xFF000000));
             box.addView(sh, new FrameLayout.LayoutParams(-1, -1));
         }
     }

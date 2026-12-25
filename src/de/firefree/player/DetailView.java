@@ -758,6 +758,7 @@ final class DetailView extends Screen implements Zoner.Host {
                 GradientDrawable g = new GradientDrawable();
                 g.setShape(GradientDrawable.OVAL);
                 g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+                g.setDither(true);
                 g.setGradientCenter(.35f, .30f);
                 g.setGradientRadius(Ui.dp(Dim.S4));
                 g.setColors(new int[] {0xFF6C6F7A, 0xFF34363E, 0xFF24262C});

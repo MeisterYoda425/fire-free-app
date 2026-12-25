@@ -57,10 +57,11 @@ final class SearchView extends Screen implements Zoner.Host {
     private final LinearLayout box;
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), fieldZone = new Zoner.Zone("field"), listZone = new Zoner.Zone("list");
     private final Zoner.Zone chipZone = new Zoner.Zone("chips"); // recent searches / result filter (a row between the field and the list)
-    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik", "Neu"};
+    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik", "Neu", "Berater"};
     private static final String[] MUSIC = {"MusicArtist", "MusicAlbum", "Audio", "Playlist"}, MUSIC_HEAD = {"Künstler", "Alben", "Songs", "Playlists"};
     private static final int[] MAX = {4, 8, 30, 6};
     private final Zoner.Zone musicZone = new Zoner.Zone("music").cols(1); // the music under the films in "Alle"
+    private final Zoner.Zone askZone = new Zoner.Zone("advisor"); // its own row above the recent searches
     private Zoner.Zone into = listZone; // zone the next line() belongs to
     private int filter;
     private List<Jf.Item> lastItems = new ArrayList<>();
@@ -88,12 +89,12 @@ final class SearchView extends Screen implements Zoner.Host {
         box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.U12), Ui.dp(MARGIN), Ui.dp(Dim.U60));
         page.content.addView(box, new LinearLayout.LayoutParams(-1, -2));
 
         TextView t = Ui.text(a, "Suchen", Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
-        LayoutParams tl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        tl.leftMargin = Ui.dp(MARGIN);
+        LayoutParams tl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         tl.topMargin = Ui.dp(Dim.U106);
         addView(t, tl);
 
@@ -130,7 +131,7 @@ final class SearchView extends Screen implements Zoner.Host {
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
         header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
-        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0 && (input.isFocused() || listZone.v.isEmpty())) query(); })); // never rebuild the list under the focus
+        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && filter != 6 && input.length() > 0 && (input.isFocused() || listZone.v.isEmpty())) query(); })); // never rebuild the list under the focus
         showGenres();
     }
 
@@ -159,6 +160,7 @@ final class SearchView extends Screen implements Zoner.Host {
     private void query() {
         String term = input.getText().toString().trim();
         final int g = ++run;
+        if (filter == 6) filter = 0; // the advisor answers one wish; typing goes back to the normal search
         if (term.isEmpty()) { showGenres(); return; }
         io.execute(() -> {
             List<Jf.Item> items = new ArrayList<>();
@@ -192,6 +194,7 @@ final class SearchView extends Screen implements Zoner.Host {
         into = listZone;
         chipZone.v.clear();
         chipZone.last = 0;
+        askZone.v.clear();
         pics.clear();
     }
 
@@ -228,11 +231,12 @@ final class SearchView extends Screen implements Zoner.Host {
             TextView c = Ui.text(act, labels.get(i), Dim.T_CAPTION, on ? 0xFF000000 : 0xFFF0F0F2, Ui.BOLD);
             c.setGravity(Gravity.CENTER);
             c.setPadding(Ui.dp(Dim.U14), 0, Ui.dp(Dim.U14), 0);
+            if (labels.get(i).equals("Film-Berater")) KiLight.beside(c, 20, LoopLogic.SIGN, false);
             c.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF1C1C1E, Dim.CTRL / 2f, on ? 0 : 0xFF2A2A2C, Math.max(1, Ui.dp(Dim.HAIR))));
             Focus.make(c, Dim.CTRL / 2f);
             Press.click(c, Focus.SCALE, .94f, () -> pick.accept(idx));
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.U30));
-            cl.rightMargin = Ui.dp(Dim.U8);
+            cl.leftMargin = Ui.dp(i == 0 ? 0 : Dim.U8);
             row.addView(c, cl);
             chipZone.v.add(c);
         }
@@ -241,9 +245,53 @@ final class SearchView extends Screen implements Zoner.Host {
         box.addView(row, rl);
     }
 
-    /** Empty field: genre tiles, 5 per line. */
+    // ---- film advisor: asked only on an explicit OK, never while typing
+    void askAdvisor() { TvKeyboard.ask(act, "Was möchtest du sehen?", "", this::advise); }
+
+    private KiLight light; // thinks beside the note, then answers beside the headline
+
+    private void advise(String wish) {
+        if (wish.trim().isEmpty()) return;
+        final int g = ++run;
+        ui.removeCallbacks(go);
+        ui.removeCallbacks(loc);
+        filter = 6;
+        input.requestFocus(); // the list below is rebuilt
+        reset();
+        light = KiLight.beside(note("Einen Moment …"), 24, LoopLogic.THINK, false);
+        new Thread(() -> {
+            Ai.Advice a = Ai.advise(jf, wish.trim());
+            ui.post(() -> { if (g == run && !destroyed) showAdvice(wish.trim(), a); });
+        }, "ff-advisor").start();
+    }
+
+    private void showAdvice(String wish, Ai.Advice a) {
+        boolean stayed = act.getCurrentFocus() == input;
+        reset();
+        listZone.cols(1);
+        TextView h = Ui.text(act, "Für „" + wish + "“", Dim.T_ROW, Ui.TEXT, Ui.BOLD);
+        h.setSingleLine(true);
+        h.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (!a.hits.isEmpty()) { light.to(h, false); light.answered(); }
+        box.addView(h, new LinearLayout.LayoutParams(-1, -2));
+        if (!a.note.isEmpty()) note(a.note);
+        for (Ai.Hit hit : a.hits) line(hit.item.name, hit.why.isEmpty() ? hit.facts() : hit.facts() + " · " + hit.why, () -> nav.openDetail(hit.item.id));
+        if (stayed && !listZone.v.isEmpty()) listZone.v.get(0).requestFocus();
+    }
+
+    private TextView note(String s) {
+        TextView t = Ui.text(act, s, Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
+        t.setPadding(0, Ui.dp(Dim.U8), 0, 0);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        box.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        return t;
+    }
+
+    /** Empty field: the advisor, then genre tiles, 5 per line. */
     private void showGenres() {
         reset();
+        chips(java.util.Arrays.asList("Film-Berater"), -1, i -> askAdvisor());
+        askZone.v.add(chipZone.v.remove(0));
         List<String> rec = recents();
         if (!rec.isEmpty()) {
             box.addView(Ui.text(act, "Zuletzt gesucht", Dim.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-2, -2));
@@ -309,7 +357,7 @@ final class SearchView extends Screen implements Zoner.Host {
         boolean inChips = chipZone.v.contains(act.getCurrentFocus()); // the chip row is rebuilt: the focus must stay on it
         reset();
         listZone.cols(Dim.cols(Dim.POSTER_W));
-        chips(java.util.Arrays.asList(FILTERS), filter, i -> { filter = i; showResults(lastItems); });
+        chips(java.util.Arrays.asList(FILTERS), filter, i -> { if (i == 6) { advise(input.getText().toString().trim()); return; } filter = i; showResults(lastItems); });
         if (inChips && filter < chipZone.v.size()) { chipZone.last = filter; chipZone.v.get(filter).requestFocus(); }
         if (filter == 3) { showPeople(); return; }
         if (filter == 4) { showMusic(); return; }
@@ -333,7 +381,7 @@ final class SearchView extends Screen implements Zoner.Host {
                 ll.topMargin = Ui.dp(i == 0 ? 0 : 26);
                 box.addView(line, ll);
             }
-            Cards.C c = Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 2, true, i % Dim.cols(Dim.POSTER_W) == Dim.cols(Dim.POSTER_W) - 1 ? 0 : Ui.dp(Dim.GAP));
+            Cards.C c = Cards.poster(act, it, Dim.fit(Dim.POSTER_W), Dim.fit(Dim.POSTER_W) * 3 / 2, 2, true, i % Dim.cols(Dim.POSTER_W) == Dim.cols(Dim.POSTER_W) - 1 ? 0 : Ui.dp(Dim.GAP));
             Press.click(c.focus, Focus.SCALE, .94f, () -> { remember(); nav.openDetail(it.id); });
             line.addView(c.wrap);
             listZone.v.add(c.focus);
@@ -366,7 +414,7 @@ final class SearchView extends Screen implements Zoner.Host {
                     continue;
                 }
                 final int kind = t == 0 ? AlbumView.ARTIST : t == 1 ? AlbumView.ALBUM : AlbumView.PLAYLIST;
-                line(o.optString("Name"), t == 1 ? o.optString("AlbumArtist") : t == 0 ? "Künstler" : "Playlist", () -> { remember(); ((MainActivity) act).openMusic(kind, o); });
+                line(Jf.item(o), o.optString("Name"), t == 1 ? o.optString("AlbumArtist") : t == 0 ? "Künstler" : "Playlist", () -> { remember(); ((MainActivity) act).openMusic(kind, o); });
             }
         }
         if (!lastLyr.isEmpty() && !offline) {
@@ -414,22 +462,38 @@ final class SearchView extends Screen implements Zoner.Host {
     }
 
     private void musicRow(AudioPlayer.Track t, String title, String sub) {
-        line(title, sub, () -> {
+        line(t.it, title, sub, () -> {
             remember();
             SearchIndex.Net.full(act, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); AudioPlayer.get(act, jf).playList(one, 0, false); });
         });
     }
 
-    private void line(String title, String sub, Runnable ok) {
+    /** With the cover of the song, album or artist in front. */
+    private void line(Jf.Item it, String title, String sub, Runnable ok) {
+        LinearLayout r = new LinearLayout(act), text = text(title, sub);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int d = Ui.dp(Dim.U40);
+        RoundImage pic = new RoundImage(act, "MusicArtist".equals(it.type) ? d / 2f : Ui.dp(6));
+        Img.into(pic, MusicUi.pic(it, 80));
+        pics.add(pic);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(d, d);
+        lp.rightMargin = Ui.dp(Dim.U12);
+        r.addView(pic, lp);
+        r.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        line(r, ok);
+    }
+
+    private void line(String title, String sub, Runnable ok) { line(text(title, sub), ok); }
+
+    private LinearLayout text(String title, String sub) {
         LinearLayout r = new LinearLayout(act);
         r.setOrientation(LinearLayout.VERTICAL);
-        r.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U8), Ui.dp(Dim.U14), Ui.dp(Dim.U8));
         TextView a1 = Ui.text(act, title, Dim.T_BODY, Ui.TEXT, Ui.BOLD), a2 = Ui.text(act, sub, Dim.T_CAPTION, Ui.TEXT2, Ui.REGULAR);
         a1.setSingleLine(true); a1.setEllipsize(android.text.TextUtils.TruncateAt.END);
         a2.setSingleLine(true); a2.setEllipsize(android.text.TextUtils.TruncateAt.END);
         r.addView(a1, new LinearLayout.LayoutParams(-1, -2));
         r.addView(a2, new LinearLayout.LayoutParams(-1, -2));
-        line(r, ok);
+        return r;
     }
 
     private void line(LinearLayout r, Runnable ok) {
@@ -514,13 +578,37 @@ final class SearchView extends Screen implements Zoner.Host {
         else input.requestFocus();
     }
 
-    void focusStart() { input.requestFocus(); }
+    void focusStart() {
+        input.requestFocus();
+    }
+
+    /** Once the page is at rest the Alexa key dictates a search from anywhere on it. */
+    private final Runnable ear = this::listen;
+    private void listen() { if (!destroyed && isShown()) TvKeyboard.standby(act, input, this::type); }
+    private void rest() { ui.removeCallbacks(ear); ui.postDelayed(ear, 250); }
+    private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener moved = (from, to) -> rest();
+    private final android.view.ViewTreeObserver.OnWindowFocusChangeListener front = f -> { if (f) rest(); };
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getViewTreeObserver().addOnGlobalFocusChangeListener(moved);
+        getViewTreeObserver().addOnWindowFocusChangeListener(front);
+        rest();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnGlobalFocusChangeListener(moved);
+        getViewTreeObserver().removeOnWindowFocusChangeListener(front);
+        ui.removeCallbacks(ear);
+        super.onDetachedFromWindow();
+    }
 
     @Override
     public List<Zoner.Zone> zones() {
         List<Zoner.Zone> out = new ArrayList<>();
                 out.add(headerZone);
         out.add(fieldZone);
+        if (!askZone.v.isEmpty()) out.add(askZone);
         if (!chipZone.v.isEmpty()) out.add(chipZone);
         out.add(listZone);
         out.add(musicZone);

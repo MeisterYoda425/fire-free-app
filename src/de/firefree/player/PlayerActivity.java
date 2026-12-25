@@ -199,6 +199,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private TextView infoView;
     private boolean infoOn, okLong;
     private LinearLayout askView;
+    private boolean xlate;
+    private Thread translator;
+    private AskDialog askDialog;
     private TextView[] askBtn;
     private int askSel;
     private long askTicks;
@@ -723,7 +726,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         final int g = ++gen;
         final String id = itemId;
         buffering = false; startedSmooth = false;
-        status.setText(""); // the veil's dots show the loading
+        status(""); // the veil's dots show the loading
         loading(true);
         opts.allowDirect = !directBroken && quality < 2;
         opts.maxBitrate = quality == 0 ? 80_000_000L : quality == 1 ? 400_000_000L : PlayerLogic.bitrateForHeight(qualityHeight(quality));
@@ -936,6 +939,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void applyDefaults(int[] r) {
         if (r[0] >= 0) audioSel = r[0];
         if (r[1] >= 0) {
+            stopTranslating();
             subSel = r[1];
             burnedSub = r[2] == 1;
             if (burnedSub) opts.subtitleIndex = r[1];
@@ -961,7 +965,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     /** Loading screen: fully black before the first smooth frames, half dark over the picture for a later stall. */
     private void loading(boolean on) {
-        status.setText(""); // the veil's dots show the loading
+        status(""); // the veil's dots show the loading
         status.setVisibility(on ? View.VISIBLE : View.GONE);
         veil.setAlpha(startedSmooth ? .55f : 1f);
         veil.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -1019,7 +1023,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         matchFrameRate(p.video != null ? p.video.fps : 0);
         sessionOpen = true;
         if (knownSubs != null) { // a subtitle was just downloaded: switch to the track that is new
-            for (Playback.Stream s : p.subs) if (!knownSubs.contains(s.index) && s.text) { subSel = s.index; burnedSub = false; cues = null; break; }
+            for (Playback.Stream s : p.subs) if (!knownSubs.contains(s.index) && s.text) { stopTranslating(); subSel = s.index; burnedSub = false; cues = null; break; }
             knownSubs = null;
         }
         baseMs = p.baseTicks / PlayerLogic.TICKS_PER_MS;
@@ -1132,7 +1136,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             Log.i(TAG, "resume by seek" + (p.direct ? " (direct)" : " (hls, stream base " + baseMs / 1000 + " s)"));
             m.seekTo(into);
         } else startNow();
-        if (subSel >= 0 && !burnedSub && cues == null) fetchSubtitle(subSel);
+        if (subSel >= 0 && !burnedSub && cues == null) { if (xlate) translate(); else fetchSubtitle(subSel); }
     }
 
     /** True if a track other than `index` carries the file's default flag. */
@@ -1192,7 +1196,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         lastPosMs = atMs;
         osd.hide();
         loading(true);
-        status.setText("Verbindung unterbrochen \u2026");
+        status("Verbindung unterbrochen \u2026");
         netAt = 0; // measure the line again (the phone may have changed from WLAN to mobile data)
         ui.postDelayed(() -> { if (g == gen && !left) load(atMs * PlayerLogic.TICKS_PER_MS); }, d);
     }
@@ -1211,7 +1215,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         nextCard.setVisibility(View.GONE);
         skipBtn.setVisibility(View.GONE);
         updatePip();
-        status.setText("Wiedergabe nicht möglich: " + why + (touch ? "" : "\nOK = erneut versuchen"));
+        status("Wiedergabe nicht möglich: " + why + (touch ? "" : "\nOK = erneut versuchen"));
         status.setVisibility(View.VISIBLE);
         ui.postDelayed(errLeave, 6000);
     }
@@ -1322,6 +1326,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void shutdown() {
         left = true;
         gen++;
+        stopTranslating();
+        if (askDialog != null) askDialog.dismiss();
         if (live == this) live = null;
         Remote.clearVideo(remote);
         Remote.drop(this);
@@ -1533,13 +1539,34 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     /** Episode sheet: another episode in this same player; the current one is reported at its real position (not as watched). */
     private void switchTo(Jf.Item n) {
-        if (n.id.equals(itemId)) { episodes.close(); return; }
-        episodes.close();
+        if (episodes != null) episodes.close();
+        if (n.id.equals(itemId)) return;
         ended = true;
         stopReportAt(posMs());
         long from = !n.isPlayed && n.posTicks > 0 ? n.posTicks : 0;
         Log.i(TAG, "episode sheet: switch" + (from > 0 ? " (resume)" : ""));
         reset(n.id, from);
+    }
+
+    /** Channel keys of the remote: next / previous episode (or video of the queue). Like the episode sheet: the position here is kept, nothing is marked as watched. */
+    private void channel(int dir) {
+        final String id = itemId;
+        if (dir > 0) { if (next != null) switchTo(next); else flash("Keine weitere Folge"); return; }
+        Jf.Item q = queued(-1);
+        if (q != null) { switchTo(q); return; }
+        if (info == null || info.seriesId == null || info.seriesId.isEmpty()) { seekTo(0); return; } // a film: back to its start
+        final String series = info.seriesId;
+        try {
+            epx.execute(() -> {
+                org.json.JSONObject o = pb.previousEpisode(series, id);
+                java.util.List<Jf.Item> l = new java.util.ArrayList<>();
+                try { if (o != null) l.addAll(Jf.parse(new org.json.JSONObject().put("Items", new org.json.JSONArray().put(o)).toString())); } catch (Exception ignored) {}
+                ui.post(() -> {
+                    if (left || !id.equals(itemId)) return; // switched again meanwhile
+                    if (l.isEmpty()) flash("Das ist die erste Folge"); else switchTo(l.get(0));
+                });
+            });
+        } catch (RejectedExecutionException ignored) {}
     }
 
     /** Everything that belongs to one item goes; then `id` loads from startTicks. */
@@ -1552,6 +1579,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         info = null; plan = null; next = null; cues = null; echo = null; echoFor = ""; echoUntil = -1; echoOn = false;
         hideRecap();
         osd.setNext(false);
+        stopTranslating();
+        if (askDialog != null) askDialog.dismiss();
         subSel = -1; audioSel = -1; burnedSub = false;
         opts.audioIndex = -1; opts.subtitleIndex = -1;
         directBroken = false; directWorked = false; exoFailed = false; everPlayed = false; retry = 0; failAt = -1; earlyAt = -1; baseMs = 0; lastPosMs = 0; pendingMs = -1; subOffset = 0;
@@ -1873,7 +1902,15 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             String fmt = PlayerLogic.subFormat(s.codec);
             String label = PlayerLogic.langName(s.lang) + (s.forced ? " · erzwungen" : "");
             if (subSel == s.index) selS = sb.size();
-            sb.add(PlayerOsd.Row.item(label, s.path != null ? "offline" : fmt, subSel == s.index, () -> selectSubtitle(s)));
+            sb.add(PlayerOsd.Row.item(label, s.path != null ? "offline" : fmt, subSel == s.index && !xlate, () -> selectSubtitle(s)));
+            if (xlate && subSel == s.index) selS = -1;
+        }
+        final Playback.Stream from = xlateSource();
+        if (from != null) {
+            boolean on = xlate && subSel == from.index;
+            if (on) selS = sb.size();
+            String small = Lyrics.geminiKey(jf.prefs).isEmpty() ? "Gemini-Schlüssel nötig" : "aus " + PlayerLogic.langName(from.lang);
+            sb.add(PlayerOsd.Row.item("Deutsch (übersetzt)", small, on, () -> selectTranslated(from)));
         }
         sb.add(PlayerOsd.Row.sep());
         sb.add(sub("Darstellung", PlayerLogic.SUB_SIZE_NAME[subSize] + (subColor == 1 ? " · Gelb" : ""), () -> menu(PlayerOsd.SUBSTYLE)));
@@ -1954,6 +1991,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         rows.add(PlayerOsd.Row.item("Stream-Info", infoOn ? "An" : "Aus", infoOn, this::toggleInfo));
         rows.add(PlayerOsd.Row.item("Bildformat", fill ? "Füllen" : "Einpassen", false, this::toggleFill));
         rows.add(sub("Lautstärke", null, () -> menu(PlayerOsd.VOLUME)));
+        if (itemId != null) rows.add(PlayerOsd.Row.item("Fragen", Lyrics.geminiKey(jf.prefs).isEmpty() ? "Gemini-Schlüssel nötig" : null, false, this::openAsk));
         if (touch && itemId != null) rows.add(sub("Auf Fernseher weiter", null, () -> Handoff.videoToTv(this, jf, itemId, posMs(), () -> { if (!paused) playPause(); })));
         if (!touch && itemId != null) rows.add(sub("Auf Handy weiter", null, () -> Handoff.videoToTv(this, jf, itemId, posMs(), () -> { if (!paused) playPause(); }))); // same generic hand-off: it lists the other devices
         osd.openPanel(PlayerOsd.MORE, "Mehr", rows, 0);
@@ -2285,6 +2323,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     private void selectSubtitle(Playback.Stream s) {
+        stopTranslating();
         cues = null;
         lastCue = -2;
         subText.setVisibility(View.GONE);
@@ -2305,6 +2344,75 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         }
     }
 
+    // ---- "Deutsch (übersetzt)": subSel stays the source track (server reports), xlate marks the translation
+    private Playback.Stream xlateSource() {
+        List<String> langs = new ArrayList<>();
+        List<Boolean> forced = new ArrayList<>(), text = new ArrayList<>();
+        for (Playback.Stream s : plan.subs) { langs.add(s.lang); forced.add(s.forced); text.add(s.text); }
+        int k = AiLogic.sourceSub(langs, forced, text);
+        return k < 0 ? null : plan.subs.get(k);
+    }
+
+    private void selectTranslated(Playback.Stream s) {
+        if (Lyrics.geminiKey(jf.prefs).isEmpty()) { flash("Gemini-Schlüssel in den Einstellungen eintragen"); return; }
+        if (xlate && subSel == s.index && translator != null && translator.isAlive()) return; // after an abort, choosing it again retries
+        stopTranslating();
+        cues = null;
+        lastCue = -2;
+        subText.setVisibility(View.GONE);
+        subSel = s.index; // not remembered for the series: the next episode must not start in the source language
+        xlate = true;
+        if (burnedSub) { burnedSub = false; opts.subtitleIndex = -1; reopen(posMs()); return; } // starts after the restart (prepared())
+        translate();
+    }
+
+    private void translate() {
+        if (translator != null) translator.interrupt();
+        final Playback.Plan pl = plan;
+        final String id = itemId;
+        final int index = subSel;
+        String path = null;
+        for (Playback.Stream st : pl.subs) if (st.index == index) path = st.path;
+        final String file = path;
+        translator = new SubTranslate(() -> loadCues(id, pl, index, file), Lyrics.geminiKey(jf.prefs), id + "|" + pl.mediaSourceId + "|" + index,
+                getCacheDir(), () -> lastPosMs - subOffset, new SubTranslate.Listener() {
+            private void onUi(Thread job, Runnable r) { ui.post(() -> { if (!left && job == translator) r.run(); }); }
+            @Override public void cues(List<PlayerLogic.Cue> c) { onUi(Thread.currentThread(), () -> { cues = c; lastCue = -2; }); }
+            @Override public void note(String text, boolean working) { onUi(Thread.currentThread(), () -> { flash(text); if (working) KiLight.beside(status, 28, LoopLogic.THINK, true); }); }
+        });
+        translator.start();
+    }
+
+    private void stopTranslating() {
+        xlate = false;
+        if (translator != null) translator.interrupt();
+        translator = null;
+    }
+
+    // ---- "Fragen": pauses, asks Gemini with the subtitles up to here, resumes when closed
+    private void openAsk() {
+        if (Lyrics.geminiKey(jf.prefs).isEmpty()) { flash("Gemini-Schlüssel in den Einstellungen eintragen"); return; }
+        if (plan == null || askDialog != null) return;
+        final Playback.Plan pl = plan;
+        final String id = itemId;
+        final long pos = posMs(), subPosMs = pos - subOffset;
+        final boolean wasPlaying = !paused;
+        if (wasPlaying) playPause();
+        Playback.Stream pick = null; // text track, German first, never a forced-only one
+        for (Playback.Stream s : pl.subs) if (s.text && !s.forced && (pick == null || AiLogic.german(s.lang) && !AiLogic.german(pick.lang))) pick = s;
+        final Playback.Stream track = pick;
+        askDialog = new AskDialog(this, touch, !queue.isEmpty(), question -> {
+            List<String> lines = new ArrayList<>();
+            if (track != null) try { lines = AiLogic.upTo(loadCues(id, pl, track.index, track.path), subPosMs, 20_000); } catch (Exception e) { Log.w(TAG, "ask: subtitles not loaded"); }
+            return Ai.question(jf, id, pos, lines, question);
+        });
+        askDialog.setOnDismissListener(d -> {
+            askDialog = null;
+            if (wasPlaying && paused && !left) playPause();
+        });
+        askDialog.show();
+    }
+
     private void fetchSubtitle(int index) {
         final Playback.Plan pl = plan;
         final String id = itemId;
@@ -2314,10 +2422,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         bg(() -> {
             try {
                 List<PlayerLogic.Cue> c = loadCues(id, pl, index, file);
-                ui.post(() -> { if (!left && subSel == index && id.equals(itemId)) { cues = c; lastCue = -2; } });
+                ui.post(() -> { if (!left && subSel == index && !xlate && id.equals(itemId)) { cues = c; lastCue = -2; } });
             } catch (Exception e) {
                 Log.w(TAG, "subtitle: " + e.getMessage());
-                ui.post(() -> { if (!left && subSel == index && id.equals(itemId)) flash("Untertitel konnten nicht geladen werden"); });
+                ui.post(() -> { if (!left && subSel == index && !xlate && id.equals(itemId)) flash("Untertitel konnten nicht geladen werden"); });
             }
         });
     }
@@ -2385,8 +2493,13 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void hideRecap() { if (recap != null) { root.removeView(recap); recap = null; } }
 
     /** A short message in the middle (3 s), over the picture. */
-    private void flash(String t) {
+    private void status(String t) {
+        status.setCompoundDrawables(null, null, null, null); // the light belongs to its own message
         status.setText(t);
+    }
+
+    private void flash(String t) {
+        status(t);
         status.setVisibility(View.VISIBLE);
         final int fg = ++flashGen; // an older message's timer must not hide a newer one (TV-64)
         ui.postDelayed(() -> { if (fg == flashGen && rendered && !buffering && !left) status.setVisibility(View.GONE); }, 3000);
@@ -2458,6 +2571,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: seekBy(10_000); return true;
             case KeyEvent.KEYCODE_MEDIA_REWIND: seekBy(-10_000); return true;
             case KeyEvent.KEYCODE_MEDIA_STOP: leave(); return true;
+            case KeyEvent.KEYCODE_CHANNEL_UP: if (e.getRepeatCount() == 0) channel(1); return true;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: if (e.getRepeatCount() == 0) channel(-1); return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT: if (next != null) userNext(); else chapterSkip(1); return true; // next episode, else next chapter
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (!chapterSkip(-1)) previous(); return true; // previous chapter / start of this one, else the beginning
             default:

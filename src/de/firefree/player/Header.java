@@ -92,11 +92,11 @@ final class Header extends FrameLayout {
                 h.removeCallbacksAndMessages(null);
                 if (!f && pendingWas >= 0) { setActive(pendingWas); pendingWas = -1; } // focus left before the page followed: the pill goes back
                 if (f && Focus.kb && idx != Header.this.active) {
-                    // the page follows the focus once it rests ~350 ms (passing through loads nothing)
+                    // the page follows the focus once it rests ~250 ms (passing through loads nothing)
                     final int was = Header.this.active;
                     pendingWas = was;
                     setActive(idx); // the pill moves at once; it used to wait for the 120 ms pause plus the page build
-                    h.postDelayed(() -> { pendingWas = -1; if (v.isFocused() && !cb.tabFocus(idx)) setActive(was); }, 350);
+                    h.postDelayed(() -> { pendingWas = -1; if (v.isFocused() && !cb.tabFocus(idx)) setActive(was); }, 250);
                 }
                 paint();
             });
@@ -130,6 +130,7 @@ final class Header extends FrameLayout {
         eqp.leftMargin = Ui.dp(Dim.U10);
         np.addView(eq, eqp);
         Focus.make(np, Dim.CTRL / 2f);
+        lit(np, eq::dark);
         Press.click(np, Focus.SCALE, .94f, () -> { if (a instanceof MainActivity) ((MainActivity) a).openNowPlaying(); });
         np.setVisibility(GONE);
         LinearLayout.LayoutParams npp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL));
@@ -139,6 +140,7 @@ final class Header extends FrameLayout {
             IconView b = new IconView(a, IconView.SEARCH, Dim.ICON);
             b.setBackground(Glass.circle());
             Focus.make(b, Dim.CTRL / 2f);
+            lit(b, on -> b.setColor(on ? 0xFF000000 : 0xFFFFFFFF));
             Press.click(b, Focus.SCALE, .94f, cb::search);
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
             right.addView(b, rp);
@@ -148,12 +150,30 @@ final class Header extends FrameLayout {
         avatar = PhoneSettings.avatar(a, new Jf(a), Dim.CTRL); // user picture from Jellyfin, else the initial, on glass
         avatar.setContentDescription("Profil und Einstellungen");
         Focus.make(avatar, Dim.CTRL / 2f);
+        lit(avatar, on -> {
+            int in = on ? Ui.dp(Dim.U3) : 0; // the picture leaves a white rim
+            avatar.setPadding(in, in, in, in);
+            View v = ((FrameLayout) avatar).getChildAt(0); // the initial or the person icon (a user picture lies on top of it)
+            if (v instanceof TextView) ((TextView) v).setTextColor(on ? 0xFF000000 : Ui.TEXT); else if (v instanceof IconView) ((IconView) v).setColor(on ? 0xFF000000 : 0xFFFFFFFF);
+        });
         Press.click(avatar, Focus.SCALE, .94f, cb::avatar);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
         ap.leftMargin = Ui.dp(Dim.S1);
         right.addView(avatar, ap);
         focusables.add(avatar);
         paint();
+    }
+
+    /** Search, music and profile speak the tabs' language: a white surface with a dark symbol while focused. */
+    private static void lit(View v, java.util.function.Consumer<Boolean> ink) {
+        final android.graphics.drawable.Drawable calm = v.getBackground();
+        final View.OnFocusChangeListener look = v.getOnFocusChangeListener();
+        v.setOnFocusChangeListener((x, has) -> {
+            look.onFocusChange(x, has);
+            boolean on = has && Focus.kb;
+            v.setBackground(on ? Ui.box(0xFFFFFFFF, Dim.CTRL / 2f, 0, 0) : calm);
+            ink.accept(on);
+        });
     }
 
     private final LinearLayout np;
@@ -170,13 +190,14 @@ final class Header extends FrameLayout {
         boolean on;
         Eq(android.content.Context c) { super(c); p.setColor(0xFFFFFFFF); }
         void set(boolean playing) { if (playing == on) return; on = playing; invalidate(); }
+        void dark(boolean d) { p.setColor(d ? 0xFF000000 : 0xFFFFFFFF); invalidate(); }
         @Override protected void onDraw(android.graphics.Canvas c) {
             float w = getWidth() / 5f, h = getHeight(), t = android.os.SystemClock.uptimeMillis();
             for (int i = 0; i < 3; i++) {
                 float f = on ? .3f + .7f * Math.abs((float) Math.sin(t / (260.0 + i * 110))) : .3f;
                 c.drawRoundRect(i * 2 * w, h * (1 - f), i * 2 * w + w, h, w / 2, w / 2, p);
             }
-            if (on) postInvalidateOnAnimation();
+            if (on) postInvalidateDelayed(66); // 15 pictures a second are enough for three small bars
         }
     }
 
@@ -273,9 +294,9 @@ final class Header extends FrameLayout {
     }
 
     private void paint() {
-        boolean bar = !Focus.kb; // D-pad: the active tab is white only while the focus is in the tab bar, else one white thing too many
+        boolean bar = !Focus.kb; // D-pad: the active tab has its white surface only while the focus is in the tab bar; else just brighter letters
         for (TextView t : tabs) bar |= t.isFocused();
-        if (bar != barLit) { barLit = bar; pillBg.setBackground(Ui.box(bar ? 0xFFFFFFFF : 0x33FFFFFF, (Dim.CTRL - 6) / 2f, 0, 0)); }
+        if (bar != barLit) { barLit = bar; pillBg.setBackground(bar ? Ui.box(0xFFFFFFFF, (Dim.CTRL - 6) / 2f, 0, 0) : null); }
         for (int i = 0; i < tabs.size(); i++) {
             TextView t = tabs.get(i);
             boolean on = i == active, f = t.isFocused() && Focus.kb;

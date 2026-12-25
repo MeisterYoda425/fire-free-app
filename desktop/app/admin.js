@@ -304,6 +304,62 @@ const Admin = (() => {
 
   // ---------------------------------------------------------------- the pages; each returns its elements
   const POWER = (t, text, yes, path, ok) => item(t, text[0], null, () => ask(t + '?', text[1], yes, async () => { try { await api(path, {method: 'POST'}); toast(ok); } catch (e) { toast(e.status ? why(e) : 'Keine Antwort: bitte prüfen, ob der Server reagiert hat.'); } }), 'bad');
+  let extra = false, kind = '', fresh = '';
+  const gone = new Set(); // deleted here; the report on the server is up to an hour old
+  /** The finished report, or what to show meanwhile. */
+  async function report(what) {
+    const neu = fresh === what; fresh = '';
+    const r = await Ext.json('/api/' + what + (neu ? '?neu=1' : '')).catch(() => null);
+    if (r && r.status === 'fertig') return r;
+    if (r && r.status === 'läuft') { again(3000); return [note('Der Server rechnet. Das kann eine Weile dauern …')]; }
+    return [note('Der Bericht ließ sich nicht erstellen.', 'bad'), h('div', {className: 'head'}, pill('Erneut versuchen', reload, true))];
+  }
+  const again2 = (what, r) => h('div', {className: 'head'}, h('small', {}, 'Stand ' + new Date(r.stand * 1000).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'})), pill('Neu berechnen', () => { fresh = what; gone.clear(); reload(); }));
+  const entry = (x, type, what, group) => menu(x.name, x.von || x.pfad || '', [
+    ['Zum Titel', async () => { const i = type === 'Audio' && await get(`/Items/${x.id}?userId=${S.user}`); open({Id: i && i.AlbumId || x.id}); }],
+    ['Bearbeiten', () => edit({Id: x.id, Name: x.name, Type: type})],
+    /^(Movie|Series|Episode|Audio)$/.test(type) && ['Löschen', () => erase(x, type, what, group), 'bad']]);
+  /** One item as it is on the server now; null when it is gone. */
+  const now = id => api(`/Items/${id}?userId=${S.user}&fields=CanDelete,MediaSources,Path`).catch(e => { if (e.status === 404) return null; throw e; });
+  const sizeOf = i => (i.MediaSources || []).reduce((n, m) => n + (m.Size || 0), 0);
+  /** Everything the question shows, read fresh. `no`: why it must not be deleted; `old`: the list is outdated. */
+  async function facts(x, type, group) {
+    const i = await now(x.id);
+    if (!Logic.sameTitle(x, type, i)) return {no: i ? 'Der Titel wurde inzwischen geändert. Die Liste wird neu geladen.' : 'Den Titel gibt es nicht mehr. Die Liste wird neu geladen.', old: true};
+    // CanDelete first, because a refused delete answers like a lost sign-in
+    if (!i.CanDelete) return {no: 'Löschen ist für dein Konto nicht erlaubt (Benutzer → Rechte → Inhalte löschen).'};
+    let size = sizeOf(i), count = 0, keeps = [];
+    if (type === 'Series') {
+      const eps = (await api(`/Items?userId=${S.user}&parentId=${x.id}&recursive=true&includeItemTypes=Episode&fields=MediaSources`, {raw: true})).Items.filter(sizeOf);
+      size = eps.reduce((n, e) => n + sizeOf(e), 0); count = eps.length;
+    }
+    if (group) {
+      keeps = Logic.otherCopies(i, await Promise.all(group.filter(o => o.id !== x.id).map(o => now(o.id))));
+      if (!keeps.length) return {no: 'Nicht gelöscht: Es gibt keine andere Kopie mit eigener Datei mehr.', old: true};
+    }
+    const name = (type === 'Episode' ? `${i.SeriesName || ''} S${i.ParentIndexNumber ?? '?'} F${i.IndexNumber ?? '?'} · ` : '') + i.Name + (i.ProductionYear ? ` (${i.ProductionYear})` : '');
+    const kind = {Movie: 'Film', Series: 'Serie', Episode: 'Folge', Audio: 'Lied'}[type], keep = keeps[0];
+    return {name, text: [`${kind}. ${size ? 'Größe: ' + bytes(size) : 'Größe unbekannt'}.`, type === 'Series' && `Die ganze Serie mit ${count} Folgen.`, i.Path && `Datei: ${i.Path}.`,
+      keep && `Diese Kopie bleibt: ${keep.Path || keep.MediaSources[0].Path} (${bytes(sizeOf(keep))})${keeps.length > 1 ? ` und ${keeps.length - 1} weitere` : ''}.`,
+      'Jellyfin löscht vom Datenträger, bei eigenem Ordner den ganzen Ordner. Das lässt sich nicht rückgängig machen.'].filter(Boolean).join(' ')};
+  }
+  /** Jellyfin's own delete, as for playlists. Checked before the question and once more before the request. */
+  async function erase(x, type, what, group) {
+    const renew = () => { fresh = what; gone.clear(); reload(); };
+    const check = async () => {
+      const f = await facts(x, type, group).catch(e => ({no: why(e)}));
+      if (f.no) { toast(f.no); if (f.old) renew(); return null; }
+      return f;
+    };
+    const f = await check();
+    if (!f) return;
+    ask(`„${f.name}“ löschen?`, f.text, 'Löschen', async () => {
+      const g = await check();
+      if (!g) return;
+      if (g.name !== f.name || g.text !== f.text) { toast('Inzwischen hat sich etwas geändert. Nichts gelöscht.'); return renew(); }
+      act('DELETE', '/Items/' + x.id, 'Gelöscht', () => { gone.add(x.id); pages.ix = null; reload(); });
+    });
+  }
   const views = {
     async dash() {
       const r = await Promise.all(['/System/Info', '/Items/Counts', '/Sessions?activeWithinSeconds=900', '/ScheduledTasks', '/System/ActivityLog/Entries?limit=5'].map(p => api(p).catch(e => e)));
@@ -316,8 +372,27 @@ const Admin = (() => {
         s && box('Läuft gerade', play.length ? play.map(session) : item('Gerade läuft nichts')),
         box('Laufende Aufgaben', (t || []).filter(x => x.State !== 'Idle').map(task)),
         a && box('Letzte Aktivität', a.Items.map(event), item('Alle anzeigen', null, null, () => go('care', 'activity'))),
-        box('Verwalten', Object.entries(GROUPS).map(([k, [n, tabs]]) => item(n, tabs.map(x => NAMES[x]).join(', '), null, () => go(k)))),
+        box('Verwalten', Object.entries(GROUPS).map(([k, [n, tabs]]) => item(n, tabs.filter(shown).map(x => NAMES[x]).join(', '), null, () => go(k)))),
         box('', item('Im Jellyfin-Dashboard öffnen', null, null, () => web('dashboard')))];
+    },
+    // ---- the two reports of the server's own service; deleting only one by one, asked with name and size
+    async space() {
+      const r = await report('platz');
+      if (!r.status) return r;
+      const seen = x => x.zuletzt ? 'Zuletzt gesehen am ' + new Date(Logic.ago(x.zuletzt)).toLocaleDateString('de-DE') : x.gesehen ? 'Gesehen, Datum unbekannt' : 'Nie gesehen';
+      const list = (title, total, l, type) => box(`${title} · zusammen ${bytes(total)}`, l.filter(x => !gone.has(x.id)).map(x => item(x.name + (x.jahr ? ` (${x.jahr})` : ''), [x.folgen && x.folgen + ' Folgen', seen(x)].filter(Boolean).join(' · '), bytes(x.bytes), () => entry(x, type, 'platz'))));
+      return [again2('platz', r), list('Filme', r.filme_bytes, r.filme, 'Movie'), list('Serien', r.serien_bytes, r.serien, 'Series')];
+    },
+    async check() {
+      const r = await report('check');
+      if (!r.status) return r;
+      const KINDS = {ohne_cover: 'Ohne Cover', ohne_liedtext: 'Ohne Liedtext', dubletten: 'Doppelt', falsche_staffel: 'Falsche Staffel'}, part = KINDS[kind] ? kind : 'ohne_cover', {anzahl, liste} = r[part];
+      const line = (x, group) => item(x.name, [x.von, part === 'falsche_staffel' && `Steht in Staffel ${x.staffel}, ${x.dateiname != null && x.dateiname !== x.staffel ? 'Dateiname sagt ' + x.dateiname : 'Ordner sagt ' + x.ordner}`, x.pfad].filter(Boolean).join('\n'), x.bytes ? bytes(x.bytes) : null, () => entry(x, x.art, 'check', group));
+      const left = l => l.filter(x => !gone.has(x.id));
+      return [again2('check', r), h('div', {className: 'head'}, ...Object.entries(KINDS).map(([k, n]) => pill(`${n} (${num(r[k].anzahl)})`, () => { kind = k; reload(); }, k === part))),
+        anzahl > liste.length && note(`Die ersten ${num(liste.length)} von ${num(anzahl)}.`),
+        !anzahl && note('Hier ist alles in Ordnung.', 'ok'),
+        ...(part === 'dubletten' ? liste.filter(g => left(g).length > 1).map(g => box(g[0].name, left(g).map(x => line(x, g)))) : [box(KINDS[part], left(liste).map(x => line(x)))])];
     },
     async libs() {
       const l = await api('/Library/VirtualFolders'), n = await Promise.all(l.map(x => COUNT[x.CollectionType] ? total(`parentId=${x.ItemId}&includeItemTypes=${COUNT[x.CollectionType][0]}`) : -1));
@@ -430,13 +505,15 @@ const Admin = (() => {
         POWER('Server herunterfahren', ['Der Server muss danach von Hand wieder gestartet werden', 'Der Server geht aus und ist erst wieder erreichbar, wenn du ihn selbst startest. Laufende Wiedergaben aller Nutzer brechen ab.'], 'Herunterfahren', '/System/Shutdown', 'Server fährt herunter …'))];
     },
   };
-  const GROUPS = {content: ['Inhalte', ['libs', 'stats']], people: ['Nutzer & Geräte', ['users', 'devices', 'sessions']], plugins: ['Plugins', ['plugins', 'catalog', 'repos']], settings: ['Einstellungen', ['cfg', 'enc', 'net', 'keys', 'backups']], care: ['Wartung', ['tasks', 'logs', 'activity', 'power']]};
-  const NAMES = {libs: 'Bibliotheken', stats: 'Statistik', users: 'Benutzer', devices: 'Geräte', sessions: 'Sitzungen', plugins: 'Installiert', catalog: 'Katalog', repos: 'Repositories', cfg: 'Allgemein', enc: 'Wiedergabe', net: 'Netzwerk', keys: 'API-Schlüssel', backups: 'Backups', tasks: 'Aufgaben', logs: 'Protokolle', activity: 'Aktivität', power: 'Neustart'};
+  const EXTRA = ['space', 'check'], shown = t => extra || !EXTRA.includes(t); // only with the server's own service
+  const GROUPS = {content: ['Inhalte', ['libs', 'stats', 'space', 'check']], people: ['Nutzer & Geräte', ['users', 'devices', 'sessions']], plugins: ['Plugins', ['plugins', 'catalog', 'repos']], settings: ['Einstellungen', ['cfg', 'enc', 'net', 'keys', 'backups']], care: ['Wartung', ['tasks', 'logs', 'activity', 'power']]};
+  const NAMES = {libs: 'Bibliotheken', stats: 'Statistik', space: 'Platz schaffen', check: 'Bibliotheks-Check', users: 'Benutzer', devices: 'Geräte', sessions: 'Sitzungen', plugins: 'Installiert', catalog: 'Katalog', repos: 'Repositories', cfg: 'Allgemein', enc: 'Wiedergabe', net: 'Netzwerk', keys: 'API-Schlüssel', backups: 'Backups', tasks: 'Aufgaben', logs: 'Protokolle', activity: 'Aktivität', power: 'Neustart'};
   const ALONE = {policy: ['Rechte', 'people'], lib: ['Bibliothek', 'content']};
 
   async function page(name, arg) {
     if (!await allowed()) return [note('Die Serververwaltung ist nur für Administratoren.')];
-    const g = GROUPS[name], one = ALONE[name], view = g ? (g[1].includes(arg) ? arg : g[1][0]) : one ? name : 'dash', mine = body = h('div'), up = g ? '#/admin' : one ? '#/admin/' + one[1] : '#/settings';
+    extra = await Ext.there();
+    const g = GROUPS[name], one = ALONE[name], view = g ? (g[1].includes(arg) && shown(arg) ? arg : g[1][0]) : one ? name : 'dash', mine = body = h('div'), up = g ? '#/admin' : one ? '#/admin/' + one[1] : '#/settings';
     load = async () => {
       const n = ++gen, el = await views[view](arg);
       if (n !== gen || body !== mine) return;
@@ -446,7 +523,7 @@ const Admin = (() => {
     };
     await load();
     return [h('div', {className: 'settings admin'}, h('div', {className: 'head'}, h('a', {className: 'round', href: up, title: 'Zurück', ariaLabel: 'Zurück'}, svg('back')), h('h1', {}, g ? g[0] : one ? one[0] : 'Server')),
-      g && h('div', {className: 'head'}, ...g[1].map(t => pill(NAMES[t], () => go(name, t), t === view))), mine)];
+      g && h('div', {className: 'head'}, ...g[1].filter(shown).map(t => pill(NAMES[t], () => go(name, t), t === view))), mine)];
   }
   // ---------------------------------------------------------------- one title: details, pictures, identify (ItemEdit.java)
   const TYPES = {Primary: 'Poster', Backdrop: 'Hintergrund', Logo: 'Logo', Thumb: 'Vorschaubild', Banner: 'Banner'};

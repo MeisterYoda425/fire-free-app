@@ -239,7 +239,7 @@ public final class PhoneActivity extends Activity implements Nav {
         }
     }
 
-    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear; }
+    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear || s instanceof DjView; }
 
     @Override public void goTab(int i) {
         if (i == tab) { while (!stack.isEmpty()) pop(false); } // the same tab asked for: back to its root page (resumed once below)
@@ -289,8 +289,18 @@ public final class PhoneActivity extends Activity implements Nav {
         if (full(s)) chrome(!full(now));
     }
 
+    /** The DJ's page; starts him when he is not at work yet. */
+    void openDj() {
+        Dj dj = Dj.of(this, jf);
+        if (!dj.active()) dj.start();
+        if (current() instanceof DjView) return;
+        final Screen[] me = new Screen[1];
+        push(me[0] = new DjView(this, jf, this::openNowPlaying, () -> { if (current() == me[0]) pop(); }));
+    }
+
     void openNowPlaying() {
         if (current() instanceof PhoneNowPlaying || current() instanceof PhoneBookPlayer) return;
+        if (Dj.on() && !(current() instanceof DjView)) { openDj(); return; }
         AudioPlayer.Track t = AudioPlayer.get(this, jf).current();
         push(t != null && t.isBook() ? new PhoneBookPlayer(this) : new PhoneNowPlaying(this)); // audiobook: its own player
     }
@@ -403,6 +413,10 @@ public final class PhoneActivity extends Activity implements Nav {
         super.onActivityResult(code, result, data);
         if (code == 71 && result == RESULT_OK && data != null && data.getData() != null && picked != null) picked.accept(data.getData());
         if (code == 71) picked = null;
+        if (code == MusicExtras.VOICE_REQUEST && result == RESULT_OK && data != null) {
+            java.util.ArrayList<String> said = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (said != null && !said.isEmpty()) Dj.of(this, jf).wish(said.get(0));
+        }
     }
 
     /** While the remote is open, the phone's volume keys turn the TV up and down. */

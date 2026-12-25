@@ -309,7 +309,7 @@ final class LibraryView extends Screen implements Zoner.Host {
                 gridBox.addView(line, ll);
             }
             int gapX = shown.size() % cols == cols - 1 ? 0 : gap;
-            Cards.C c = spec.video ? videoCard(it, gapX) : Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 2, true, gapX);
+            Cards.C c = spec.video ? videoCard(it, gapX) : Cards.poster(act, it, Dim.fit(Dim.POSTER_W), Dim.fit(Dim.POSTER_W) * 3 / 2, 2, true, gapX);
             Press.click(c.focus, Focus.SCALE, .94f, () -> open(it));
             if (!spec.video) c.focus.setOnLongClickListener(v -> { menu(it); return true; });
             line.addView(c.wrap);
@@ -327,7 +327,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         String a = it.artist == null ? "" : it.artist;
         String name = a.isEmpty() || it.name.contains(" - ") ? it.name : a + " - " + it.name;
         String sub = (a.isEmpty() ? "" : a) + (it.year > 0 ? (a.isEmpty() ? "" : " · ") + it.year : "");
-        Cards.C c = Cards.landscape(act, it, Jf.landscape(it, Dim.WIDE_W * 2), Dim.WIDE_W, Dim.WIDE_H, name, sub, gapX);
+        Cards.C c = Cards.landscape(act, it, Jf.landscape(it, Dim.WIDE_W * 2), Dim.fit(Dim.WIDE_W), Dim.fit(Dim.WIDE_W) * Dim.WIDE_H / Dim.WIDE_W, name, sub, gapX);
         c.pic.cutBars(); // many video stills are 4:3 with black bars baked in
         return c;
     }
@@ -346,16 +346,27 @@ final class LibraryView extends Screen implements Zoner.Host {
     private void shuffle() {
         if (shuffling) return; // a second OK while the first pick loads would start two players
         shuffling = true;
+        ui.postDelayed(() -> shuffling = false, 1500);
+        shuffleVideos(act, jf, null);
+    }
+
+    /** Plays music videos in random order; `first` (an id, may be null) is the one to begin with. */
+    static void shuffleVideos(Activity act, Jf jf, String first) {
         android.widget.Toast.makeText(act, "Lädt …", android.widget.Toast.LENGTH_SHORT).show();
-        io.execute(() -> {
+        new Thread(() -> {
             try {
                 Grid g = new Grid();
-                g.types = spec.types; g.sortBy = "Random";
-                List<Jf.Item> l = Jf.parse(jf.library(g, "", 0, 200)); // shortcut: 200 at random, enough for a day of videos
-                ui.post(() -> PlayerActivity.playQueue(act, l, 0));
-            } catch (Exception ignored) {}
-            ui.postDelayed(() -> shuffling = false, 1500);
-        });
+                g.types = "MusicVideo"; g.sortBy = "Random";
+                List<Jf.Item> l = new ArrayList<>(Jf.parse(jf.library(g, "", 0, 200))); // shortcut: 200 at random, enough for a day of videos
+                if (first != null) {
+                    l.removeIf(x -> x.id.equalsIgnoreCase(first));
+                    l.addAll(0, Jf.parse(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=MusicVideo&Ids=" + first, null, 15000)));
+                }
+                act.runOnUiThread(() -> { if (!act.isDestroyed()) PlayerActivity.playQueue(act, l, 0); });
+            } catch (Exception e) {
+                act.runOnUiThread(() -> android.widget.Toast.makeText(act, "Die Musikvideos ließen sich nicht laden", android.widget.Toast.LENGTH_LONG).show());
+            }
+        }, "ff-videos").start();
     }
 
     private void maybeMore() {

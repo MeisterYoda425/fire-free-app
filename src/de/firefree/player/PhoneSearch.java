@@ -67,7 +67,7 @@ final class PhoneSearch extends Screen {
     }
 
     /** Searches for a text that comes from somewhere else (a song kept from the radio). */
-    void type(String text) { input.setText(text); input.setSelection(input.length()); }
+    void type(String text) { wishMode(false); input.setText(text); input.setSelection(input.length()); }
 
     PhoneSearch(PhoneActivity a) {
         super(a);
@@ -118,9 +118,9 @@ final class PhoneSearch extends Screen {
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
             @Override public void onTextChanged(CharSequence s, int x, int y, int z) {}
-            @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.postDelayed(go, 300); ui.removeCallbacks(loc); ui.postDelayed(loc, 150); }
+            @Override public void afterTextChanged(Editable s) { ui.removeCallbacks(go); ui.removeCallbacks(loc); if (wishing) return; ui.postDelayed(go, 300); ui.postDelayed(loc, 150); }
         });
-        input.setOnEditorActionListener((v, act, e) -> { ui.removeCallbacks(go); query(); runLocal(); remember(); hideKeyboard(); return true; });
+        input.setOnEditorActionListener((v, act, e) -> { ui.removeCallbacks(go); if (wishing) { advise(input.getText().toString().trim()); return true; } query(); runLocal(); remember(); hideKeyboard(); return true; });
         fw.addView(input, new FrameLayout.LayoutParams(-1, -1));
         if (android.speech.SpeechRecognizer.isRecognitionAvailable(a)) { // no recognizer on the device: no button
             mic = new MicView(a);
@@ -144,7 +144,7 @@ final class PhoneSearch extends Screen {
             if (over != lastOver) { lastOver = over; page.setPadding(0, 0, 0, over); }
         };
         getViewTreeObserver().addOnGlobalLayoutListener(layoutWatch);
-        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0) { query(); runLocal(); } }));
+        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && input.length() > 0 && !wishing && run != advisedRun) { query(); runLocal(); } }));
         showGenres();
     }
 
@@ -152,14 +152,38 @@ final class PhoneSearch extends Screen {
     private final Runnable loc = this::runLocal;
 
     // ------------------------------------------------------------------ voice input (offline recognizer preferred)
-    /** A microphone drawn by hand (no icon of it exists); red while listening. */
+    /** A microphone drawn by hand (no icon of it exists); while listening the light takes its place and follows the voice. */
     private static final class MicView extends View {
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        boolean on;
-        MicView(Context c) { super(c); }
+        float level;
+        KiLight light;
+        MicView(Context c) { super(c); fresh(); }
+        private void fresh() {
+            light = new KiLight(getContext(), LoopLogic.TINY, () -> level);
+            light.setBounds(0, 0, getWidth(), getHeight());
+            light.setCallback(this);
+        }
+        /** The light runs from here along the words in the field; the microphone is back at once. */
+        void leaveTo(EditText in, View page) {
+            if (light.shown() < 1 || in.getLayout() == null) return;
+            int[] f = new int[2], at = new int[2], own = new int[2];
+            in.getLocationOnScreen(f);
+            page.getLocationOnScreen(at);
+            getLocationOnScreen(own);
+            light.setBounds(own[0] - at[0], own[1] - at[1], own[0] - at[0] + getWidth(), own[1] - at[1] + getHeight());
+            light.fly(page, f[0] - at[0] + in.getTotalPaddingLeft(), f[1] - at[1] + in.getHeight() / 2f + in.getTextSize() * .72f,
+                    Math.min(in.getWidth() - in.getTotalPaddingLeft() - in.getTotalPaddingRight(), in.getLayout().getLineWidth(0)));
+            fresh();
+            invalidate();
+        }
+        @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable d) { return d == light || super.verifyDrawable(d); }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { light.setBounds(0, 0, w, h); }
         @Override protected void onDraw(android.graphics.Canvas c) {
+            light.draw(c);
+            if (light.shown() == 1) return;
             float w = getWidth(), h = getHeight(), u = Ui.dp(1), cx = w / 2;
-            p.setColor(on ? 0xFFFF6B6B : Ui.INK3);
+            p.setColor(Ui.INK3);
+            p.setAlpha(Math.round(p.getAlpha() * (1 - light.shown())));
             p.setStyle(android.graphics.Paint.Style.FILL);
             c.drawRoundRect(cx - 3.5f * u, h / 2 - 9 * u, cx + 3.5f * u, h / 2 + 2 * u, 3.5f * u, 3.5f * u, p);
             p.setStyle(android.graphics.Paint.Style.STROKE);
@@ -182,11 +206,11 @@ final class PhoneSearch extends Screen {
                 sr.setRecognitionListener(new android.speech.RecognitionListener() {
                     @Override public void onReadyForSpeech(Bundle b) {}
                     @Override public void onBeginningOfSpeech() {}
-                    @Override public void onRmsChanged(float v) {}
+                    @Override public void onRmsChanged(float v) { mic.level = Math.max(.01f, Math.min(1, (v + 2) / 12)); } // -2 to 10 dB
                     @Override public void onBufferReceived(byte[] b) {}
-                    @Override public void onEndOfSpeech() {}
+                    @Override public void onEndOfSpeech() { mic.level = 0; mic.light.set(LoopLogic.THINK); }
                     @Override public void onEvent(int t, Bundle b) {}
-                    @Override public void onError(int e) { micState(false); }
+                    @Override public void onError(int e) { mic.light.set(LoopLogic.ERROR); micState(false); }
                     @Override public void onPartialResults(Bundle b) { heard(b, false); }
                     @Override public void onResults(Bundle b) { heard(b, true); micState(false); }
                 });
@@ -202,14 +226,16 @@ final class PhoneSearch extends Screen {
         } catch (Exception e) { micState(false); }
     }
 
-    private void micState(boolean on) { listening = on; if (mic != null) { mic.on = on; mic.invalidate(); } }
+    private void micState(boolean on) { listening = on; if (mic != null) { mic.level = 0; mic.light.set(on ? LoopLogic.LISTEN : LoopLogic.DONE); } }
 
     private void heard(Bundle b, boolean fin) {
         ArrayList<String> l = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
         if (l == null || l.isEmpty() || destroyed) return;
         input.setText(l.get(0));
         input.setSelection(input.getText().length());
-        if (fin) { ui.removeCallbacks(go); query(); runLocal(); remember(); }
+        if (fin) mic.leaveTo(input, a.getWindow().getDecorView());
+        if (fin && wishing) advise(input.getText().toString().trim());
+        else if (fin) { ui.removeCallbacks(go); query(); runLocal(); remember(); }
     }
 
     /** PhoneActivity.onRequestPermissionsResult hands the microphone answer here. */
@@ -299,7 +325,7 @@ final class PhoneSearch extends Screen {
     /** Local fuzzy hits first (they come at once), the server's after them without doubles. Offline only the downloaded songs count. */
     private void render() {
         String term = input.getText().toString().trim();
-        if (term.isEmpty() || destroyed) return;
+        if (term.isEmpty() || destroyed || run == advisedRun) return;
         boolean s = srvTerm.equals(term), l = locTerm.equals(term);
         if (!s && !l) return;
         if (offline && !l) return;
@@ -415,6 +441,7 @@ final class PhoneSearch extends Screen {
             });
             r.addView(x, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(48)));
             PhoneNowPlaying.tap(r, () -> {
+                wishMode(false);
                 input.setText(term);
                 input.setSelection(term.length());
                 ui.removeCallbacks(go); // setText started the delayed search: do it now instead
@@ -427,8 +454,69 @@ final class PhoneSearch extends Screen {
     }
 
     /** Empty field: the last searches, then genre tiles, 2 per line. */
+    // ------------------------------------------------------------------ film advisor: asked only on a tap, Enter or a spoken wish
+    private boolean wishing; // the field holds a wish: no search while typing
+    private int advisedRun = -1; // while run is this one, the advice stays: late search answers must not replace it
+
+    private void wishMode(boolean on) {
+        wishing = on;
+        input.setHint(on ? "Was möchtest du sehen?" : "Filme, Serien, Musik …");
+        input.setImeOptions(on ? EditorInfo.IME_ACTION_SEND : EditorInfo.IME_ACTION_SEARCH);
+    }
+
+    private void advise(String wish) {
+        if (wish.isEmpty()) return;
+        final int g = advisedRun = ++run;
+        ui.removeCallbacks(go);
+        ui.removeCallbacks(loc);
+        wishMode(false);
+        hideKeyboard();
+        reset();
+        KiLight light = KiLight.beside(advisorText("Einen Moment …", Ui.TEXT2), 26, LoopLogic.THINK, false);
+        new Thread(() -> {
+            Ai.Advice r = Ai.advise(jf, wish);
+            ui.post(() -> {
+                if (g != run || destroyed) return;
+                reset();
+                TextView h = heading("Für „" + wish + "“", P.S1);
+                if (!r.hits.isEmpty()) { light.to(h, false); light.answered(); }
+                if (!r.note.isEmpty()) advisorText(r.note, Ui.TEXT2);
+                for (Ai.Hit hit : r.hits) {
+                    LinearLayout row = new LinearLayout(a);
+                    row.setOrientation(LinearLayout.VERTICAL);
+                    row.setBackground(Ui.box(Ui.CARD, P.R_CARD, 0, 0));
+                    row.setPadding(Ui.dp(P.S2), Ui.dp(12), Ui.dp(P.S2), Ui.dp(12));
+                    row.addView(Ui.text(a, hit.item.name, P.T_BODY, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+                    row.addView(Ui.text(a, hit.facts(), P.T_BODY - 2, Ui.INK3, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+                    if (!hit.why.isEmpty()) row.addView(Ui.text(a, hit.why, P.T_BODY - 1, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+                    PhoneLogin.tap(row, () -> a.openDetail(hit.item.id));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                    lp.setMargins(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+                    box.addView(row, lp);
+                }
+            });
+        }, "ff-advisor").start();
+    }
+
+    private TextView advisorText(String s, int color) {
+        TextView t = Ui.text(a, s, P.T_BODY, color, Ui.REGULAR);
+        t.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        return t;
+    }
+
     private void showGenres() {
         reset();
+        TextView ask = Ui.text(a, "Film-Berater", P.T_BODY, Ui.TEXT, Ui.MEDIUM);
+        ask.setGravity(Gravity.CENTER);
+        ask.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
+        KiLight.beside(ask, 22, LoopLogic.SIGN, false);
+        ask.setBackground(Ui.box(0xFF1C1C1E, 18, Ui.LINE, Math.max(1, Ui.dp(1))));
+        PhoneLogin.tap(ask, () -> { wishMode(!wishing); if (wishing) showKeyboard(); else hideKeyboard(); });
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, Ui.dp(36));
+        al.setMargins(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), Ui.dp(P.S1));
+        box.addView(ask, al);
         recentBox = new LinearLayout(a);
         recentBox.setOrientation(LinearLayout.VERTICAL);
         box.addView(recentBox, new LinearLayout.LayoutParams(-1, -2));
@@ -498,7 +586,7 @@ final class PhoneSearch extends Screen {
         return row;
     }
 
-    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Musik", "Personen", "Neu"};
+    private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Musik", "Personen", "Neu", "Berater"};
     private int filter; // index in FILTERS
     private Runnable reshow;
 
@@ -517,7 +605,10 @@ final class PhoneSearch extends Screen {
             c.setGravity(Gravity.CENTER);
             c.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
             c.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF1C1C1E, 18, on ? 0 : Ui.LINE, Math.max(1, Ui.dp(1))));
-            PhoneLogin.tap(c, () -> { if (filter != idx) { filter = idx; if (reshow != null) reshow.run(); } });
+            PhoneLogin.tap(c, () -> {
+                if (idx == 6) advise(input.getText().toString().trim());
+                else if (filter != idx) { filter = idx; if (reshow != null) reshow.run(); }
+            });
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, Ui.dp(36));
             cl.rightMargin = Ui.dp(P.S1);
             row.addView(c, cl);

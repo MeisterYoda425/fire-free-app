@@ -33,6 +33,24 @@ public final class ArtProvider extends ContentProvider {
     private static final ConcurrentHashMap<String, File> FILES = new ConcurrentHashMap<>();
 
     /** A file the app itself wrote (share picture, in the cache folder) as a content URI for the share sheet. */
+    /** Writes the picture into the cache and opens Android's share sheet; call it off the UI thread. */
+    static void share(android.app.Activity a, android.graphics.Bitmap bmp, String name, String title) {
+        File dir = new File(a.getCacheDir(), "year");
+        dir.mkdirs();
+        File[] old = dir.listFiles();
+        if (old != null) for (File f : old) f.delete();
+        File f = new File(dir, name);
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o); } catch (Exception ex) { return; }
+        a.runOnUiThread(() -> {
+            if (a.isFinishing()) return;
+            Uri u = file(f);
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png").putExtra(android.content.Intent.EXTRA_STREAM, u);
+            i.setClipData(android.content.ClipData.newRawUri("", u));
+            i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try { a.startActivity(android.content.Intent.createChooser(i, title)); } catch (Exception ignored) {}
+        });
+    }
+
     static Uri file(File f) {
         String k = key(f.getAbsolutePath() + f.lastModified());
         FILES.put(k, f);

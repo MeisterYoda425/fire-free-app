@@ -228,7 +228,7 @@ final class SearchIndex {
             }
         }
 
-        private static String songKey(org.json.JSONObject o) {
+        static String songKey(org.json.JSONObject o) {
             org.json.JSONArray ar = o.optJSONArray("Artists");
             return o.optString("Type") + "|" + o.optString("Name").toLowerCase(java.util.Locale.ROOT) + "|" + (ar == null ? "" : ar.optString(0).toLowerCase(java.util.Locale.ROOT));
         }

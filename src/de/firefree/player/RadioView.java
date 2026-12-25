@@ -68,7 +68,8 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         chipScroll.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout chipRow = new LinearLayout(a);
         chipRow.setOrientation(HORIZONTAL);
-        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        chipRow.setGravity(tv ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+        chipScroll.setFillViewport(tv); // centred like the bars above
         chipRow.setPadding(Ui.dp(edge), Ui.dp(Dim.S1), Ui.dp(edge), Ui.dp(Dim.S1));
         chipScroll.addView(chipRow, new HorizontalScrollView.LayoutParams(-2, -1));
         if (!tv) { // phone: alarm clock page (not one of the list chips)
@@ -197,7 +198,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         in.setHintTextColor(0xFF6A6A6E);
         TextView ttl = Ui.text(a, "Radio suchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
         ttl.setPadding(Ui.dp(24), Ui.dp(18), Ui.dp(24), Ui.dp(4));
-        AlertDialog d = new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setCustomTitle(ttl).setView(in)
+        AlertDialog d = new AlertDialog.Builder(a, R.style.PlayerDialog).setCustomTitle(ttl).setView(in)
                 .setPositiveButton("Suchen", (x, w) -> search(in.getText().toString())).setNegativeButton("Abbrechen", null).create();
         in.setOnEditorActionListener((v, id, e) -> { d.dismiss(); search(in.getText().toString()); return true; });
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);

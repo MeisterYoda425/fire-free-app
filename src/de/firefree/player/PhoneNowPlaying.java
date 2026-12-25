@@ -4,7 +4,6 @@ import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.Handler;
@@ -60,7 +59,8 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     private final FrameLayout pane;
     private final LyricsView lyr;
     private final TextView lyrMsg, vizMsg;
-    private final Viz viz;
+    private final VizView viz;
+    private android.graphics.Bitmap cardCover; // for a shared lyric line
     private final ScrollView qScroll, infoScroll;
     private final LinearLayout qList, infoList;
     private final LinearLayout lower, head, titleBlock, chips, ctlRow, actsRow;
@@ -146,9 +146,19 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         lyrOff = offsetPill();
         pane.addView(lyrOff, new LayoutParams(-2, Ui.dp(32), Gravity.TOP | Gravity.END));
         LineLoop loop = new LineLoop(ap, lyr, () -> lyricOffsetMs, m -> PhoneTrackMenu.say(a, m));
-        lyr.onHold = i -> loop.toggle(i, "Nochmal halten beendet es.");
+        lyr.onHold = i -> {
+            AudioPlayer.Track t = ap.current();
+            String line = lyr.lineText(i);
+            if (loop.on() || line.isEmpty() || t == null) { loop.toggle(i, "Nochmal halten beendet es."); return; }
+            PhoneSheet s = PhoneSheet.of(a);
+            s.title(line);
+            s.row(PhoneNowIcon.LYRICS, "Zeile wiederholen", null, () -> loop.toggle(i, "Nochmal halten beendet es."));
+            s.row(PhoneNowIcon.ALBUM, "Als Bild teilen", null, () -> new Thread(() ->
+                    ArtProvider.share(a, LyricCard.draw(line, t.title, t.artist, cardCover, accent), "liedzeile.png", "Liedzeile teilen"), "ff-card").start());
+            s.show();
+        };
         lyr.onSeek = ms -> { loop.stop(); ap.seekTo(Math.max(0, ms - lyricOffsetMs)); }; // LyricsView scrolls on drag and seeks on a tapped line itself
-        viz = new Viz(a);
+        viz = new VizView(a, ap);
         viz.setVisibility(GONE);
         pane.addView(viz, new LayoutParams(-1, -1));
         vizMsg = Ui.text(a, "Der Visualizer ist ausgeschaltet.", 15, 0x80FFFFFF, Ui.REGULAR);
@@ -625,6 +635,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         paintHearts();
         if (t.id().equals(trackId) && !first) { bindTexts(t); return; }
         trackId = t.id();
+        cardCover = null;
         chapShown = -2;
         lyricOffsetMs = jf.prefs.getLong("lyr_off_" + trackId, 0);
         paintOffset();
@@ -642,6 +653,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             if (b == null || destroyed || !id.equals(trackId)) return;
             accent = MusicUi.accent(b);
             viz.color(accent);
+            cardCover = b;
             lyr.setAccent(MusicUi.light(accent));
         });
         loadLyrics(t);
@@ -1264,6 +1276,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         final AudioPlayer.Track now = ap.current();
         final String song = now == null || !id.equals(now.id()) ? "" : "„" + now.title + "“" + (now.artist == null || now.artist.isEmpty() ? "" : " von " + now.artist);
         PhoneTrackMenu.say(a, "Wird übersetzt …");
+        final KiLight light = lyr.light();
         io.execute(() -> {
             Lyrics t = null;
             String err;
@@ -1274,6 +1287,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             final Lyrics f = t;
             final String msg = err;
             ui.post(() -> {
+                light.set(f == null && !msg.startsWith("Der Liedtext ist schon") ? LoopLogic.ERROR : LoopLogic.DONE);
                 if (destroyed || !id.equals(lyricsFor)) return;
                 if (f == null) { PhoneTrackMenu.say(a, msg); return; }
                 if (Lyrics.geminiNote != null) PhoneTrackMenu.say(a, Lyrics.geminiNote + ", übersetzt mit Google");
@@ -1410,7 +1424,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     }
 
     /** Progress bar: 4 dp track in a 28 dp touch band, white fill with a knob; drags without the page swiping. */
-    private static final class Seek extends View {
+    static final class Seek extends View {
         interface Listener { void scrub(float f); void commit(float f); }
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
@@ -1463,81 +1477,6 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             r.set(pad, y, Math.max(pad + h, x), y + h);
             c.drawRoundRect(r, h / 2, h / 2, p);
             c.drawCircle(x, getHeight() / 2f, Ui.dp(scrub ? 8 : 6), p);
-        }
-    }
-
-    /**
-     * Visualizer: the preview's soft animation of bars (or waves) in the cover colors. Android's own Visualizer needs RECORD_AUDIO, so
-     * this is only an animation: 30 frames per second, only while the pane is visible and music plays.
-     */
-    private final class Viz extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private final float[] h = new float[28];
-        private boolean on, waves, built;
-        private int c0 = 0xFF6A1B62, c1 = 0xFFF06AD4;
-        private final VizTap tap = new VizTap();
-        private float[] live;
-        private int frames;
-        private final Runnable step = new Runnable() { @Override public void run() {
-            if (!on && !settling()) { invalidate(); return; } // paused: keep drawing until the bars have fallen to rest
-            if (on && !tap.running() && ++frames % 30 == 0) tap.start(getContext(), ap.session()); // permission granted meanwhile
-            invalidate();
-            postDelayed(this, 33);
-        } };
-
-        Viz(android.content.Context c) { super(c); p.setStrokeCap(Paint.Cap.ROUND); java.util.Arrays.fill(h, .05f); waves = jf.prefs.getInt("vizStyle", 0) == 1; }
-
-        void color(int accent) { c0 = android.graphics.Color.rgb(android.graphics.Color.red(accent) * 6 / 10, android.graphics.Color.green(accent) * 6 / 10, android.graphics.Color.blue(accent) * 6 / 10); c1 = MusicUi.light(accent); built = false; invalidate(); }
-
-        private boolean settling() { for (float v : h) if (v > .06f) return true; return false; }
-
-        void run(boolean go) {
-            if (go == on) return;
-            on = go;
-            if (go) waves = jf.prefs.getInt("vizStyle", 0) == 1;
-            removeCallbacks(step);
-            post(step); // stops itself once idle and settled
-            if (go) tap.start(getContext(), ap.session()); else tap.stop();
-            invalidate();
-        }
-
-        @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { built = false; }
-        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); tap.stop(); }
-        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (on) post(step); }
-
-        @Override protected void onDraw(Canvas c) {
-            int w = getWidth(), hh = getHeight();
-            if (w == 0) return;
-            if (!built) { p.setShader(new LinearGradient(0, hh, 0, 0, c0, c1, Shader.TileMode.CLAMP)); built = true; }
-            double t = SystemClock.uptimeMillis() / 1000.0;
-            int n = h.length;
-            double kick = Math.pow(Math.max(0, Math.sin(t * 2.1)), 3);
-            if (live == null || live.length != n) live = new float[n];
-            boolean real = on && tap.bands(live); // the music's own spectrum; the soft animation only without permission
-            for (int i = 0; i < n; i++) {
-                double tg = real ? live[i] : on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
-                tg = Math.max(.05, Math.min(1, tg));
-                h[i] += (tg - h[i]) * .2f;
-            }
-            if (waves) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Ui.dp(4));
-                path.reset();
-                for (int i = 0; i < n; i++) {
-                    float x = w * (i + .5f) / n, y = hh * (1 - h[i]) * .9f + hh * .05f;
-                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-                }
-                c.drawPath(path, p);
-                return;
-            }
-            float gap = w / (float) n, lw = gap * .52f;
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(lw);
-            for (int i = 0; i < n; i++) {
-                float x = gap * (i + .5f), base = hh - lw / 2 - 2, top = base - Math.max(0, h[i] * (hh - lw - 6) - lw);
-                c.drawLine(x, base, x, top, p);
-            }
         }
     }
 }

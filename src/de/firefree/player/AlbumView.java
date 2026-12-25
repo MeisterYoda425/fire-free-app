@@ -49,13 +49,16 @@ final class AlbumView extends FrameLayout {
     private final Dpad.Line headLine = new Dpad.Line(), heroLine = new Dpad.Line();
     private final Dpad.Rows rows;
     private final LinearLayout heroBox;
-    private final TextView title, who, meta, msg, listLabel;
+    private final TextView title, who, meta, info, msg, listLabel;
+    private final MusicUi.Amb amb;
+    private LinearLayout cols; // the column titles above the songs
     private final RoundImage cover;
     private final Ico plus;
     private final LinearLayout albumsSec;
     private Dpad.Lazy lazy;
     private final List<AudioPlayer.Track> tracks = new ArrayList<>();
     private boolean destroyed;
+    private JSONObject details; // genres and description, loaded after the songs
     private View lastFocus;
 
     AlbumView(Activity a, Jf jf, MusicApi api, AudioPlayer ap, Host host, int kind, JSONObject item) {
@@ -70,6 +73,10 @@ final class AlbumView extends FrameLayout {
         setBackgroundColor(Ui.BG);
         setClipChildren(false);
 
+        amb = new MusicUi.Amb(a); // glow in the colour of the cover
+        amb.setAlpha(0f);
+        addView(amb, new LayoutParams(-1, -1));
+
         page = new Page(a);
         page.content.setPadding(0, 0, 0, Ui.dp(Dim.MINI_CLEAR));
         addView(page, new LayoutParams(-1, -1));
@@ -81,18 +88,18 @@ final class AlbumView extends FrameLayout {
         // ---- hero
         FrameLayout hero = new FrameLayout(a);
         hero.setClipChildren(false);
-        page.content.addView(hero, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.SQUARE + Dim.S4)));
+        page.content.addView(hero, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.COVER_PAGE + Dim.S4)));
         Jf.Item it = Jf.item(item);
-        cover = new RoundImage(a, Ui.dp(kind == ARTIST ? Dim.SQUARE / 2f : Dim.R_PANEL));
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Ui.dp(Dim.SQUARE), Ui.dp(Dim.SQUARE), Gravity.START | Gravity.CENTER_VERTICAL);
+        cover = new RoundImage(a, Ui.dp(kind == ARTIST ? Dim.COVER_PAGE / 2f : Dim.R_PANEL));
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Ui.dp(Dim.COVER_PAGE), Ui.dp(Dim.COVER_PAGE), Gravity.START | Gravity.CENTER_VERTICAL);
         cp.leftMargin = Ui.dp(Dim.EDGE);
         hero.addView(cover, cp);
         loadCover(it);
         heroBox = new LinearLayout(a);
         heroBox.setOrientation(LinearLayout.VERTICAL);
         heroBox.setClipChildren(false);
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.dp(Ui.W - (Dim.EDGE + Dim.SQUARE + Dim.S3) - Dim.EDGE), -2, Gravity.START | Gravity.CENTER_VERTICAL);
-        hp.leftMargin = Ui.dp(Dim.EDGE + Dim.SQUARE + Dim.S3);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.dp(Ui.W - (Dim.EDGE + Dim.COVER_PAGE + Dim.S3) - Dim.EDGE), -2, Gravity.START | Gravity.CENTER_VERTICAL);
+        hp.leftMargin = Ui.dp(Dim.EDGE + Dim.COVER_PAGE + Dim.S3);
         hero.addView(heroBox, hp);
         TextView kindLabel = MusicUi.text(a, kind == ALBUM ? "ALBUM" : kind == ARTIST ? "KÜNSTLER" : kind == MIX ? "MIX" : "PLAYLIST", Dim.T_META, 0xFF9A9AA2, Ui.BOLD);
         kindLabel.setLetterSpacing(.06f);
@@ -107,6 +114,13 @@ final class AlbumView extends FrameLayout {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);
         ml.topMargin = Ui.dp(Dim.S0);
         heroBox.addView(meta, ml);
+        info = Ui.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR); // genre, quality, description
+        info.setMaxLines(2);
+        info.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.setVisibility(GONE);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(Dim.HERO_TEXT_W + Dim.SQUARE), -2);
+        il.topMargin = Ui.dp(Dim.S0);
+        heroBox.addView(info, il);
         LinearLayout btns = new LinearLayout(a);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setGravity(Gravity.CENTER_VERTICAL);
@@ -185,7 +199,58 @@ final class AlbumView extends FrameLayout {
         if (kind >= PLAYLIST && it.primaryTag == null) { // no own picture: the first track's album cover (set when the tracks are there)
             return;
         }
-        Img.into(cover, MusicUi.pic(it, Dim.SQUARE));
+        coverPic(MusicUi.pic(it, Dim.COVER_PAGE));
+    }
+
+    private void coverPic(Jf.Pic pic) {
+        Img.into(cover, pic);
+        if (pic != null) Img.get(act, pic.url, b -> {
+            if (b == null || destroyed) return;
+            amb.set(MusicUi.accent(b));
+            amb.animate().alpha(1f).setDuration(400);
+        });
+    }
+
+    /** Second text line of the head: what the songs and the server know about this album or playlist. */
+    private void facts(JSONObject d) {
+        List<String> parts = new ArrayList<>(), names = new ArrayList<>(), badges = new ArrayList<>();
+        for (AudioPlayer.Track t : tracks) { names.add(t.artist); badges.add(t.badge()); }
+        if (kind != ALBUM && kind != ARTIST) who.setText(AudioLogic.artistsLine(names));
+        org.json.JSONArray g = d == null ? null : d.optJSONArray("Genres");
+        for (int i = 0; g != null && i < Math.min(3, g.length()); i++) parts.add(g.optString(i));
+        String q = AudioLogic.sameQuality(badges), about = d == null ? "" : d.optString("Overview").replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        if (!q.isEmpty()) parts.add(q);
+        String s = String.join(" · ", parts);
+        if (!about.isEmpty() && !about.equals("null")) s += (s.isEmpty() ? "" : "\n") + about;
+        info.setText(s);
+        info.setMaxLines(about.isEmpty() ? 1 : 3);
+        info.setVisibility(s.isEmpty() ? GONE : VISIBLE);
+    }
+
+    /** One cell of the song table: fixed width, so every row lines up. */
+    private TextView cell(LinearLayout row, String s, int dp, boolean end) {
+        TextView v = MusicUi.text(act, s, Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        if (end) v.setGravity(Gravity.END);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Ui.dp(dp), -2);
+        l.leftMargin = Ui.dp(Dim.S2);
+        row.addView(v, l);
+        return v;
+    }
+
+    private LinearLayout columnTitles() {
+        LinearLayout c = new LinearLayout(act);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S2), Ui.dp(Dim.S1));
+        TextView n = MusicUi.text(act, "#", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        n.setGravity(Gravity.CENTER);
+        c.addView(n, new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), -2));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = Ui.dp(Dim.S1H);
+        c.addView(MusicUi.text(act, "Titel", Dim.T_META, MusicUi.INK3, Ui.REGULAR), tl);
+        if (kind != ALBUM) cell(c, "Album", Dim.COL_ALBUM, false);
+        cell(c, "Qualität", Dim.COL_QUALITY, false);
+        cell(c, "Dauer", Dim.COL_TIME, true);
+        return c;
     }
 
     // ------------------------------------------------------------------ data
@@ -196,6 +261,10 @@ final class AlbumView extends FrameLayout {
                 List<JSONObject> t = kind == ALBUM ? api.albumTracks(id) : kind == PLAYLIST ? api.playlistTracks(id) : kind >= LIKED ? MusicApi.items(new JSONObject(api.pageJson(kind, id)).optJSONArray("t")) : api.artistTracks(id);
                 List<JSONObject> albums = kind == ARTIST ? api.artistAlbums(id) : new ArrayList<JSONObject>();
                 ui.post(() -> { if (!destroyed) show(t, albums); });
+                if (kind == ALBUM || kind == PLAYLIST) try {
+                    JSONObject d = api.detail(id);
+                    ui.post(() -> { if (!destroyed) facts(details = d); });
+                } catch (Exception ignored) {} // the page works without it
             } catch (Exception e) {
                 ui.post(() -> { if (!destroyed) { msg.setText("Keine Verbindung zum Server."); } });
             }
@@ -209,7 +278,7 @@ final class AlbumView extends FrameLayout {
         if (kind >= PLAYLIST) {
             meta.setText(AudioLogic.albumLine(0, tracks.size(), ms));
             Jf.Item it = Jf.item(item);
-            if (kind != MIX && it.primaryTag == null && !tracks.isEmpty()) Img.into(cover, MusicUi.pic(tracks.get(0).it, Dim.SQUARE));
+            if (kind != MIX && it.primaryTag == null && !tracks.isEmpty()) coverPic(MusicUi.pic(tracks.get(0).it, Dim.COVER_PAGE));
         } else if (kind == ARTIST) {
             meta.setText(albums.size() + (albums.size() == 1 ? " Album" : " Alben") + " · " + tracks.size() + " Titel");
             who.setText("");
@@ -224,13 +293,22 @@ final class AlbumView extends FrameLayout {
             msg.setVisibility(VISIBLE);
             return;
         }
+        facts(details);
         listLabel.setVisibility(kind == ARTIST ? VISIBLE : GONE);
+        if (cols == null) {
+            cols = columnTitles();
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+            cl.leftMargin = cl.rightMargin = Ui.dp(Dim.EDGE);
+            page.content.addView(cols, cl);
+        }
         final boolean showAlbum = kind != ALBUM;
-        final boolean nums = kind == ALBUM;
+        boolean all = kind == ALBUM; // one song without a number: count the rows instead
+        for (AudioPlayer.Track t1 : tracks) all &= t1.it.episode > 0;
+        final boolean nums = all;
         lazy = new Dpad.Lazy(act, page, tracks.size(), 1, Ui.dp(Dim.S4 + Dim.S1), 0, Ui.dp(Dim.EDGE), Ui.dp(Dim.HEADER + Dim.S3), Ui.dp(Dim.MINI_H + Dim.S3), i -> {
             TrackRow r = new TrackRow(act, tracks.get(i), i, nums, showAlbum);
             Press.click(r, 1f, .97f, () -> ap.playList(new ArrayList<>(tracks), i, false));
-            r.setOnLongClickListener(v -> { trackMenu(act, jf, host, tracks.get(i), null, null); return true; }); // OK held
+            r.setOnLongClickListener(v -> { trackMenu(act, jf, host, tracks.get(i), listRows(i), null); return true; }); // OK held
             return new Dpad.Cell(r, r);
         });
         page.content.addView(lazy.host, new LinearLayout.LayoutParams(-1, -2));
@@ -264,6 +342,84 @@ final class AlbumView extends FrameLayout {
     private void playAll(boolean shuffle) {
         if (tracks.isEmpty()) return;
         ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
+    }
+
+    // ------------------------------------------------------------------ playlists: move and remove songs
+    private int moving = -1, moveFrom; // the song picked up: up/down carry it, OK drops it, back puts it back
+    private boolean dropArmed; // the OK that picked it up is still being released
+
+    private List<Overlays.Row> listRows(int i) {
+        final AudioPlayer.Track t = tracks.get(i);
+        final String entry = kind != PLAYLIST || t.raw == null ? "" : t.raw.optString("PlaylistItemId"), id = item.optString("Id");
+        if (entry.isEmpty()) return null;
+        List<Overlays.Row> l = new ArrayList<>();
+        l.add(new Overlays.Row("Verschieben", null, () -> ui.post(() -> {
+            if (lazy == null || lazy.cells[i] == null) return;
+            moving = moveFrom = i;
+            dropArmed = false;
+            lazy.moved(i, i);
+        })));
+        l.add(new Overlays.Row("Aus dieser Playlist entfernen", null, () -> MusicApi.EDITS.execute(() -> {
+            try {
+                jf.http("DELETE", "/Playlists/" + id + "/Items?entryIds=" + java.net.URLEncoder.encode(entry, "UTF-8"), null);
+                api.dc().remove(api.pageKey(PLAYLIST, id));
+                ui.post(() -> {
+                    if (!destroyed && tracks.remove(t)) rebuild();
+                });
+            } catch (Exception e) { ui.post(() -> say(act, "Das darfst du hier nicht oder der Server antwortet nicht.")); }
+        })));
+        return l;
+    }
+
+    /** Builds the list again from `tracks`; a song being carried is put down where it is. */
+    private void rebuild() {
+        moving = -1;
+        List<JSONObject> l = new ArrayList<>();
+        for (AudioPlayer.Track x : tracks) l.add(x.raw);
+        page.content.removeView(lazy.host);
+        lazy = null;
+        show(l, new ArrayList<>());
+        firstFocus();
+    }
+
+    private void carry(int to) {
+        if (to < 0 || to >= tracks.size()) return;
+        int from = moving;
+        java.util.Collections.swap(tracks, from, to);
+        moving = to;
+        lazy.moved(from, to);
+    }
+
+    /** Keys while a song is picked up. */
+    boolean sortKey(android.view.KeyEvent e) {
+        if (moving < 0) return false;
+        int k = e.getKeyCode();
+        boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN, ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER;
+        if (down && k == android.view.KeyEvent.KEYCODE_DPAD_UP) carry(moving - 1);
+        else if (down && k == android.view.KeyEvent.KEYCODE_DPAD_DOWN) carry(moving + 1);
+        else if (down && (ok || k == android.view.KeyEvent.KEYCODE_BACK) && e.getRepeatCount() == 0) dropArmed = true;
+        else if (!down && dropArmed && k == android.view.KeyEvent.KEYCODE_BACK) { while (moving != moveFrom) carry(moving + (moving < moveFrom ? 1 : -1)); drop(); }
+        else if (!down && dropArmed && ok) drop();
+        return true;
+    }
+
+    private void drop() {
+        final int to = moving, from = moveFrom;
+        final AudioPlayer.Track t = tracks.get(to);
+        final String id = item.optString("Id");
+        moving = -1;
+        lazy.moved(to, to);
+        if (to != from) MusicApi.EDITS.execute(() -> {
+            try {
+                api.movePlaylistEntry(id, t.raw.optString("PlaylistItemId"), to);
+                api.dc().remove(api.pageKey(PLAYLIST, id));
+            } catch (Exception e) {
+                ui.post(() -> {
+                    if (!destroyed && tracks.remove(t)) { tracks.add(Math.min(from, tracks.size()), t); rebuild(); } // the server kept the old order
+                    say(act, "Das darfst du hier nicht oder der Server antwortet nicht.");
+                });
+            }
+        });
     }
 
     private void queueAll() {
@@ -349,6 +505,8 @@ final class AlbumView extends FrameLayout {
     }
 
     /** Asks for a name and creates a playlist with the tracks (ids may be empty); `done` runs on the main thread afterwards. */
+    static android.app.Dialog asking; // the only dialog of the TV pages that is no TvKeyboard
+
     static void newPlaylist(Activity act, Jf jf, List<String> ids, Runnable done) {
         android.widget.EditText in = new android.widget.EditText(act);
         in.setHint("Name der Playlist");
@@ -357,8 +515,10 @@ final class AlbumView extends FrameLayout {
         FrameLayout box = new FrameLayout(act);
         box.setPadding(pad, Ui.dp(8), pad, 0);
         box.addView(in);
-        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(act, R.style.PlayerDialog)
                 .setTitle("Neue Playlist").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Erstellen", null).create();
+        dlg.setOnDismissListener(x -> asking = null);
+        asking = dlg;
         dlg.show();
         dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { // set after show(): an empty name keeps the dialog open
             String name = in.getText().toString().trim();
@@ -462,7 +622,7 @@ final class AlbumView extends FrameLayout {
     // ------------------------------------------------------------------ one track line
     private final class TrackRow extends LinearLayout {
         final AudioPlayer.Track t;
-        final TextView num, name, sub, dur;
+        final TextView num, name, sub;
         final Eq eq;
         final int index;
         final boolean numbers;
@@ -477,15 +637,15 @@ final class AlbumView extends FrameLayout {
             setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S2), 0);
             setFocusable(true);
             setClickable(true);
-            setOnFocusChangeListener((v, f) -> setBackground(f && Focus.kb ? Ui.box(0x26FFFFFF, Dim.R_CARD, 0, 0) : null));
+            setOnFocusChangeListener((v, f) -> setBackground(f && Focus.kb ? Ui.box(index == moving ? 0x40FFFFFF : 0x26FFFFFF, Dim.R_CARD, 0, 0) : null));
             FrameLayout lead = new FrameLayout(a);
-            num = Ui.text(a, numbers ? String.valueOf(t.it.episode > 0 ? t.it.episode : index + 1) : "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+            num = Ui.text(a, String.valueOf(numbers && t.it.episode > 0 ? t.it.episode : index + 1), Dim.T_META, MusicUi.INK3, Ui.REGULAR);
             num.setGravity(Gravity.CENTER);
             lead.addView(num, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
             eq = new Eq(a);
             eq.setVisibility(GONE);
             lead.addView(eq, new FrameLayout.LayoutParams(Ui.dp(Dim.ICON), Ui.dp(Dim.ICON), Gravity.CENTER));
-            addView(lead, new LayoutParams(Ui.dp(numbers ? Dim.CTRL : Dim.S0), Ui.dp(Dim.CTRL)));
+            addView(lead, new LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL)));
             if (!numbers) { // playlist / artist lists show the small cover instead of a number
                 RoundImage c = MusicUi.cover(a, t.it, Dim.CTRL, Dim.R_SMALL);
                 LayoutParams cl = new LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
@@ -496,17 +656,19 @@ final class AlbumView extends FrameLayout {
             tx.setOrientation(VERTICAL);
             name = MusicUi.text(a, t.title, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
             tx.addView(name, new LayoutParams(-1, -2));
-            String s = album ? (t.artist.isEmpty() ? t.album : t.album.isEmpty() ? t.artist : t.artist + " · " + t.album) : "";
+            String s = album || !t.artist.equals(AlbumView.this.who.getText().toString()) ? t.artist : ""; // an album names only guests
             sub = MusicUi.text(a, s, Dim.T_META, MusicUi.INK3, Ui.REGULAR);
             if (!s.isEmpty()) tx.addView(sub, new LayoutParams(-1, -2));
             LayoutParams xl = new LayoutParams(0, -2, 1f);
             xl.leftMargin = Ui.dp(Dim.S1H);
             addView(tx, xl);
-            dur = Ui.text(a, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
-            dur.setGravity(Gravity.END);
-            addView(dur, new LayoutParams(Ui.dp(Dim.S4), -2));
+            if (album) cell(this, t.album, Dim.COL_ALBUM, false);
+            cell(this, t.badge(), Dim.COL_QUALITY, false);
+            cell(this, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", Dim.COL_TIME, true);
             refresh();
         }
+
+        @Override protected void onMeasure(int w, int h) { super.onMeasure(MeasureSpec.makeMeasureSpec(Ui.dp(Ui.W - 2 * Dim.EDGE), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(Ui.dp(Dim.S4), MeasureSpec.EXACTLY)); } // all rows equally long
 
         void refresh() {
             AudioPlayer.Track cur = ap.current();

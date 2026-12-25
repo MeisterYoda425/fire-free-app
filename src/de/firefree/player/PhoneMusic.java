@@ -463,6 +463,31 @@ final class PhoneMusic extends Screen {
         }
     }
 
+    /** DJ, Mix der Woche, Mix zur Tageszeit: three tiles side by side under the hero. */
+    private View forYou() {
+        LinearLayout row = new LinearLayout(a);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S3), Ui.dp(P.EDGE), 0);
+        row.setBaselineAligned(false); // different text sizes: else the DJ tile sits higher
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFF00C2A8, 0xFF7B2FF7});
+        g.setCornerRadius(Ui.dp(P.R_CARD));
+        row.addView(tile("DJ", 30, g, () -> MusicExtras.dj(a)), new LinearLayout.LayoutParams(0, Ui.dp(104), 1f));
+        for (int i : new int[] {PhoneAlbum.WEEK, PhoneAlbum.DAY}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(104), 1f);
+            lp.leftMargin = Ui.dp(GAP);
+            row.addView(tile(PhoneAlbum.MIXES[i][0], P.T_BODY, PhoneAlbum.mixTile(i, Ui.dp(P.R_CARD)), () -> a.push(new PhoneAlbum(a, PhoneAlbum.MIX, PhoneAlbum.mixItem(i)))), lp);
+        }
+        return row;
+    }
+
+    private View tile(String label, float size, android.graphics.drawable.Drawable bg, Runnable tap) {
+        TextView t = Ui.text(a, label, size, 0xFFFFFFFF, Ui.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(P.S1), 0, Ui.dp(P.S1), 0);
+        t.setBackground(bg);
+        PhoneNowPlaying.tap(t, tap);
+        return t;
+    }
+
     // ------------------------------------------------------------------ Zuletzt gehört
     private void fillRecent() {
         if (recentBox == null || destroyed) return;
@@ -470,6 +495,7 @@ final class PhoneMusic extends Screen {
         JSONObject hero = !recent.isEmpty() ? recent.get(0) : albums.isEmpty() ? null : albums.get(Math.abs(jf.deviceId.hashCode()) % albums.size());
         if (hero != null) recentBox.addView(heroCard(hero, !recent.isEmpty()), heroLp());
         boolean any = hero != null;
+        if (jf.connected() && !offline) { recentBox.addView(forYou()); any = true; }
         any |= addRow("Zuletzt gehört", recent, 0);
         any |= addRow("Für dich", lists, 1);
         if (jf.connected() && !offline) { // Klang-Reise, right under "Für dich": the same 22 dp above and below as between two rows
@@ -1016,6 +1042,7 @@ final class PhoneMusic extends Screen {
     private void fillListHead() {
         if (listHead == null) return;
         listHead.removeAllViews();
+        fillAuto();
         if (lists.size() < 5) return; // a handful of lists: the grid alone says it all
         List<JSONObject> byPlay = new ArrayList<>();
         for (JSONObject o : lists) if (played(o) > 0) byPlay.add(o);
@@ -1057,6 +1084,27 @@ final class PhoneMusic extends Screen {
         al.topMargin = Ui.dp(P.S3);
         al.bottomMargin = Ui.dp(12);
         listHead.addView(all, al);
+    }
+
+    /** Automatic playlists (rules kept on the phone): a row of tiles, the last one makes a new one. */
+    private void fillAuto() {
+        HorizontalScrollView hs = new HorizontalScrollView(a);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(OVER_SCROLL_NEVER);
+        LinearLayout r = new LinearLayout(a);
+        r.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), 0);
+        hs.addView(r, new FrameLayout.LayoutParams(-2, -2));
+        for (TasteLogic.Rule rule : Taste.rules(jf)) {
+            JSONObject o = Taste.ruleItem(rule);
+            View t = tile(rule.name, P.T_BODY, PhoneAlbum.mixTile(o.optInt("Mix"), Ui.dp(P.R_CARD)), () -> a.push(new PhoneAlbum(a, PhoneAlbum.MIX, o)));
+            t.setOnLongClickListener(v -> { MusicExtras.ruleMenu(a, jf, null, rule.id, null, this::fillListHead); return true; });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), Ui.dp(72));
+            lp.rightMargin = Ui.dp(GAP);
+            r.addView(t, lp);
+        }
+        r.addView(tile("+ Auto-Playlist", P.T_META, Glass.panel(Ui.dp(P.R_CARD)), () -> MusicExtras.newRule(a, jf, null, this::fillListHead)),
+                new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), Ui.dp(72)));
+        listHead.addView(hs, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private List<JSONObject> videoShown = new ArrayList<>(); // as sorted on the page: a tapped video goes on with the one after it

@@ -5,17 +5,18 @@ const by = t => (t.Artists || []).join(', ') || t.AlbumArtist || '';
 /** Bookmarks of an audio book, in seconds; kept on this device. */
 const marks = t => (S.marks || {})[t.Id] || [];
 const chapterAt = (t, sec) => { const c = (t.Chapters || []).filter(x => x.StartPositionTicks / TICKS <= sec); return c.length ? c.at(-1).Name || 'Kapitel ' + c.length : 'Lesezeichen'; };
-const isBook = t => t.Type === 'AudioBook', RATES = [.75, 1, 1.25, 1.5, 1.75, 2];
+const isBook = t => t.Type === 'AudioBook', isPod = t => t.Type === 'Podcast', live = t => !!t.url && !isPod(t), skips = t => isBook(t) || isPod(t), RATES = [.75, 1, 1.25, 1.5, 1.75, 2];
 
 const Music = {
-  els: [new Audio(), new Audio()], air: new Audio(), list: [], base: [], pos: -1, off: 0,
+  els: [new Audio(), new Audio()], air: new Audio(), list: [], base: [], pos: -1, off: 0, duck: 1, // below 1 while the DJ talks
 
   // ---- queue
   start(tracks, at, mix) {
     if (!tracks.length) return toast('Hier sind keine Lieder.');
     clipOff();
+    if (!Dj.starting) Dj.end(); // other music: the DJ is over
     this.base = [...tracks]; this.mixed = !!mix; this.smart = null; this.journey = false;
-    this.list = mix ? Logic.shuffle(tracks, S.heard || []) : [...tracks];
+    this.list = mix ? Taste.order(Logic.shuffle(tracks, S.heard || [])) : [...tracks];
     this.go(mix ? 0 : at || 0);
   },
   /** Adds songs behind the playing one (`next`) or at the end. */
@@ -33,7 +34,7 @@ const Music = {
     if (this.mixed && !this.smart && !this.t.url) return this.smartMix();
     if (this.smart) { const x = this.smart; this.smart = null; this.list = this.list.filter(t => t === this.t || !x.has(t.Id)); }
     this.mixed = !this.mixed; toast(this.mixed ? 'Zufall an' : 'Zufall aus');
-    if (this.mixed) { this.list = [this.t, ...Logic.shuffle(this.base.filter(x => x !== this.t), S.heard || [])]; this.pos = 0; } else { this.list = [...this.base]; this.pos = Math.max(0, this.list.indexOf(this.t)); }
+    if (this.mixed) { this.list = [this.t, ...Taste.order(Logic.shuffle(this.base.filter(x => x !== this.t), S.heard || []))]; this.pos = 0; } else { this.list = [...this.base]; this.pos = Math.max(0, this.list.indexOf(this.t)); }
     this.draw(); this.keep();
   },
   /** Smart Shuffle: a fitting song of the library after every third one. */
@@ -53,8 +54,11 @@ const Music = {
 
   // ---- playing
   get a() { return this.t && this.t.url ? this.air : this.els[0]; },
-  volume(el) { return (S.volume ?? 1) * (el.track ? Logic.gain(el.track, opt('gain')) : 1); },
-  loud(v) { S.volume = v; save(); for (const e of [...this.els, this.air]) e.volume = this.volume(e); },
+  volume(el) { return (S.volume ?? 1) * (el.track ? Logic.gain(el.track, opt('gain')) : 1) * this.duck * (el === Karaoke.a ? 1 - Karaoke.mix : Karaoke.on && el === this.a ? Karaoke.mix : 1); },
+  level() { for (const e of [...this.els, this.air, Karaoke.a]) e.volume = this.volume(e); },
+  loud(v) { S.volume = v; save(); this.level(); },
+  /** Learns: a song that was heard for a while. */
+  noted() { if (this.t && !this.t.url && !isBook(this.t) && !this.quiet && this.a.currentTime >= 30) Taste.note(this.t, false); },
   load(el, t, at = 0) {
     let plain = false;
     el.track = t; el.preload = 'auto';
@@ -65,13 +69,14 @@ const Music = {
     };
     el.src = t.url || Offline.url(t.Id) || `${S.server}/Audio/${t.Id}/stream?static=true`;
     el.volume = this.volume(el); if (at) el.currentTime = at;
-    el.defaultPlaybackRate = el.playbackRate = t.url ? 1 : isBook(t) ? S.bookRate || 1 : S.rate || 1;
+    el.defaultPlaybackRate = el.playbackRate = isPod(t) ? Podcasts.data.rate : t.url ? 1 : isBook(t) ? S.bookRate || 1 : S.rate || 1;
   },
   /** Plays number i of the queue. fade: seconds over the last one; at: start in seconds; quiet: only get ready. */
   go(i, {fade = 0, at = 0, quiet = false} = {}) {
-    if (this.t && !this.ended) this.report('Stopped');
+    Karaoke.off(); // before a fade reads the old volume
+    if (this.t && !this.ended) { this.report('Stopped'); this.noted(); }
     if (i >= this.list.length && i > 0) {
-      if (S.repeat === 'all') i = 0; else { this.ended = true; if (opt('similar') && !this.t.url && !isBook(this.t)) return this.more(); this.a.pause(); return; }
+      if (S.repeat === 'all') i = 0; else { this.ended = true; if (Dj.s && Dj.s.started) { this.a.pause(); return Dj.song(); } if (opt('similar') && !this.t.url && !isBook(this.t)) return this.more(); this.a.pause(); return; }
     }
     if (i < 0) return;
     const old = this.a, t = this.list[i];
@@ -88,6 +93,7 @@ const Music = {
     if (!quiet) { if (this.ctx) this.ctx.resume(); a.play().catch(() => {}); this.report(''); }
     this.draw(); this.keep();
     if (!t.url && !isBook(t)) this.lyrics(t); else this.lines = [];
+    Dj.song();
     if (navigator.mediaSession) {
       navigator.mediaSession.metadata = new MediaMetadata({title: t.Name, artist: (t.Artists || []).join(', '), album: t.Album || '', artwork: cover(t) ? [{src: cover(t, 512), sizes: '512x512'}] : []});
       for (const [k, f] of Object.entries({play: () => this.toggle(), pause: () => this.pause(), nexttrack: () => this.next(), previoustrack: () => this.back()})) navigator.mediaSession.setActionHandler(k, f);
@@ -112,12 +118,16 @@ const Music = {
     if (this.list !== list || !add.length) return;
     this.list = [...list, ...add]; this.base.push(...add); this.go(list.length);
   },
-  next() { if (isBook(this.t)) this.a.currentTime += 30; else this.go(this.pos + 1); },
-  back() { if (isBook(this.t)) this.a.currentTime -= 30; else this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
-  pause() { clearInterval(this.ramp); this.els[1].pause(); this.a.pause(); },
+  next() {
+    if (skips(this.t)) return void (this.a.currentTime += 30);
+    if (!this.t.url && !this.quiet && this.a.currentTime < 30 && (this.list[this.pos + 1] || opt('similar'))) { Taste.note(this.t, true); Dj.skipped = !!Dj.s; } // pushed away
+    this.go(this.pos + 1);
+  },
+  back() { if (skips(this.t)) this.a.currentTime -= 30; else this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
+  pause() { Dj.hush(); clearInterval(this.ramp); this.els[1].pause(); this.a.pause(); },
   toggle() { if (!this.a.paused) return this.pause(); if (this.ctx) this.ctx.resume(); if (this.quiet) { this.quiet = false; this.report(''); } clipOff(); this.a.play().catch(() => {}); },
-  report(kind) { if (this.t && !this.t.url && !(this.quiet && kind)) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: 'DirectPlay', CanSeek: true}); },
-  rate(v) { if (isBook(this.t)) S.bookRate = v; else S.rate = v; save(); for (const e of this.els) if (e.track) e.playbackRate = e.defaultPlaybackRate = v; },
+  report(kind) { if (this.t && !this.t.url && !(this.quiet && kind)) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: 'DirectPlay', CanSeek: true, VolumeLevel: Math.round((S.volume ?? 1) * 100), IsMuted: this.a.muted}); },
+  rate(v) { if (isPod(this.t)) Podcasts.data.rate = v; else if (isBook(this.t)) S.bookRate = v; else S.rate = v; save(); for (const e of isPod(this.t) ? [this.air] : this.els) if (e.track) e.playbackRate = e.defaultPlaybackRate = v; },
 
   /** The queue survives closing the app; at most 500 songs, only what the lists show. */
   keep() {
@@ -132,7 +142,7 @@ const Music = {
       this.list = q.list; this.base = [...q.list]; this.go(q.pos, {at: q.at, quiet: true});
     } catch { localStorage.removeItem('firefree-queue'); }
   },
-  reset() { this.pause(); this.air.pause(); this.t = null; this.list = []; localStorage.removeItem('firefree-queue'); document.getElementById('mini').hidden = true; document.body.classList.remove('music'); },
+  reset() { Dj.end(); Karaoke.off(); this.pause(); this.air.pause(); this.t = null; this.list = []; localStorage.removeItem('firefree-queue'); document.getElementById('mini').hidden = true; document.body.classList.remove('music'); },
 
   /** Right click on a line: plays it again and again; once more, a click on a line or another song ends it. */
   again(l) {
@@ -147,9 +157,9 @@ const Music = {
     if (this.ctx) return;
     const c = this.ctx = new AudioContext(), pre = this.pre = c.createGain();
     this.bands = BANDS.map((f, k) => { const b = c.createBiquadFilter(); b.type = k === 0 ? 'lowshelf' : k === 4 ? 'highshelf' : 'peaking'; b.frequency.value = f; return b; });
-    this.eye = c.createAnalyser(); this.eye.fftSize = 256;
+    this.eye = c.createAnalyser(); this.eye.fftSize = 2048; this.eye.smoothingTimeConstant = 0;
     [pre, ...this.bands, this.eye, c.destination].reduce((x, y) => (x.connect(y), y));
-    for (const e of this.els) c.createMediaElementSource(e).connect(pre);
+    for (const e of [...this.els, Karaoke.a]) c.createMediaElementSource(e).connect(pre);
   },
   eq(g) {
     S.eq = g.some(Boolean) ? g : null; save();
@@ -169,7 +179,7 @@ const Music = {
   async translate() {
     if (this.first) { this.lines = this.first; this.first = null; return this.drawNow(); }
     const t = this.t, l = this.lines;
-    toast('Wird übersetzt …');
+    toast('Wird übersetzt …', loopCanvas(LoopLogic.TINY, LoopLogic.THINK));
     try {
       const r = await translate(l.filter(x => x.text).map(x => x.text), `„${t.Name}“ von ${(t.Artists || []).join(', ') || t.AlbumArtist || 'unbekannt'}`);
       if (this.t !== t) return;
@@ -190,7 +200,7 @@ const Music = {
     u.now = h('span', {className: 'time'}, '0:00'); u.len = h('span', {className: 'time'}, Logic.time((t.RunTimeTicks || 0) / TICKS));
     u.vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: S.volume ?? 1, ariaLabel: 'Lautstärke', oninput: () => { this.loud(+u.vol.value); for (const x of Object.values(this.ui)) { x.vol.value = S.volume; fillBar(x.vol); } }});
     fillBar(u.vol);
-    u.keys = t.url ? [u.play] : [!book && sw(this.smart ? 'smart' : 'shuffle', this.smart ? 'Smart Shuffle' : 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
+    u.keys = live(t) ? [u.play] : isPod(t) ? [icon('back10', '30 Sekunden zurück', () => this.back()), u.play, icon('fwd10', '30 Sekunden vor', () => this.next()), h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.tempo()}, String(Podcasts.data.rate).replace('.', ',') + '×')] : [!book && sw(this.smart ? 'smart' : 'shuffle', this.smart ? 'Smart Shuffle' : 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
       !book && sw(S.repeat === 'one' ? 'one' : 'repeat', 'Wiederholen', S.repeat, () => this.repeat())].filter(Boolean);
     return u;
   },
@@ -198,20 +208,22 @@ const Music = {
   draw() {
     const t = this.t, box = document.getElementById('mini'), u = this.controls('mini');
     box.hidden = false; document.body.classList.add('music');
-    box.replaceChildren(h('button', {className: 'song', ariaLabel: 'Läuft gerade öffnen', onclick: () => this.open(true)}, img(cover(t, 96)), h('span', {}, h('b', {}, t.Name), h('small', {}, by(t)))),
-      ...u.keys, ...(t.url ? [h('span', {className: 'grow mute'}, 'Live')] : [u.now, u.bar, u.len]), u.vol, icon('more', 'Mehr', () => this.menu()));
+    box.replaceChildren(h('button', {className: 'song', ariaLabel: 'Läuft gerade öffnen', onclick: () => Dj.s && Dj.s.started ? Dj.open() : this.open(true)}, img(cover(t, 96)), h('span', {}, h('b', {}, t.Name), h('small', {}, by(t)))),
+      ...u.keys, ...(live(t) ? [h('span', {className: 'grow mute'}, 'Live')] : [u.now, u.bar, u.len]), u.vol, ...(shell ? [icon('pip', 'Mini-Player', () => Small.open())] : []), icon('more', 'Mehr', () => this.menu()));
     box.oncontextmenu = e => { e.preventDefault(); this.menu(); };
     this.drawNow();
   },
   menu() {
     const t = this.t, synced = this.lines && this.lines.some(l => l.at != null);
-    if (t.url) return menu(t.Name, '', [['Einschlaftimer', () => sleepMenu()]]);
-    menu(t.Name, (t.Artists || []).join(', '), [...(isBook(t) ? [] : trackActions(t)),
+    if (t.url) return menu(t.Name, '', [isPod(t) && ['Tempo', () => this.tempo()], ['Einschlaftimer', () => sleepMenu()]]);
+    menu(t.Name, (t.Artists || []).join(', '), [Dj.s && ['DJ', () => Dj.open()], ...(isBook(t) ? [] : trackActions(t)),
       this.lines && this.lines.length > 0 && [this.first ? 'Originaltext zeigen' : 'Liedtext übersetzen', () => this.translate()],
       synced && ['Liedtext-Versatz', () => { const d = panel('Liedtext-Versatz', h('p', {}, 'Passt den Text an, wenn er zu früh oder zu spät kommt. Gilt nur für dieses Lied.'), h('div', {className: 'head'}, pill('Text später', () => this.shift(-100)), pill('Text früher', () => this.shift(100)), pill('Zurücksetzen', () => this.shift(0)), pill('Fertig', () => d.close(), true))); }],
-      ['Tempo', () => menu('Tempo', '', RATES.map(r => [String(r).replace('.', ',') + '×' + (this.a.playbackRate === r ? ' ✓' : ''), () => this.rate(r)]))],
+      ['Tempo', () => this.tempo()],
       ['Klang', soundPanel], ['Einschlaftimer', () => sleepMenu()], ['Abspielen auf …', () => Remote.pick([t.Id], this.a.currentTime, () => this.pause())], !isBook(t) && ['Info zum Titel', () => trackInfo(t)]]);
   },
+
+  tempo() { menu('Tempo', '', RATES.map(r => [String(r).replace('.', ',') + '×' + (this.a.playbackRate === r ? ' ✓' : ''), () => { this.rate(r); this.draw(); }])); },
 
   // ---- big view
   open(on) { document.getElementById('now').hidden = !on; document.body.classList.toggle('sheet', on); clearInterval(this.eyes); if (on) { this.eyes = setInterval(() => this.time(), 90); this.drawNow(); this.last = 0; requestAnimationFrame(x => this.sing(x)); } },
@@ -232,26 +244,27 @@ const Music = {
       : view === 'Lesezeichen' ? h('div', {className: 'queue'}, ...(marks(t).length ? marks(t).map(m => h('div', {className: 'track'}, h('button', {className: 'hit', onclick: () => { this.a.currentTime = m; }}, h('span', {className: 'tt'}, h('b', {}, chapterAt(t, m)), h('small', {}, Logic.time(m)))), icon('close', 'Lesezeichen löschen', () => { S.marks[t.Id] = marks(t).filter(x => x !== m); save(); this.drawNow(); }))) : [h('small', {}, 'Noch keine Lesezeichen.')]))
       : view === 'Kapitel' ? h('div', {className: 'queue'}, ...(t.Chapters || []).map((c, k) => h('button', {className: 'track hit', onclick: () => { this.a.currentTime = c.StartPositionTicks / TICKS; }}, h('span', {className: 'n'}, k + 1), h('span', {className: 'tt'}, h('b', {}, c.Name || 'Kapitel ' + (k + 1))), h('span', {className: 'time'}, Logic.time(c.StartPositionTicks / TICKS)))))
       : view && h('div', {className: 'queue'}, ...this.list.slice(this.pos + 1, this.pos + 60).map((x, k) => this.queued(x, this.pos + 1 + k)), h('small', {}, S.repeat ? 'Danach: von vorn' : opt('similar') ? 'Danach: ähnliche Titel' : 'Danach: Ende'));
+    if (!t.url && !book && lines.length) Karaoke.look(t);
     box.className = view ? '' : 'alone';
     box.replaceChildren(...[glow, icon('down', 'Schließen', () => this.open(false)),
       h('div', {className: 'deck'}, this.art,
         h('div', {className: 'what'}, h('div', {}, h('h2', {}, t.Name), h('p', {}, ...(t.ArtistItems && t.ArtistItems.length ? t.ArtistItems.flatMap((x, k) => [k ? ', ' : '', link(x.Id, x.Name)]) : [by(t)]), t.Album && ' · ', t.Album && link(t.AlbumId, t.Album))), !t.url && liked(t), icon('more', 'Mehr', () => this.menu())),
-        !t.url && h('div', {className: 'pos'}, u.bar, u.now, u.len), h('div', {className: 'keys'}, ...u.keys), h('div', {className: 'loud'}, svg('quiet'), u.vol, svg('loud'))),
+        !live(t) && h('div', {className: 'pos'}, u.bar, u.now, u.len), h('div', {className: 'keys'}, ...u.keys), h('div', {className: 'loud'}, svg('quiet'), u.vol, svg('loud'))),
       view && h('div', {className: 'side'}, h('div', {className: 'head'}, ...views.map(v => pill(v, () => { this.view = v; this.drawNow(); }, v === view)), h('span', {className: 'grow'}),
-        view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Lesezeichen' && pill('Hier setzen', () => { const m = Math.floor(this.a.currentTime); if (marks(t).some(x => Math.abs(x - m) < 3)) return toast('Hier ist schon eins.'); S.marks = {...S.marks, [t.Id]: [...marks(t), m].sort((a, b) => a - b)}; save(); this.drawNow(); }, null, 'plus'), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), side)].filter(Boolean));
+        view === 'Liedtext' && lines.length > 0 && Karaoke.button(), view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Lesezeichen' && pill('Hier setzen', () => { const m = Math.floor(this.a.currentTime); if (marks(t).some(x => Math.abs(x - m) < 3)) return toast('Hier ist schon eins.'); S.marks = {...S.marks, [t.Id]: [...marks(t), m].sort((a, b) => a - b)}; save(); this.drawNow(); }, null, 'plus'), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), view === 'Liedtext' && Karaoke.slider(), side)].filter(Boolean));
     if (box.querySelector('.queue')) box.querySelector('.queue').scrollTop = top;
     this.time();
   },
   queued(t, i) {
     const e = trackRow(this.smart && this.smart.has(t.Id) ? {...t, Artists: ['Vorschlag', ...(t.Artists || [])]} : t, () => this.go(i), null, [['Nach vorn holen', () => this.move(i, this.pos + 1)], ['Aus der Warteschlange entfernen', () => this.remove(i), 'bad']]);
-    Object.assign(e, {draggable: true, ondragstart: x => { this.drag = i; x.dataTransfer.effectAllowed = 'move'; }, ondragover: x => { x.preventDefault(); e.classList.add('over'); }, ondragleave: () => e.classList.remove('over'), ondrop: x => { x.preventDefault(); this.move(this.drag, i); }});
-    return e;
+    return dragRow(e, i, (from, to) => this.move(from, to));
   },
 
   time() {
     const a = this.a, t = a.currentTime, d = a.duration, n = this.list[this.pos + 1];
-    if (!this.t || this.t.url) return;
+    if (!this.t || live(this.t)) return;
     for (const u of Object.values(this.ui)) { if (isFinite(d)) u.bar.max = d; u.bar.value = t; fillBar(u.bar); u.now.textContent = Logic.time(t); }
+    if (isPod(this.t)) return Podcasts.keep(this.t, a);
     if (!this.counted && t > 1) { this.counted = true; S.heard = [this.t.Id, ...(S.heard || []).filter(i => i !== this.t.Id)].slice(0, 1000); save(); }
     if (n && isFinite(d) && !a.paused && !this.fading && S.repeat !== 'one' && !sleep.end) { // get the next song ready, fade when it is time
       const f = this.fadeSec(n);
@@ -289,11 +302,12 @@ for (const e of [...Music.els, Music.air]) {
   e.onended = () => {
     if (e !== Music.a) return;
     if (sleep.end) { sleep(0); e.currentTime = 0; return; }
-    if (S.repeat === 'one') { Music.report('Stopped'); e.currentTime = 0; Music.counted = false; e.play(); Music.report(''); return; }
+    if (isPod(Music.t)) { Podcasts.mark(Music.t.key, true); return; } // also with "repeat" on
+    if (S.repeat === 'one') { Music.noted(); Music.report('Stopped'); e.currentTime = 0; Music.counted = false; e.play(); Music.report(''); return; }
     if (isBook(Music.t)) return Music.report('Stopped');
     Music.go(Music.pos + 1);
   };
-  e.onplay = e.onpause = () => { if (e !== Music.a || !Music.t) return; for (const u of Object.values(Music.ui)) setIcon(u.play, e.paused ? 'play' : 'pause'); Music.report('Progress'); if (e.paused) Music.keep(); };
+  e.onplay = e.onpause = () => { if (e !== Music.a || !Music.t) return; for (const u of Object.values(Music.ui)) setIcon(u.play, e.paused ? 'play' : 'pause'); Music.report('Progress'); if (e.paused) { if (!e.ended) Dj.hush(); Music.keep(); if (isPod(Music.t)) Podcasts.keep(Music.t, e, true); } };
 }
 setInterval(() => { if (Music.t && !Music.a.paused) { Music.report('Progress'); Music.keep(); } }, 10000);
 
@@ -302,13 +316,35 @@ function words(l) {
   return Logic.cues(l.text, l.cues).map(c => { const s = h('span', {}, c.text); s.at = c.start / TICKS; s.end = c.end / TICKS; return s; });
 }
 /** Bars that move with the music. */
+/** The whole spectrum as one wave in the cover's colours, low notes left, high ones right, two slower echoes behind (like TV and phone). */
 function visual() {
   Music.graph(); Music.ctx.resume();
-  const c = h('canvas', {className: 'visual', width: 960, height: 480, ariaLabel: 'Visualizer'}), g = c.getContext('2d'), v = new Uint8Array(Music.eye.frequencyBinCount);
-  let shown = false;
-  const paint = () => {
+  const W = 960, H = 480, N = 48, c = h('canvas', {className: 'visual', width: W, height: H, ariaLabel: 'Visualizer'}), g = c.getContext('2d'), db = new Float32Array(Music.eye.frequencyBinCount), rows = [0, 1, 2].map(() => new Array(N).fill(0));
+  let shown = false, last = 0, peak = -50, song = null, fill = ['#c06', '#c6c', '#66f'];
+  const colours = t => { // average colour of the cover, turned a little for low and high notes
+    song = t; const src = cover(t, 64); if (!src) return;
+    h('img', {crossOrigin: 'anonymous', src, onload() {
+      const k = h('canvas', {width: 1, height: 1}).getContext('2d'); k.drawImage(this, 0, 0, 1, 1);
+      const [hue, sat] = Logic.hue(...k.getImageData(0, 0, 1, 1).data); if (song === t) fill = [-40, 0, 45].map(d => `hsl(${(hue + d + 360) % 360} ${sat}% 60%)`);
+    }});
+  };
+  const paint = now => {
     if (c.isConnected) shown = true; else if (shown) return;
-    if (c.isConnected && !document.hidden) { Music.eye.getByteFrequencyData(v); g.clearRect(0, 0, 960, 480); g.fillStyle = '#fff'; for (let i = 0; i < 64; i++) { const y = 4 + v[Math.floor(i * 1.4)] / 255 * 440; g.globalAlpha = .35 + y / 700; g.fillRect(i * 15, 480 - y, 11, y); } }
+    if (c.isConnected && !document.hidden) {
+      const dt = Math.min(.1, (now - last) / 1000 || .016), t = Music.list[Music.pos]; last = now;
+      if (t && t !== song) colours(t);
+      Music.eye.getFloatFrequencyData(db);
+      const [to, top] = Logic.bands(db, Music.ctx.sampleRate, N, peak); peak = top;
+      g.clearRect(0, 0, W, H);
+      const lin = g.createLinearGradient(0, 0, W, 0); fill.forEach((x, k) => lin.addColorStop(k / 2, x)); g.fillStyle = lin; g.strokeStyle = '#fffc'; g.lineWidth = 3;
+      for (let k = 2; k >= 0; k--) {
+        const r = rows[k]; to.forEach((v, n) => r[n] += (v - r[n]) * (1 - Math.exp(-dt * (v > r[n] ? 26 - 7 * k : [9, 3.2, 1.4][k]))));
+        const y = Array.from({length: N + 2}, (_, n) => n === 0 || n === N + 1 ? 0 : H * .47 * Math.min(1, n / 5, (N + 1 - n) / 5) * (r[n - 1] * .5 + (r[Math.max(0, n - 2)] + r[Math.min(N - 1, n)]) * .25));
+        const line = (sign, back) => y.forEach((_, m) => { const n = back ? N + 1 - m : m, q = back ? n + 1 : n - 1, x = n * W / (N + 1), v = H / 2 + sign * y[n]; if (!m) back ? g.lineTo(x, v) : g.moveTo(x, v); else g.quadraticCurveTo(q * W / (N + 1), H / 2 + sign * y[q], (q + n) / 2 * W / (N + 1), H / 2 + sign * (y[q] + y[n]) / 2); if (m === N + 1) g.lineTo(x, v); });
+        g.globalAlpha = [.95, .5, .28][k]; g.beginPath(); line(-1); line(1, true); g.closePath(); g.fill();
+        if (!k) { g.globalAlpha = 1; g.beginPath(); line(-1); g.stroke(); }
+      }
+    }
     if (!document.getElementById('now').hidden) requestAnimationFrame(paint);
   };
   requestAnimationFrame(paint);
@@ -328,17 +364,9 @@ async function translate(lines, song) {
   let why = '';
   // best first; with web search (free keys are refused at once), without, then other models join in when the big one is overloaded
   const gemini = (model, web) => async () => {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {method: 'POST', signal: AbortSignal.timeout(40000), headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: JSON.stringify({
-      contents: [{parts: [{text: `Übersetze den Liedtext von ${song} originalgetreu in die Sprache mit dem Code "de". ${web ? 'Suche zuerst im Internet, worum es in dem Lied geht und was Slang, Redewendungen, Namen und Anspielungen darin bedeuten. ' : ''}Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. Sprachbilder müssen in der Zielsprache einen Sinn ergeben. Prüfe zum Schluss jede Zeile: Würde ein Muttersprachler das so sagen oder singen? Wenn nicht, formuliere sie neu, ohne den Sinn zu ändern. Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n${JSON.stringify(uniq.map((t, n) => ({n, t})))}`}]}],
-      ...(web && {tools: [{google_search: {}}]}),
-      generationConfig: {thinkingConfig: {thinkingLevel: model.includes('lite') ? 'high' : 'low'}, responseMimeType: 'application/json', responseSchema: {type: 'ARRAY', items: {type: 'OBJECT', properties: {n: {type: 'INTEGER'}, t: {type: 'STRING'}}, required: ['n', 't']}}}})});
-    if (!r.ok) {
-      const bad = (await r.text()).includes('API_KEY_INVALID');
-      throw Object.assign(Error(bad || r.status === 403 ? 'Gemini-Schlüssel ungültig' : r.status === 429 ? 'Gemini-Kontingent aufgebraucht' : r.status >= 500 ? 'Gemini ist gerade überlastet' : 'Gemini nicht erreichbar'), {end: bad});
-    }
-    const parts = (((await r.json()).candidates || [])[0]?.content || {}).parts;
-    if (!parts) throw Error('Gemini hat diesen Text abgelehnt');
-    const t = Logic.fill(lines, uniq, JSON.parse(parts.map(p => p.text || '').join('')));
+    const got = await geminiAsk(model, `Übersetze den Liedtext von ${song} originalgetreu in die Sprache mit dem Code "de". ${web ? 'Suche zuerst im Internet, worum es in dem Lied geht und was Slang, Redewendungen, Namen und Anspielungen darin bedeuten. ' : ''}Lies dann das ganze Lied, bevor du übersetzt: wer spricht zu wem, in welchem Ton. Gib die gemeinte Bedeutung wieder: Slang, Umgangssprache, Schimpfwörter und Redewendungen so, wie man sie in der Zielsprache wirklich sagt, nicht Wort für Wort, nichts beschönigen, nichts erklären, nichts dazuerfinden. Geht ein Satz über mehrere Zeilen, übersetze ihn als einen Satz und verteile ihn wieder auf dieselben Zeilen. Sprachbilder müssen in der Zielsprache einen Sinn ergeben. Prüfe zum Schluss jede Zeile: Würde ein Muttersprachler das so sagen oder singen? Wenn nicht, formuliere sie neu, ohne den Sinn zu ändern. Gleiche Wörter und Anreden bleiben im ganzen Lied gleich. Die Zeilen können Dialekt sein, auch algerisches Arabisch (Darja) in arabischer Schrift oder in lateinischen Buchstaben mit Ziffern (3 = ع, 7 = ح, 9 = ق), gemischt mit Französisch. Zeilen, die schon in der Zielsprache sind, bleiben unverändert. Antworte nur mit einem JSON-Array: für jede Eingabezeile ein Objekt mit derselben Nummer n und der Übersetzung t.\n\n${JSON.stringify(uniq.map((t, n) => ({n, t})))}`,
+      G.array(G.object({n: G.integer, t: G.string})), {web});
+    const t = Logic.fill(lines, uniq, got);
     if (!t) throw Error('Gemini lieferte nicht alle Zeilen');
     return t;
   };

@@ -11,6 +11,7 @@ import android.text.Spanned;
 import android.text.style.ReplacementSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.TextView;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +36,16 @@ final class Ui {
     private Ui() {}
 
     static void init(Context c) { density = c.getResources().getDisplayMetrics().density; }
+    /** A page that was switched to: everything but its bar at the top (which stays in place) fades in. */
+    static void fadeIn(android.view.ViewGroup g) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            android.view.View c = g.getChildAt(i);
+            if (c instanceof Header || c.getVisibility() != android.view.View.VISIBLE || c.getAlpha() != 1f) continue;
+            c.setAlpha(0f);
+            c.animate().alpha(1f).setDuration(180).start();
+        }
+    }
+
     static int dp(float v) { return Math.round(v * density * SCALE); }
 
     private static final Typeface SANS = Typeface.create("sans-serif", Typeface.NORMAL),
@@ -60,6 +71,13 @@ final class Ui {
         g.setClipChildren(false);
         g.setClipToPadding(false);
         for (int i = 0; i < g.getChildCount(); i++) noClip(g.getChildAt(i));
+    }
+
+    /** A fade over a large area; dithered, otherwise its steps show as stripes. */
+    static GradientDrawable fade(GradientDrawable.Orientation o, int... colors) {
+        GradientDrawable g = new GradientDrawable(o, colors);
+        g.setDither(true);
+        return g;
     }
 
     /** Flat rounded rectangle, optional border (borderPx 0 = none). */

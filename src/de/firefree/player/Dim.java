@@ -26,6 +26,8 @@ final class Dim {
     static final int POSTER_W = 108, POSTER_H = 162;   // 2:3
     static final int WIDE_W = 176, WIDE_H = 99;        // 16:9
     static final int SQUARE = 150;                     // music
+    static final int COVER_PAGE = 196;                 // album and playlist page
+    static final int COL_ALBUM = 230, COL_QUALITY = 104, COL_TIME = 56; // columns of the song table
 
     // radii (a pill is height / 2)
     static final int R_CARD = 10, R_PANEL = 14;
@@ -67,5 +69,7 @@ final class Dim {
     static final int OSD_SHADE_TOP = 140, OSD_SHADE_BOTTOM = 240, OSD_PANEL_W = 320, OSD_LIST_H = 330, OSD_TIME_W = 52, OSD_END_W = 180, OSD_BAR_H = 20, OSD_SLIDER = 100;
 
     /** Columns of a card grid between the page edges. */
-    static int cols(int cardW) { return Math.max(1, (Ui.W - 2 * EDGE + GAP) / (cardW + GAP)); }
+    static int cols(int cardW) { return Math.max(1, Math.round((Ui.W - 2 * EDGE + GAP) / (float) (cardW + GAP))); }
+    /** Width of the cards in it: about `cardW`, but the row ends exactly at the right edge. */
+    static float fit(int cardW) { int n = cols(cardW); return (Ui.W - 2 * EDGE - (n - 1) * GAP) / (float) n; }
 }

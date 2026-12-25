@@ -9,6 +9,35 @@ for (const [q, id] of Object.entries({Voyger: 'v1', 'raumschif voyager': 'v1', '
   strasse: 'v5', 'star wars': 'v7', 'star trek voyager serie': 'v1', zzzz: undefined, '': undefined})) assert.strictEqual(first(q, 'Movie'), id, q);
 for (const [q, id] of Object.entries({'dont stop': '1', beyonce: '3', 'bohemain rapsody': '7', stop: '6', 'queen bohem': '7', acdc: '8'})) assert.strictEqual(first(q, 'Audio'), id, q);
 
+// remote control: only known commands, ids must be GUIDs, never an address (cases of RemoteMsg.java)
+{
+  const G = '0123456789abcdef0123456789ABCDEF', D = '01234567-89ab-cdef-0123-456789abcdef', p = (MessageType, Data) => L.command(JSON.stringify({MessageType, Data}));
+  assert.deepEqual(p('Play', {ItemIds: [G, 'x/../y', D], StartPositionTicks: 123456, PlayCommand: 'PlayNow', StartIndex: 1}), {kind: 'play', how: 'PlayNow', ids: [G.toLowerCase(), D.replace(/-/g, '')], ticks: 123456, index: 1});
+  assert.equal(p('Play', {ItemIds: ['http://evil.example']}), null); assert.equal(p('Play', {ItemIds: [G], PlayCommand: 'PlayInstantMix'}), null);
+  assert.equal(p('Playstate', {Command: 'Pause'}).name, 'Pause'); assert.equal(p('Playstate', {Command: 'Seek', SeekPositionTicks: 6e9}).ticks, 6e9); assert.equal(p('Playstate', {Command: 'Seek'}), null); assert.equal(p('Playstate', {Command: 'Format'}), null);
+  const g = (Name, Arguments) => p('GeneralCommand', {Name, Arguments});
+  assert.equal(g('SetVolume', {Volume: '40'}).value, 40); assert.equal(g('SetVolume', {Volume: '400'}), null); assert.equal(g('SetSubtitleStreamIndex', {Index: '-1'}).index, -1); assert.equal(g('SetAudioStreamIndex', {Index: '-1'}), null); assert.equal(g('SetAudioStreamIndex', {Index: 'abc'}), null);
+  assert.equal(g('DisplayContent', {ItemId: D}).id, D.replace(/-/g, '')); assert.equal(g('DisplayContent', {ItemId: 'https://evil.example'}), null); assert.equal(g('TakeScreenshot'), null);
+  for (const s of ['', 'x', '[]', '{}', 'null', '{"MessageType":"Play"}', '{"MessageType":"ForceKeepAlive","Data":60}', '{"MessageType":"Playstate","Data":[1]}']) assert.equal(L.command(s), null, s);
+}
+// volume commands, and when a stored film needs the server for other subtitles
+assert.deepEqual(['Mute', 'Unmute', 'ToggleMute', 'VolumeUp', 'SetVolume'].map(n => L.muted(n, true)), [true, false, false, null, null]); assert.equal(L.muted('ToggleMute', false), true);
+{
+  const s = [{Index: 2, Type: 'Subtitle', DeliveryMethod: 'Encode'}, {Index: 3, Type: 'Subtitle', DeliveryMethod: 'External'}, {Index: 4, Type: 'Subtitle', DeliveryMethod: 'External'}];
+  assert.deepEqual([[2, -1], [2, 3], [3, 2], [3, -1], [3, 4], [-1, 3], [2, 2], [2, null]].map(([a, b]) => L.needsServer(s, a, b)), [true, true, true, false, false, false, false, false]);
+}
+// podcasts (cases of PodcastLogic.java)
+{
+  const f = L.feed('<rss><channel><title>Mein &amp; Podcast</title><itunes:image href="http://x.example/i.jpg"/><item><title><![CDATA[Folge 1]]></title><guid>g1</guid><pubDate>Mon, 01 Jan 2024 10:00:00 +0000</pubDate><enclosure url="http://x.example/1.mp3?a=1&amp;b=2" type="audio/mpeg"/><itunes:duration>1:02:03</itunes:duration><description><![CDATA[<p>Hallo <b>Welt</b></p>]]></description></item><item><title>Folge 2</title><pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate><enclosure url=\'http://x.example/2.mp3\'/><itunes:duration>45:10</itunes:duration></item><item><title>Ohne Ton</title></item><item><title>Lokal</title><enclosure url="http://192.168.0.1/a.mp3"/></item></channel></rss>');
+  assert.equal(f.title, 'Mein & Podcast'); assert.equal(f.image, 'http://x.example/i.jpg'); assert.deepEqual(f.episodes.map(e => e.title), ['Folge 2', 'Folge 1']);
+  const e = f.episodes[1]; assert.deepEqual([e.key, e.url, e.sec, e.desc, e.date], ['g1', 'http://x.example/1.mp3?a=1&b=2', 3723, 'Hallo Welt', 1704103200000]); assert.equal(f.episodes[0].key, 'http://x.example/2.mp3');
+  assert.equal(L.feed('kein xml').episodes.length, 0); assert.equal(L.feed(null).episodes.length, 0);
+  for (const u of ['file:///c:/x', 'ftp://a.example/x', 'http://localhost/x', 'http://nas/x', 'http://127.0.0.1/', 'http://2130706433/', 'http://10.1.2.3/', 'http://172.20.0.1/', 'http://[::1]/', 'http://a.local/', 'javascript:alert(1)']) assert.equal(L.webUrl(u), '', u);
+  assert.equal(L.webUrl('https://feeds.example.com/x.xml'), 'https://feeds.example.com/x.xml');
+  assert.deepEqual([L.resumeAt(0, 100, false), L.resumeAt(60, 600, false), L.resumeAt(590, 600, false), L.resumeAt(60, 600, true), L.resumeAt(1860, 1800, false)], [0, 55, 0, 0, 1855]);
+  assert(L.finished(580, 600)); assert(!L.finished(100, 600)); assert(!L.finished(100, 0));
+}
+
 const ep = (Id, SeriesId, d) => ({Id, SeriesId, UserData: {LastPlayedDate: d}});
 assert.deepStrictEqual(L.merge([ep('r1', 'A', '2026-01-01'), ep('r2', undefined, '2026-01-05')], [ep('n1', 'A'), ep('n2', 'B')], {A: '2026-01-09', B: '2026-01-03'}, 9).map(i => i.Id), ['n1', 'r2', 'n2']);
 assert.strictEqual(L.merge([ep('r1', 'A', 'x')], [ep('n1', 'A')], {A: 'x'}, 9)[0].Id, 'r1');
@@ -92,8 +121,8 @@ assert.equal(L.shuffle([{Id: 'a'}, {Id: 'b'}]).length, 2); // without a list of 
 }
 (async () => { // the first good answer wins, a wrong key ends it
   const bad = async () => { throw Error('503'); }, slow = () => new Promise(r => setTimeout(r, 300, 'slow')), good = async () => 'good', key = async () => { throw Object.assign(Error('key'), {end: true}); };
-  assert.equal(await L.first([bad, slow, good], 20), 'good'); assert.equal(await L.first([slow, bad], 20), 'slow');
-  await assert.rejects(L.first([bad, bad], 20), /503/); await assert.rejects(L.first([key, good], 20), /key/);
+  assert.equal(await L.firstGood([bad, slow, good], 20), 'good'); assert.equal(await L.firstGood([slow, bad], 20), 'slow');
+  await assert.rejects(L.firstGood([bad, bad], 20), /503/); await assert.rejects(L.firstGood([key, good], 20), /key/);
   assert.deepEqual(L.identity('Heat (1995)'), {Name: 'Heat', Year: 1995}); assert.deepEqual(L.identity(' 1917 '), {Name: '1917'}); assert.deepEqual(L.identity('tt1375666'), {ProviderIds: {Imdb: 'tt1375666'}});
   for (const t of ['Movie', 'Series', 'Episode', 'Season']) assert(L.fields(L.itemSpec(t)).every(f => f.type === 'h' || f.key && f.label && f.type), t);
   assert(L.freeQuery('Jazz OR "x") bär').startsWith('(jazz or x bär) AND (')); assert.equal(L.freeKind('VBR MP3, 24bit Flac'), 'FLAC'); assert.equal(L.freeKind('Text'), '');
@@ -102,5 +131,176 @@ assert.equal(L.shuffle([{Id: 'a'}, {Id: 'b'}]).length, 2); // without a list of 
   assert(L.freeHit('Jack Johnson Banana Pancakes', 'Jack Johnson', 'Banana Pancakes >')); assert(!L.freeHit('Jack Johnson', 'Jack Johnson', 'Jack')); assert(!L.freeHit('Jack Johnson Banana', 'Jack Johnson', 'Better Together'));
   assert.deepEqual(L.freeTracks([{name: 'b.mp3'}, {name: 'a.flac', format: '24bit Flac'}, {name: 'c.flac', format: 'Flac'}]).map(f => f.name), ['c.flac']);
   assert.equal(L.freeTitle({name: 'd/A_-_01_-_Song.ogg'}, 'a'), 'Song');
-  console.log('logic ok');
+  { // visualizer: a tone shows up in its own place, silence stays flat, soft high notes count as much as loud low ones
+  const db = (...p) => { const a = new Float32Array(1024).fill(p.length ? -120 : -Infinity); for (const [hz, v] of p) a[Math.round(hz * 2048 / 44100)] = v; return a; };
+  assert.ok(L.bands(db(), 44100, 48, -50)[0].every(v => v === 0));
+  for (const hz of [1000, 9000]) { const [o] = L.bands(db([hz, -20]), 44100, 48, -50), want = 48 * Math.log(hz / 45) / Math.log(14000 / 45); assert.ok(Math.abs(o.indexOf(Math.max(...o)) - want) < 3, hz); }
+  const [o] = L.bands(db([108, -6], [5000, -26]), 44100, 48, -50); assert.ok(Math.max(...o.slice(0, 12)) > .2 && Math.max(...o.slice(36)) > .5);
+  assert.deepEqual(L.hue(128, 128, 128), [0, 0]); assert.equal(L.hue(200, 20, 20)[0], 0); assert.equal(L.hue(20, 20, 200)[0], 240);
+}
+console.log('logic ok');
 })();
+
+// DJ, mixes, automatic playlists, film advisor, subtitles (the self-tests of TasteLogic.java and AiLogic.java)
+{
+  const h = {};
+  for (let i = 0; i < 3; i++) L.noted(h, 'a', true, 100, 0);
+  assert.equal(L.skipOf(h, 'a', 130), 1.5); assert.equal(L.skipOf(h, 'a', 100), 3);
+  assert(L.rare(0) === 1 && L.rare(1) === 1 && L.rare(3) < .5 && L.rare(100) === .15);
+  L.noted(h, 'a', false, 100, 2); assert.equal(L.skipOf(h, 'a', 100), 1.5);
+  L.noted(h, 'b', false, 100, 2); L.noted(h, 'b', false, 101, 2); L.noted(h, 'c', false, 101, 0);
+  assert.deepEqual(L.most(h, 2, 5), ['b', 'a']); assert.deepEqual(L.most(h, 3, 5), []);
+  for (let i = 0; i < 4005; i++) L.noted(h, 'x' + i, false, 200, 1);
+  assert(Object.keys(h).length === 4000 && !h.a);
+  let held = 0;
+  for (let d = 0; d < 1000; d++) { if (L.holdBack('song', 6, d)) held++; assert(!L.holdBack('song', 1, d)); }
+  assert(held > 600 && held < 950, held);
+  assert.deepEqual([7, 12, 19, 23, 2].map(L.dayPart), [0, 1, 2, 3, 3]);
+  assert(L.week(4) === L.week(10) && L.week(10) + 1 === L.week(11));
+
+  const c = [...Array(20)].map((_, i) => ({Id: 'x' + i, Name: 'x' + i, Artists: ['X'], Genres: ['Rap']})).concat([...Array(6)].map((_, i) => ({Id: 'y' + i, Name: 'y' + i, Artists: ['Y' + i], Genres: ['Pop']})));
+  const got = L.pick(c, () => 1, 8, 2);
+  assert(got.length === 8 && got.filter(x => x.Artists[0] === 'X').length === 2);
+  assert.equal(L.pick(c.slice(0, 20), () => 1, 5, 2).length, 5);
+  const aff = L.affinity(c.slice(0, 3));
+  assert(L.tasteOf(aff, c[0]) === 3 && L.tasteOf(aff, c[25]) === 0);
+  assert.equal(L.once([{Name: 'A', Artists: ['q']}, {Name: 'a', Artists: ['Q']}, {Name: 'a', Artists: ['z']}]).length, 2);
+
+  const q = L.ruleQuery({genre: 'R&B', decade: 1990, favorite: true, old: false, count: 25});
+  assert(q.startsWith('genres=R%26B&years=1990,1991,') && q.endsWith('&filters=IsFavorite&sortBy=Random&limit=25'), q);
+
+  const g = ['Komödie', 'Drama', 'Horror', 'Science Fiction'], f = s => L.filmWish(s, g);
+  let v = f('etwas Lustiges unter 90 Minuten');
+  assert.deepEqual([v.genres, v.maxMin, v.type, v.unseen], [['Komödie'], 90, 0, false]);
+  v = f('Horror Film aus den 90ern, noch nicht gesehen, unter 2 Stunden');
+  assert.deepEqual([v.genres, v.yearFrom, v.yearTo, v.unseen, v.maxMin, v.type], [['Horror'], 1990, 1999, true, 120, 1]);
+  assert.equal(f('ungesehene Science Fiction Serie ab 2010').yearFrom, 2010); assert.equal(f('Serie').type, 2); assert.equal(f('2000er').yearFrom, 2000);
+  assert(!L.constrained(f('irgendwas Schönes')));
+  const film = (min, played, genre, Type = 'Movie') => ({Type, RunTimeTicks: min * 6e8, ProductionYear: 2001, UserData: {Played: played}, Genres: [genre]}), k = f('Komödie unter 90 Minuten ungesehen');
+  assert(L.fits(k, film(85, false, 'Komödie')));
+  for (const x of [film(95, false, 'Komödie'), film(25, false, 'Komödie', 'Series'), film(85, true, 'Komödie'), film(85, false, 'Drama'), film(0, false, 'Komödie')]) assert(!L.fits(k, x));
+  assert.deepEqual(L.picks([{n: 2}, {n: 9}, {n: -1}, {n: 2}, {n: '0'}, null, {n: 0}, {n: 1}], 3, 6).map(x => x.n), [2, 0, 1]);
+  assert.equal(L.picks([{n: 0}, {n: 1}, {n: 2}], 3, 2).length, 2); assert.deepEqual(L.picks('x', 3, 6), []);
+
+  const cues = L.vtt('WEBVTT\n\nNOTE x\n\n' + [...Array(10)].map((_, i) => `${i}\n00:00:${String(i).padStart(2, '0')}.000 --> 00:00:${String(i).padStart(2, '0')}.900 line:80%\n<i>z${i}</i>`).join('\n\n'));
+  assert.deepEqual([cues.length, cues[3].start, cues[3].end, cues[3].text], [10, 3, 3.9, 'z3']);
+  assert.deepEqual(L.upTo(cues, 3.5, 1000), ['z0', 'z1', 'z2', 'z3']); assert.deepEqual(L.upTo(cues, 3.5, 6), ['z2', 'z3']); assert.deepEqual(L.upTo(cues, -1, 100), []);
+  const done = [false, false, false, false], order = [];
+  for (let b; (b = L.nextBlock(cues, done, 4, 3)) >= 0; done[b] = true) order.push(b);
+  assert.deepEqual(order, [1, 2, 3, 0]);
+  assert.deepEqual(L.answers(2, [{n: 1, t: 'b'}, {n: 0, t: 'a'}]), ['a', 'b']);
+  for (const x of [[{n: 0, t: 'a'}], [{n: 0, t: 'a'}, {n: 0, t: 'b'}], [{n: 0, t: 'a'}, {n: 2, t: 'b'}], 'x', [{n: 0, t: 'a'}, {n: 1, t: ' '}]]) assert.equal(L.answers(2, x), null);
+  const s = (Language, IsForced, ext = true) => ({Type: 'Subtitle', Language, IsForced, DeliveryMethod: ext ? 'External' : 'Encode'});
+  assert.equal(L.sourceSub([s('fre'), s('eng')]).Language, 'eng');
+  assert.equal(L.sourceSub([s('eng'), s('ger', false, false)]), null);
+  assert.equal(L.sourceSub([s('ger', true), s('eng')]).Language, 'eng');
+  assert.equal(L.sourceSub([s('eng', false, false)]), null);
+  console.log('dj and ai ok');
+}
+{
+  assert.equal(L.apiBase('http://192.0.2.5:8096'), 'http://192.0.2.5:8095');
+  assert.equal(L.apiBase('https://media.example.com/jellyfin'), 'https://media.example.com:8095'); // never down to http by itself
+  assert.equal(L.apiBase('http://[fd00::2]:8096'), 'http://[fd00::2]:8095');
+  assert.equal(L.apiBase('https://m.example', 'api.example:9'), 'https://api.example:9');
+  assert.equal(L.apiBase('https://m.example', 'http://192.0.2.5:8095/'), 'http://192.0.2.5:8095'); // typed: allowed
+  for (const x of ['ftp://a', 'http://u:p@a', 'http://']) assert.equal(L.apiBase('http://m.example', x), '', x);
+  assert.equal(L.apiBase(''), '');
+  assert.deepEqual(L.follow(10, 5), {seek: 10, rate: 1}); assert.deepEqual(L.follow(10, 10.005), {seek: null, rate: 1});
+  assert(L.follow(10.1, 10).rate > 1 && L.follow(10, 10.1).rate < 1 && L.follow(10.2, 10).rate <= 1.04);
+  assert.equal(L.karaokeLabel({status: 'läuft'}), 'Karaoke: rechnet'); assert.equal(L.karaokeLabel({status: 'fehlt'}), 'Karaoke');
+  assert.equal(L.monthShift('2026-01', -1), '2025-12'); assert.equal(L.monthShift('2026-12', 1), '2027-01');
+  const p = (Id, Type) => ({Id, Type});
+  assert.deepEqual(L.actors([p('a', 'GuestStar'), p('d', 'Director')], [p('b', 'Actor'), p('a', 'Actor')], null).map(x => x.Id), ['a', 'b']);
+  console.log('server service ok');
+}
+{
+  const x = {id: 'a', name: 'Film', jahr: 2000}, i = {Id: 'a', Type: 'Movie', Name: 'Film', ProductionYear: 2000, Path: '/m/a.mkv'};
+  assert(L.sameTitle(x, 'Movie', i));
+  for (const [k, v] of [['Name', 'Anderer'], ['ProductionYear', 1999], ['Type', 'Series'], ['Id', 'b']]) assert(!L.sameTitle(x, 'Movie', {...i, [k]: v}), k);
+  assert(!L.sameTitle(x, 'Movie', null));
+  const o = (Id, Path, more) => ({Id, Path, ...more});
+  assert.deepEqual(L.otherCopies(i, [i, o('b', '/m/b.mkv'), null, o('c', '/M/A.mkv'), o('d', '/m/d.mkv', {LocationType: 'Virtual'}), o('e'), o('f', '/x.mkv', {MediaSources: [{Path: '\\m\\a.mkv'}]})]).map(c => c.Id), ['b']);
+  assert.deepEqual(L.otherCopies(o('z'), [o('b', '/m/b.mkv')]), []); // unknown own file: nothing counts as a copy
+  assert(L.ourService(401, {text: 'Anmeldung nötig'}));
+  for (const [c, b] of [[404, {text: 'Anmeldung nötig'}], [401, {text: 'Unauthorized'}], [401, null], [200, {}]]) assert(!L.ourService(c, b));
+  console.log('delete rules ok');
+}
+{
+  assert.equal(L.spoken('Hallo du da', 0), 0); assert.equal(L.spoken('Hallo du da', .3), 5); assert.equal(L.spoken('Hallo du da', 1), 11); assert.equal(L.spoken('Hallo', .5), 5);
+  assert.equal(L.peak(Float32Array.of(0, 0, 1, -1, .5, .5), 2), 1); assert.equal(L.peak(new Float32Array(0), 4), 0);
+  // the loop: a rough check (nothing jumps, ends where it should); the exact one is comparing with LoopLogic.java (xy within .05 px, colours ±2)
+  const P = require('./app/loop.js'), {LISTEN, THINK, ANSWER, ERROR, SIGN, DONE, TINY, BIG, SMALL} = P;
+  for (const size of [SMALL, BIG]) {
+    const l = new P(size);
+    assert(l.gone() && !l.moving());
+    for (const st of [LISTEN, THINK, ANSWER]) {
+      l.set(st);
+      let was = null;
+      for (let i = 0; i < 200; i++) {
+        l.step(1 / 60, st === ANSWER && i % 5 ? .6 : 0); l.mesh(100, 1.15, 1);
+        assert(l.corners > 0 && Math.max(...l.tri.subarray(l.used - 3, l.used)) < l.corners, 'whole patches');
+        if (st !== THINK) for (let k = 50; k < 5857; k += 4) { assert(Math.abs(l.xy[2 * k]) < 300); if (was && l.age > 1.6) assert(Math.hypot(l.xy[2 * k] - was[2 * k], l.xy[2 * k + 1] - was[2 * k + 1]) < 16, `jump ${size} ${st} ${i}`); }
+        was = l.xy.slice();
+      }
+    }
+    assert(l.tri.every(k => k < l.rgb.length));
+    l.fly(-4, -2, 3); for (let i = 0; i < 80; i++) l.step(1 / 60, 0); assert(l.gone() && l.written() === 1, 'the flight ends');
+  }
+  const d = new P(TINY); d.set(SIGN); for (let i = 0; i < 30; i++) d.step(1 / 60, 0); assert(!d.moving() && d.lightShown() === 0, 'the sign rests');
+  d.set(THINK); d.step(.3, 0); assert(d.moving() && d.lightShown() > 0); d.set(DONE); for (let i = 0; i < 30; i++) d.step(1 / 60, 0); assert(d.gone());
+
+  // the DJ: what he understands (the same wishes as in TasteLogic.wishTest)
+  const D = require('./app/djlogic.js'), gs = ['Rock', 'Pop', 'Jazz', 'Hip-Hop', 'Deutschrap', 'Blues', 'Soundtrack', 'R&B'], as = ['Chris Rea', 'Queen', 'Die Ärzte', 'Sade', 'Dire Straits', 'Rock Mafia'], p = s => D.parse(s, gs, as);
+  for (const s of ['Musik mit dem Ton von Chris Rea', 'was so klingt wie Kriss Rea', 'ähnlich wie Chris Rea']) assert(p(s).like === 'Chris Rea' && D.has(p(s)) && !p(s).named, s);
+  assert(p('Musik wie Mark Knopfler').like === 'Mark Knopfler' && !D.has(p('Musik wie Mark Knopfler')));
+  assert(p('wie in dem Film Blade Runner').film && p('spiel die Ärtzte').artists[0] === 'Die Ärzte' && p('spiel die Ärtzte').named);
+  let x = p('Rock aus den 80ern ohne Queen'); assert.deepEqual([x.genres, x.from, x.to, x.without], [['Rock'], 1980, 1989, ['Queen']]);
+  assert.deepEqual(D.steps(x), [D.BY_GENRE | D.BY_YEAR, D.BY_GENRE, D.BY_YEAR]);
+  assert(p('kein Rap').without.includes('Hip-Hop') && p('was zum Autofahren').mood && p('r&b aus den neunzigern').from === 1990 && p('vor 1970').to === 1969);
+  assert(D.empty(p('irgendwas')) && D.anything('spiel irgendwas') && D.asks('Wer ist Sade?') && !D.clear(p('Kennst du Queen?'), 'Kennst du Queen?'));
+  const here = D.song({Id: 'h', Name: 'Lied', Artists: ['Queen'], Genres: ['Rock'], Album: 'Album', ProductionYear: 1984, UserData: {PlayCount: 12, LastPlayedDate: '2026-12-20T10:00:00Z'}});
+  x = D.follow('mehr davon, aber älter', p('Rock aus den 80ern'), here, gs, as); assert.deepEqual([x.genres, x.from, x.to], [['Rock'], 1960, 1979]);
+  x = D.follow('nicht den', p('Musik wie Queen'), here, gs, as); assert(x.without.includes('Queen') && !x.artists.includes('Queen') && x.genres[0] === 'Rock');
+  assert(D.action('Pause') === D.PAUSE && D.action('mehr davon') === D.AGAIN && !D.action('Lösche alles') && D.asksSong('Was läuft gerade?'));
+  // Gemini's answer: only what the library has, only known commands
+  x = D.answer({art: 'musik', antwort: 'Gern. <b>', vorbild: 'Chris Rea', vorbild_ist_kuenstler: true, kuenstler: ['dire straits', 'Unbekannt', 'Queen'], ohne: ['Queen'], von: 1980, bis: 0}, gs, as);
+  assert.deepEqual([x.wish.artists, x.wish.without, x.wish.from, x.wish.to, x.reply], [['Chris Rea', 'Dire Straits'], ['Queen'], 1980, 2029, 'Gern.']);
+  assert(D.answer({art: 'steuerung', aktion: 'loeschen'}, gs, as) === null && D.answer(null, gs, as) === null && D.answer('x', gs, as) === null);
+  const of = D.bag(); let was = '';
+  for (let i = 0; i < 40; i++) { const s = D.lead('more', of); assert(s && s !== was); was = s; }
+  assert(D.opening({...D.wish({like: 'Chris Rea', artists: ['Sade'], heard: true})}, D.BY_ARTIST, false, of).includes('Chris Rea') && D.sorry(D.wish({like: 'X', heard: true}), true, of).startsWith('X habe ich nicht'));
+  assert(D.question('Hallo "du"', [], here, 2, 20443, gs, as).includes("'du'"));
+  // a word to every song: only what the data say
+  const day = 20445, old = {...here, title: 'Lied (Remastered 2011)', year: 2011};
+  assert(D.dated(here) && !D.dated(old) && !D.line(old, day).includes('| 2011') && D.line(here, day).includes('über 10 Mal gehört'));
+  const lines = new Set();
+  for (let i = 0; i < 40; i++) for (const s of [here, old]) { const n = D.note(s, s === here ? old : here, day, of); assert(n && !/undefined|null/.test(n), n); lines.add(n); }
+  assert(lines.size > 8);
+  for (let kind = 0; kind < 6; kind++) for (let i = 0; i < 8; i++) assert(!/undefined|null/.test(D.announce(kind, [here, old], 2, day, of)));
+  assert.deepEqual([D.told(0, 4), D.told(1, 6).length, D.told(2, 6)], [[1, 2, 3], 1, []]);
+  assert.deepEqual([...D.numbered('Hier:\n1: Erster.\n**2.** Zweiter.\n3:\n4) 1984 war das.')], [[1, 'Erster.'], [2, 'Zweiter.'], [4, '1984 war das.']]);
+  const src = ['Das Lied erschien 1984 und stand wochenlang in den Charts'];
+  assert(D.sourced('Das Lied erschien 1984 und stand wochenlang in den Charts. [1, 2]', src) && !D.sourced('Das Lied erschien 1985.', src) && !D.sourced('Geschrieben wurde es in einer Hütte am Meer.', src) && !D.sourced('Das Lied erschien 1984.', []));
+  assert(!D.remark('Darin heißt es: "eins zwei drei vier fünf sechs sieben", schön.') && D.checked('Von 1984.', 'x 1984') && !D.checked('Von 1985.', 'x 1984'));
+  assert(D.same('Das Stück entstand in einer Nacht in Paris.', 'In Paris entstand das Stück, in nur einer Nacht.') && !D.same('Das Stück entstand in Paris.', 'Der Bassist spielte vorher Jazz.'));
+  // quotas, and several texts in one recording
+  const now = 1798142400000, daily = '{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier", "quotaValue": "10"}', min = '{"quotaId":"PerMinute","quotaDimensions":{"model":"m"},"quotaValue":"3"}', late = ',{"retryDelay":"34.07s"}';
+  assert.deepEqual(D.quota(min + late, now), {id: 'PerMinute', value: '3', day: false, from: now + 35000});
+  x = D.quota(min + ',' + daily + late, now); assert(x.day && x.value === '10' && x.from === now + 12 * 36e5 + 6e4, String(x.from - now)); // 9:01 in Berlin
+  assert.equal(D.quota('<html>', now).from, now + 60000);
+  const talk = (...len) => len.flatMap((n, i) => Array(n).fill(i % 2 ? .02 : .6)), three = [92, 42, 67];
+  assert.deepEqual(D.cuts(talk(40, 9, 60, 30, 50, 28, 75), three), [[0, 113], [137, 193], [215, 292]]);
+  assert(!D.cuts(talk(100, 30, 50, 9, 75), three) && !D.cuts(talk(40, 28, 60, 30, 50, 28, 75), three) && !D.cuts(talk(20, 40, 80, 8, 50, 40, 75), three) && !D.cuts(Array(50).fill(0), three));
+  assert.deepEqual(D.levels(Float32Array.from({length: 1920}, (_, i) => i < 960 ? .5 : 0), 24000), [1, 0]);
+  console.log('dj and loop ok');
+}
+(async () => { // the hedged Gemini call
+  const after = (ms, v, bad) => s => new Promise((ok, no) => { const t = setTimeout(() => (bad ? no : ok)(v), ms); s.addEventListener('abort', () => { clearTimeout(t); aborted.push(v); }); });
+  let aborted = [];
+  assert.equal(await L.firstGood([after(100, 'a'), after(10, 'b')], 20), 'b'); assert.deepEqual(aborted, ['a', 'b']); // the second one joined and won, the first is aborted
+  const t = Date.now(); assert.equal(await L.firstGood([after(5, {status: 500}, true), after(5, 'c')], 10000), 'c'); assert(Date.now() - t < 2000, 'a failure does not wait');
+  await assert.rejects(L.firstGood([after(5, {status: 429}, true), after(5, {status: 500}, true)], 1), {status: 429});
+  await assert.rejects(L.firstGood([after(5, {status: 403}, true), after(50, 'd')], 1), {status: 403});
+  const c = new AbortController(); setTimeout(() => c.abort(), 5); await assert.rejects(L.firstGood([after(100, 'e')], 1, c.signal), /stopped/);
+  console.log('quick gemini ok');
+})().catch(e => { console.error(e); process.exit(1); });

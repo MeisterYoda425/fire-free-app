@@ -3,12 +3,9 @@ package de.firefree.player;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -64,7 +61,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private final FrameLayout panes;
     private final LyricsView lyr;
     private final TextView lyrMsg, vizMsg;
-    private final Viz viz;
+    private final VizView viz;
     private final ScrollView qScroll, infoScroll;
     private final LinearLayout qList, infoList;
     private int tab = 0, accent = 0xFF7A3A6E, shownSec = -1;
@@ -82,10 +79,9 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         this.ap = ap;
         this.api = api;
         this.onClose = onClose;
-        setBackgroundColor(Ui.BG);
         setClipChildren(false);
 
-        bg = new Bg(a);
+        bg = new Bg(a); // fills the whole page itself: a background colour here would be one more full-screen layer
         addView(bg, new LayoutParams(-1, -1));
         mvView = new MusicVideoView(a, jf); // the song's music video behind everything, in place of the blurred cover (pill "Musikvideo")
         addView(mvView, new LayoutParams(-1, -1));
@@ -215,7 +211,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         Spinner.onLoadingText(lyrMsg);
         lyrMsg.setGravity(Gravity.CENTER);
         panes.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
-        viz = new Viz(a);
+        viz = new VizView(a, ap);
         viz.setVisibility(GONE);
         LayoutParams vp = new LayoutParams(-1, -1);
         vp.topMargin = Ui.dp(PANE_TOP);
@@ -262,7 +258,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         Focus.make(v, Dim.CTRL / 2f);
         Press.click(v, Focus.SCALE, .94f, r);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
-        if (ex.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
+        lp.leftMargin = lp.rightMargin = Ui.dp(Dim.S1 / 2f); // half on each side: with hidden neighbours (radio) the rest stays centred
         ex.addView(v, lp);
         extra.add(v);
         return v;
@@ -364,7 +360,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         t.setOnFocusChangeListener((v, f) -> v.setBackground(Ui.box(f && Focus.kb ? 0x4DFFFFFF : 0x1FFFFFFF, Dim.CTRL / 2f, 0, 0)));
         Press.click(t, Focus.SCALE, .95f, r);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL - Dim.S0));
-        if (row.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
+        lp.leftMargin = lp.rightMargin = Ui.dp(Dim.S1 / 2f);
         row.addView(t, lp);
         extra.add(t);
         return t;
@@ -515,8 +511,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : np ? "30" : "");
             seek.setVisibility(live ? GONE : VISIBLE);
             liveTag.setVisibility(live ? VISIBLE : GONE);
-            tcur.setVisibility(live ? GONE : VISIBLE);
-            ttot.setVisibility(live ? GONE : VISIBLE);
+            tcur.setVisibility(live ? INVISIBLE : VISIBLE); // keeps its half of the row: the LIVE pill sits in the middle
+            ttot.setVisibility(live ? INVISIBLE : VISIBLE);
             if (live && seek.isFocused()) playBtn.requestFocus();
         }
         paintPlay();
@@ -531,7 +527,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         else Img.get(act, artUrl, b -> {
             if (b == null || destroyed || !t.id().equals(trackId)) return;
             accent = MusicUi.accent(b);
-            bg.set(cropTiny(b));
+            bg.set(cropTiny(b, ext));
             seek.color(MusicUi.light(accent));
             lyr.setAccent(MusicUi.light(accent));
             viz.color(accent);
@@ -540,14 +536,21 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         checkVideo(t);
         if (!book && !ext) fetchDetail(t);
         buildList();
-        buildInfo();
+        if (paneOf(tab) == infoScroll) buildInfo(); // else showPane builds it when it is opened
     }
 
-    private static Bitmap cropTiny(Bitmap b) {
+    private static Bitmap cropTiny(Bitmap b, boolean logo) {
         int w = b.getWidth(), h = b.getHeight(), ch = Math.min(h, w * 9 / 16);
         Paint f = new Paint(Paint.FILTER_BITMAP_FLAG);
         Bitmap o = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888); // tiny = blurred; 565 showed colour bands
         new Canvas(o).drawBitmap(b, new Rect(0, (h - ch) / 2, w, (h - ch) / 2 + ch), new Rect(0, 0, 32, 18), f);
+        if (logo) { // station and podcast logos are flat colours: their hard edges stayed visible, so blur much further
+            for (int[] d : new int[][] {{16, 9}, {8, 5}, {4, 3}, {8, 5}, {16, 9}, {32, 18}}) {
+                Bitmap n = Bitmap.createScaledBitmap(o, d[0], d[1], true);
+                if (n != o) o.recycle();
+                o = n;
+            }
+        }
         for (int s = 64; s <= 256; s *= 2) { // enlarge in steps: one bilinear jump 32 -> 1920 px looked like coarse pixels
             Bitmap n = Bitmap.createBitmap(s, s * 9 / 16, Bitmap.Config.ARGB_8888);
             new Canvas(n).drawBitmap(o, null, new Rect(0, 0, n.getWidth(), n.getHeight()), f);
@@ -604,7 +607,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         io.execute(() -> {
             try {
                 JSONObject o = api.detail(t.id());
-                ui.post(() -> { if (destroyed) return; t.fill(o); if (t.id().equals(trackId)) { bindTexts(t); buildInfo(); } });
+                ui.post(() -> { if (destroyed) return; t.fill(o); if (t.id().equals(trackId)) { bindTexts(t); if (paneOf(tab) == infoScroll) buildInfo(); } });
             } catch (Exception ignored) {}
         });
     }
@@ -643,7 +646,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         final AudioPlayer.Track now = ap.current();
         final String song = now == null || !id.equals(now.id()) ? "" : "„" + now.title + "“" + (now.artist == null || now.artist.isEmpty() ? "" : " von " + now.artist);
         say("Wird übersetzt …");
-        io.execute(() -> {
+        final KiLight light = lyr.light();
+        new Thread(() -> { // not on `io`: the next song's lyrics would wait for the translation
             Lyrics t = null;
             String err = "Der Liedtext ist schon in deiner Sprache.";
             try { t = base.translated(java.util.Locale.getDefault().getLanguage(), Lyrics.geminiKey(jf.prefs), song); }
@@ -651,6 +655,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             final Lyrics f = t;
             final String msg = err;
             ui.post(() -> {
+                light.set(f == null && !msg.startsWith("Der Liedtext ist schon") ? LoopLogic.ERROR : LoopLogic.DONE);
                 if (destroyed || !id.equals(lyricsFor)) return;
                 if (f == null) { say(msg); return; }
                 if (Lyrics.geminiNote != null) say(Lyrics.geminiNote + ", übersetzt mit Google");
@@ -658,7 +663,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
                 lyr.set(f);
                 tick(true);
             });
-        });
+        }, "ff-translate").start();
     }
 
     private void say(String m) { android.widget.Toast.makeText(act, m, android.widget.Toast.LENGTH_SHORT).show(); }
@@ -699,7 +704,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         tabs.clear();
         String[] n = live ? new String[] {"Visualizer"} : ext ? new String[] {"Visualizer", "Warteschlange"} : book ? new String[] {"Kapitel", "Info"} : new String[] {"Liedtext", "Visualizer", "Warteschlange", "Info"};
         for (int i = 0; i < 4; i++) names[i] = i < n.length ? n[i] : null;
-        for (int i = 0; i < n.length; i++) {
+        for (int i = 0; i < n.length && !live; i++) { // radio has one page: nothing to choose
             final int idx = i;
             TextView t = Ui.text(act, n[i], Dim.T_META, 0xFFA4A4AE, Ui.MEDIUM);
             t.setGravity(Gravity.CENTER);
@@ -774,12 +779,17 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         h.setPadding(Ui.dp(Dim.S0), 0, 0, Ui.dp(Dim.S1));
         qList.addView(h, new LinearLayout.LayoutParams(-1, -2));
         qList.addView(queueRow(cur, ap.q.index(), true), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
-        int n = 0;
-        List<Integer> up = ap.q.upcoming();
-        for (int i : up) {
-            if (n++ >= 80) break;
-            qList.addView(queueRow(ap.q.items.get(i), i, false), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
+        queueRows(new ArrayList<>(ap.q.upcoming()), 0, qScroll.getScrollY() == 0 ? 10 : 80, qList.getChildAt(1));
+    }
+
+    /** Rows from `from` on, `step` per message (80 at once blocked the remote's keys), then the foot. Another view in the place of `first` = the list was rebuilt meanwhile. */
+    private void queueRows(List<Integer> up, int from, int step, View first) {
+        int max = Math.min(80, up.size()), to = Math.min(max, from + step);
+        for (int k = from; k < to; k++) {
+            int i = up.get(k);
+            if (i < ap.q.items.size()) qList.addView(queueRow(ap.q.items.get(i), i, false), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
         }
+        if (to < max) { ui.post(() -> { if (!destroyed && qList.getChildAt(1) == first) queueRows(up, to, step, first); }); return; }
         if (up.size() > 80) {
             TextView more = Ui.text(act, "… und " + (up.size() - 80) + " weitere", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
             more.setPadding(Ui.dp(Dim.S0), Ui.dp(Dim.S1), 0, 0);
@@ -1024,7 +1034,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         void dim(boolean strong) { int s = strong ? 0xCC000000 : 0x9E000000; if (s != shade) { shade = s; tint(); invalidate(); } }
         void set(Bitmap b) { bm = b; invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            if (bm == null) { c.drawColor(shade); return; }
+            if (bm == null) { c.drawColor(Ui.BG); return; }
             dst.set(0, 0, getWidth(), getHeight());
             c.drawBitmap(bm, null, dst, p); // the shade is in the paint: one full-screen layer less for the GPU, the lyrics redraw this 60 times a second
         }
@@ -1049,80 +1059,6 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             r.set(0, y, Math.max(h, w * frac), y + h);
             c.drawRoundRect(r, h / 2, h / 2, p);
             if (isFocused() && Focus.kb) { p.setColor(0xFFFFFFFF); c.drawCircle(Math.max(h / 2, w * frac), getHeight() / 2f, Ui.dp(Dim.S0 + Dim.NUDGE), p); }
-        }
-    }
-
-    /**
-     * Visualizer. Android's own Visualizer needs the RECORD_AUDIO permission (which a TV app cannot ask for), so this is the preview's
-     * soft animation of bars (or waves) in the cover colors: 30 frames per second at most, only while this pane is visible and music plays.
-     */
-    private final class Viz extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private float[] h = new float[40];
-        private boolean on, waves;
-        private int c0 = 0xFF6A1B62, c1 = 0xFFF06AD4;
-        private boolean built;
-        private final VizTap tap = new VizTap();
-        private float[] live;
-        private int frames;
-        private final Runnable step = new Runnable() { @Override public void run() {
-            if (!on && !settling()) { invalidate(); return; } // paused: keep drawing until the bars have fallen to rest
-            if (on && !tap.running() && ++frames % 30 == 0) tap.start(getContext(), ap.session()); // permission granted meanwhile
-            invalidate();
-            postDelayed(this, 33);
-        } };
-
-        Viz(Activity a) { super(a); waves = jf.prefs.getInt("vizStyle", 0) == 1; p.setStrokeCap(Paint.Cap.ROUND); java.util.Arrays.fill(h, .05f); }
-        void color(int accent) { c0 = darker(accent); c1 = MusicUi.light(accent); built = false; invalidate(); }
-        private int darker(int c) { return android.graphics.Color.rgb(android.graphics.Color.red(c) * 6 / 10, android.graphics.Color.green(c) * 6 / 10, android.graphics.Color.blue(c) * 6 / 10); }
-        private boolean settling() { for (float v : h) if (v > .06f) return true; return false; }
-
-        void run(boolean go) {
-            if (go == on) return;
-            on = go;
-            if (go) waves = jf.prefs.getInt("vizStyle", 0) == 1; // read once per start, not every frame
-            removeCallbacks(step);
-            post(step); // stops itself once idle and settled
-            if (go) tap.start(getContext(), ap.session()); else tap.stop();
-            invalidate();
-        }
-        @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { built = false; }
-        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(step); tap.stop(); }
-        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (on) post(step); }
-
-        @Override protected void onDraw(Canvas c) {
-            int w = getWidth(), hh = getHeight();
-            if (w == 0) return;
-            if (!built) { p.setShader(new LinearGradient(0, hh, 0, 0, c0, c1, Shader.TileMode.CLAMP)); built = true; }
-            double t = SystemClock.uptimeMillis() / 1000.0;
-            int n = h.length;
-            double kick = Math.pow(Math.max(0, Math.sin(t * 2.1)), 3);
-            if (live == null || live.length != n) live = new float[n];
-            boolean real = on && tap.bands(live); // the music's own spectrum; the soft animation only without permission
-            for (int i = 0; i < n; i++) {
-                double tg = real ? live[i] : on ? .14 + .34 * Math.abs(Math.sin(t * 1.3 + i * .38)) + .26 * kick * (1 - i / (double) n) + .1 * Math.sin(t * 3.1 + i) : .05;
-                tg = Math.max(.05, Math.min(1, tg));
-                h[i] += (tg - h[i]) * .2f;
-            }
-            if (waves) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Ui.dp(Dim.S0));
-                path.reset();
-                for (int i = 0; i < n; i++) {
-                    float x = w * (i + .5f) / n, y = hh * (1 - h[i]) * .9f + hh * .05f;
-                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-                }
-                c.drawPath(path, p);
-                return;
-            }
-            float gap = w / (float) n, lw = gap * .52f;
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(lw);
-            for (int i = 0; i < n; i++) {
-                float x = gap * (i + .5f), base = hh - lw / 2 - 2, top = base - Math.max(0, h[i] * (hh - lw - 6) - lw);
-                c.drawLine(x, base, x, top, p);
-            }
         }
     }
 }

@@ -12,8 +12,8 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
- * The one glass material of the app (phone and TV), modelled on the frosted grey of Apple TV: semi-transparent #2A2A2E, a faint
- * sheen that fades out downwards and a rim that is brightest along the top edge. No real blur (a live blur costs a full-screen
+ * The one glass material of the app (phone and TV), modelled on the frosted grey of Apple TV: semi-transparent #2A2A2E, evenly
+ * grey (a sheen fading downwards showed as steps on the TV), with a rim that is brightest along the top edge. No real blur (a live blur costs a full-screen
  * pass per frame on a Fire TV); over a picture the translucency reads as glass, over black as the calm tvOS grey.
  * Everything is drawn from two shaders built once per size change, so a glass bar costs no more than a rounded rectangle.
  */
@@ -24,12 +24,10 @@ final class Glass extends Drawable {
     static final int FILL_SHEET = 0xF2242427;
     /** Rim at the top edge (8 % white) and along the sides/bottom (4 %). */
     static final int HI = 0x14FFFFFF, RIM = 0x0AFFFFFF;
-    /** Sheen inside, at the top. */
-    static final int SHEEN = 0x0CFFFFFF;
     /** Pressed / focused row inside a glass panel. */
     static final int ROW_ON = 0x1AFFFFFF;
 
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), sheen = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] radii; // px, 8 values (x/y per corner); null = oval
     private final boolean bottomLineOnly;
     private final Path path = new Path(), line = new Path();
@@ -79,7 +77,6 @@ final class Glass extends Drawable {
         path.reset();
         if (radii == null) path.addOval(r, Path.Direction.CW); else path.addRoundRect(r, radii, Path.Direction.CW);
         float h = Math.max(1, b.height());
-        sheen.setShader(new LinearGradient(0, b.top, 0, b.top + h * .6f, SHEEN, 0, Shader.TileMode.CLAMP));
         if (bottomLineOnly) {
             line.reset();
             float y = b.bottom - rim.getStrokeWidth() / 2f;
@@ -99,7 +96,6 @@ final class Glass extends Drawable {
     @Override public void draw(Canvas c) {
         if (getBounds().isEmpty()) return;
         c.drawPath(path, fill);
-        c.drawPath(path, sheen);
         c.drawPath(line, rim);
     }
 
@@ -107,7 +103,6 @@ final class Glass extends Drawable {
         if (a == alpha) return;
         alpha = a;
         fill.setAlpha(Math.round(baseFill * a / 255f));
-        sheen.setAlpha(a);
         rim.setAlpha(a);
         invalidateSelf();
     }

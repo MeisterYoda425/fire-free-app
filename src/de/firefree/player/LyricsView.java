@@ -330,6 +330,8 @@ final class LyricsView extends View {
         return -1;
     }
 
+    String lineText(int i) { return lyrics == null || i < 0 || i >= lyrics.size() ? "" : lyrics.text[i].trim(); }
+
     /** Start of line i in ms (for a tap that jumps there), -1 when unknown. */
     long lineStartMs(int i) { return lyrics == null || i < 0 || i >= lyrics.size() ? -1 : lyrics.start[i] / Lyrics.MS; }
 
@@ -407,7 +409,7 @@ final class LyricsView extends View {
             snap = false;
         } else if (still) { scroll = target; sv[0] = 0; if (snap || d != 0) moved = true; snap = false; }
         else {
-            float ns = tv ? scroll + d * (1f - (float) Math.exp(-dt * .006f)) : LyricsAnim.spring(scroll, target, sv, 0, dt, W_SC, Z_SC); // TV: the glide of the PC app; //
+            float ns = tv ? LyricsAnim.glide(scroll, target, dt, .006f, Ui.dp(1) * .035f) : LyricsAnim.spring(scroll, target, sv, 0, dt, W_SC, Z_SC); // TV: the glide of the PC app; //
             if (Math.abs(ns - target) < .3f && Math.abs(sv[0]) < .0004f) { if (d != 0) moved = true; scroll = target; sv[0] = 0; }
             else { scroll = ns; moved = true; }
         }
@@ -624,6 +626,19 @@ final class LyricsView extends View {
             c.drawRenderNode(n);
             return true;
         }
+    }
+
+    /** The light in the corner while these lines are being translated. */
+    KiLight light() {
+        KiLight k = new KiLight(getContext(), LoopLogic.TINY, () -> 0);
+        k.set(LoopLogic.THINK);
+        getOverlay().clear();
+        post(() -> { // the page of the lyrics may just be opening: it has no width yet
+            int s = Ui.dp(30), x = getWidth() - s - Ui.dp(20), y = Ui.dp(12);
+            k.setBounds(x, y, x + s, y + s);
+            getOverlay().add(k);
+        });
+        return k;
     }
 
     @Override

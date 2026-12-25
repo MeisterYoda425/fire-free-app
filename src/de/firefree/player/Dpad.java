@@ -196,6 +196,13 @@ final class Dpad {
             }
         }
 
+        /** The data of row `from` and its neighbour `to` changed places: draws both again and keeps the focus on the moved one. */
+        void moved(int from, int to) {
+            unbind(to); bind(to);
+            cells[to].foc.requestFocus();
+            if (from != to) { unbind(from); bind(from); }
+        }
+
         private boolean hasFocusIn(int r) {
             View f = rows[r].findFocus();
             return f != null;
