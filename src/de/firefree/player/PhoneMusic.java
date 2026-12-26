@@ -1002,7 +1002,7 @@ final class PhoneMusic extends Screen {
         if (sub == SUB_LISTS) showMsg(lists.isEmpty() ? (!listsLoaded ? "Lädt …" : offline ? "Keine Verbindung zum Server." : "Keine Playlists vorhanden.") : "");
     }
 
-    // ---- Playlists tab: sort chips, a row of the recently played (or newest) lists, then all lists in two columns
+    // ---- Playlists tab: sort chips, the automatic lists, then all lists in two columns
     static final int LISTS_MAX = 100;
     private static final String[] LIST_SORTS = {"Zuletzt", "A–Z", "Anzahl Titel"};
     private int listSort;
@@ -1020,8 +1020,6 @@ final class PhoneMusic extends Screen {
         long p = played(jf, pl);
         return p > 0 ? p : MusicApi.date(pl.optString("DateCreated")) / 1000; // created ranks below anything played
     }
-
-    private long played(JSONObject pl) { return played(jf, pl); }
 
     private long recency(JSONObject pl) { return recency(jf, pl); }
 
@@ -1043,47 +1041,6 @@ final class PhoneMusic extends Screen {
         if (listHead == null) return;
         listHead.removeAllViews();
         fillAuto();
-        if (lists.size() < 5) return; // a handful of lists: the grid alone says it all
-        List<JSONObject> byPlay = new ArrayList<>();
-        for (JSONObject o : lists) if (played(o) > 0) byPlay.add(o);
-        boolean playedRow = byPlay.size() >= 2;
-        List<JSONObject> row = new ArrayList<>(playedRow ? byPlay : lists);
-        Collections.sort(row, (x, y) -> Long.compare(playedRow ? played(y) : recency(y), playedRow ? played(x) : recency(x)));
-        if (row.size() > 8) row = row.subList(0, 8);
-        TextView t = Ui.text(a, playedRow ? "Zuletzt gespielt" : "Neu angelegt", P.T_ROW, Ui.TEXT, Ui.BOLD);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.leftMargin = Ui.dp(P.EDGE);
-        tl.topMargin = Ui.dp(P.S1);
-        listHead.addView(t, tl);
-        HorizontalScrollView hs = new HorizontalScrollView(a);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setOverScrollMode(OVER_SCROLL_NEVER);
-        LinearLayout r = new LinearLayout(a);
-        r.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
-        hs.addView(r, new FrameLayout.LayoutParams(-2, -2));
-        for (JSONObject o : row) {
-            LinearLayout card = new LinearLayout(a);
-            card.setOrientation(LinearLayout.VERTICAL);
-            RoundImage ri = new RoundImage(a, Ui.dp(P.R_CARD));
-            mosaic(ri, o, P.SQUARE);
-            card.addView(ri, new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), Ui.dp(P.SQUARE)));
-            TextView t1 = MusicUi.text(a, o.optString("Name"), P.T_META, Ui.TEXT, Ui.MEDIUM);
-            LinearLayout.LayoutParams t1l = new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2);
-            t1l.topMargin = Ui.dp(P.S1);
-            card.addView(t1, t1l);
-            card.addView(MusicUi.text(a, plLine(o), P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2));
-            PhoneNowPlaying.tap(card, () -> a.push(new PhoneAlbum(a, PhoneAlbum.PLAYLIST, o)));
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-            if (r.getChildCount() > 0) cp.leftMargin = Ui.dp(GAP);
-            r.addView(card, cp);
-        }
-        listHead.addView(hs, new LinearLayout.LayoutParams(-1, -2));
-        TextView all = Ui.text(a, "Alle Playlists", P.T_ROW, Ui.TEXT, Ui.BOLD);
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
-        al.leftMargin = Ui.dp(P.EDGE);
-        al.topMargin = Ui.dp(P.S3);
-        al.bottomMargin = Ui.dp(12);
-        listHead.addView(all, al);
     }
 
     /** Automatic playlists (rules kept on the phone): a row of tiles, the last one makes a new one. */
@@ -1092,7 +1049,7 @@ final class PhoneMusic extends Screen {
         hs.setHorizontalScrollBarEnabled(false);
         hs.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout r = new LinearLayout(a);
-        r.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), 0);
+        r.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), Ui.dp(P.S3));
         hs.addView(r, new FrameLayout.LayoutParams(-2, -2));
         for (TasteLogic.Rule rule : Taste.rules(jf)) {
             JSONObject o = Taste.ruleItem(rule);

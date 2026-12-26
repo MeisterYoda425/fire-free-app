@@ -27,19 +27,17 @@ final class PhoneCommon {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
 
-    /** Mosaic of FfCovers (see PhoneMusic.withCovers); without covers the playlist's own picture, if it has one. */
+    /** The playlist's own picture from the server; only without one a mosaic of FfCovers (see PhoneMusic.withCovers). */
     static void mosaic(android.app.Activity a, RoundImage into, JSONObject pl, int sizeDp) {
+        Jf.Item own = Jf.item(pl);
+        if (own.primaryTag != null) { Img.into(into, MusicUi.pic(own, sizeDp)); return; }
         JSONArray cv = pl.optJSONArray("FfCovers");
         String key = pl.optString("Id") + sizeDp;
         Bitmap have = MOSAICS.get(key);
         into.setTag(key);
         if (have != null) { into.set(have, false); return; }
         into.set(null, false);
-        if (cv == null || cv.length() == 0) {
-            Jf.Item it = Jf.item(pl);
-            if (it.primaryTag != null) Img.into(into, MusicUi.pic(it, sizeDp * 2));
-            return;
-        }
+        if (cv == null || cv.length() == 0) return;
         int n = Math.min(4, cv.length()), px = Ui.dp(sizeDp), half = px / 2; // `got` holds 4 (PH-54)
         final Bitmap[] got = new Bitmap[4];
         final int[] left = {n};

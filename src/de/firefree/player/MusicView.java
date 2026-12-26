@@ -814,16 +814,14 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     private final Map<String, Bitmap> mosaics = new HashMap<>();
 
     private void mosaic(RoundImage into, JSONObject pl, int sizeDp) {
+        Jf.Item own = Jf.item(pl);
+        if (own.primaryTag != null) { Img.into(into, MusicUi.pic(own, sizeDp)); return; } // the playlist's own picture wins
         JSONArray cv = pl.optJSONArray("FfCovers");
         String key = pl.optString("Id") + sizeDp;
         Bitmap have = mosaics.get(key);
         into.setTag(key);
         if (have != null) { into.set(have, false); return; }
-        if (cv == null || cv.length() == 0) { // no covers known: the playlist's own picture, if any
-            Jf.Item it = Jf.item(pl);
-            if (it.primaryTag != null) Img.into(into, MusicUi.pic(it, sizeDp));
-            return;
-        }
+        if (cv == null || cv.length() == 0) return;
         int n = cv.length(), px = Ui.dp(sizeDp), half = px / 2;
         final Bitmap[] got = new Bitmap[4];
         final int[] left = {n};
