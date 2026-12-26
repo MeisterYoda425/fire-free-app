@@ -166,6 +166,8 @@ console.log('logic ok');
   assert(L.tasteOf(aff, c[0]) === 3 && L.tasteOf(aff, c[25]) === 0);
   const DL = require('./app/djlogic.js');
   assert.equal(DL.intro({title: "On the Beach - Summer '88; 2019 Remaster", artist: 'Chris Rea'}), 'Das ist On the Beach von Chris Rea.');
+  assert.equal(DL.intro({title: 'Stripped - Live at Rose Bowl, Pasadena, CA - June 18, 1988', artist: 'Depeche Mode'}), 'Das ist Stripped von Depeche Mode.');
+  assert.equal(DL.intro({title: 'Alive', artist: 'X'}), 'Das ist Alive von X.');
   assert.equal(DL.intro({title: 'Tar Baby (2024 Remaster)', artist: ''}), 'Das ist Tar Baby.');
   const gg = L.genreGroups([{Id: '1', Name: 'Pop; Indie Rock'}, {Id: '2', Name: 'pop'}, {Id: '3', Name: 'x\u0019y'}, {Id: '4', Name: 'R&B/Soul'}, {Id: '5', Name: 'classic rock'}]);
   assert.deepEqual(gg.map(g => [g.name, g.ids.join()]), [['Classic rock', '5'], ['Indie Rock', '1'], ['Pop', '1,2'], ['R&B/Soul', '4']]);
@@ -257,10 +259,12 @@ console.log('logic ok');
   // the DJ: what he understands (the same wishes as in TasteLogic.wishTest)
   const D = require('./app/djlogic.js'), gs = ['Rock', 'Pop', 'Jazz', 'Hip-Hop', 'Deutschrap', 'Blues', 'Soundtrack', 'R&B'], as = ['Chris Rea', 'Queen', 'Die Ärzte', 'Sade', 'Dire Straits', 'Rock Mafia'], p = s => D.parse(s, gs, as);
   for (const s of ['Musik mit dem Ton von Chris Rea', 'was so klingt wie Kriss Rea', 'ähnlich wie Chris Rea']) assert(p(s).like === 'Chris Rea' && D.has(p(s)) && !p(s).named, s);
+  assert.deepEqual(D.steps({...p('Musik wie Chris Rea'), genres: ['Pop']}), [D.BY_ARTIST]);
+  assert.deepEqual(D.kin([['Joe Cocker', 'dire straits', 'Unbekannt'], ['Sade', 'Queen'], ['Queen', 'Dire Straits']], as), ['Dire Straits', 'Queen']);
   assert(p('Musik wie Mark Knopfler').like === 'Mark Knopfler' && !D.has(p('Musik wie Mark Knopfler')));
   assert(p('wie in dem Film Blade Runner').film && p('spiel die Ärtzte').artists[0] === 'Die Ärzte' && p('spiel die Ärtzte').named);
   let x = p('Rock aus den 80ern ohne Queen'); assert.deepEqual([x.genres, x.from, x.to, x.without], [['Rock'], 1980, 1989, ['Queen']]);
-  assert.deepEqual(D.steps(x), [D.BY_GENRE | D.BY_YEAR, D.BY_GENRE, D.BY_YEAR]);
+  assert.deepEqual(D.steps(x), [D.BY_GENRE | D.BY_YEAR]); // never just any song of the eighties
   assert(p('kein Rap').without.includes('Hip-Hop') && p('was zum Autofahren').mood && p('r&b aus den neunzigern').from === 1990 && p('vor 1970').to === 1969);
   assert(D.empty(p('irgendwas')) && D.anything('spiel irgendwas') && D.asks('Wer ist Sade?') && !D.clear(p('Kennst du Queen?'), 'Kennst du Queen?'));
   const here = D.song({Id: 'h', Name: 'Lied', Artists: ['Queen'], Genres: ['Rock'], Album: 'Album', ProductionYear: 1984, UserData: {PlayCount: 12, LastPlayedDate: '2026-12-20T10:00:00Z'}});

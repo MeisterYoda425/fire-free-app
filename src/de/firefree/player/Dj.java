@@ -37,7 +37,7 @@ final class Dj implements AudioPlayer.Listener {
     private static final float QUIET = .16f; // the music under the voice
     private static final long TOO_LATE_MS = 14_000, POOL_MS = 45 * 60_000L, OLD_MS = 2 * 3_600_000L; // "Die Nacht gehört uns" is not true any more in the morning
 
-    private static final int WAIT_MS = 6000; // for an answer; later ones are dropped
+    private static final int WAIT_MS = 12_000; // for an answer; later ones are dropped
 
     private static Dj one;
 
@@ -111,6 +111,8 @@ final class Dj implements AudioPlayer.Listener {
         synchronized String sound() { return sound == null ? text : sound; }
         synchronized String story() { return sound == null ? "" : sound; }
         String shown = ""; // that story as it is written on the screen
+        String lead = "";  // the answer to a wish, said before the first song
+        String intro() { return (lead.isEmpty() ? "" : lead + " ") + TasteLogic.intro(song); }
     }
 
     // io thread only
@@ -283,11 +285,12 @@ final class Dj implements AudioPlayer.Listener {
             try { loadPool(); } catch (Exception ignored) {}
             TasteLogic.Wish local = TasteLogic.follow(s, lastWish, here, genres, artists);
             final boolean exact = local.named; // "Queen": nothing for Gemini to add
-            kin(local);
-            boolean key = !key().isEmpty(), sure = TasteLogic.clear(local, s) && !(key && local.has()) && finds(local); // "wie X": the server's similar artists go by genre alone, Gemini knows better
+            boolean key = !key().isEmpty();
+            kin(local, key);
+            boolean sure = TasteLogic.clear(local, s) && !(key && (local.mood || !local.like.isEmpty() && !local.kin)) && finds(local); // "wie X": the server's similar artists go by genre alone, Gemini knows better
             Log.i("ffdj", "wish local=" + sure + " " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms");
             if (a != asking) return;
-            String q = !key || sure && exact ? null : TasteLogic.question(s, talked, here, Taste.part(), Taste.today(),
+            String q = !key || sure && (exact || local.kin || !local.said.isEmpty()) ? null : TasteLogic.question(s, talked, here, Taste.part(), Taste.today(),
                     TasteLogic.ranked(genres, known(), false, 80), TasteLogic.ranked(artists, known(), true, 250));
             final boolean at = sure || q == null;
             if (at) land(a, s, before, settle(null, local, s, key), t0);
@@ -322,14 +325,48 @@ final class Dj implements AudioPlayer.Listener {
         return x;
     }
 
-    /** "Wie X" without Gemini: X with the artists the server lists as similar (it goes by genres). */
-    private void kin(TasteLogic.Wish w) {
-        if (!w.has() || w.heard) return;
-        try {
-            for (JSONObject o : api.list("/Artists/" + artistIds.get(w.like) + "/Similar?userId=" + user + "&Limit=20"))
-                if (artists.contains(o.optString("Name")) && !w.artists.contains(o.optString("Name"))) w.artists.add(o.optString("Name"));
-        } catch (Exception e) { Log.i("ffdj", "similar failed: " + e.getClass().getSimpleName()); }
-        if (w.artists.size() == 1) { w.like = ""; w.named = true; } // nobody similar known: just X
+    /** "Wie X": the artists Deezer's listeners put next to X, and those next to them, as far as the library has them. Only the name goes there.
+     *  (The server's own "similar" goes by genre: next to Chris Rea it lists every pop singer.) */
+    private void kin(TasteLogic.Wish w, boolean key) {
+        if (w.like.isEmpty() || w.film || w.heard) return;
+        List<List<String>> l = new ArrayList<>();
+        try { l = related(w.like); } catch (Exception e) { Log.i("ffdj", "related failed: " + e.getClass().getSimpleName()); }
+        for (String a : TasteLogic.kin(l, artists)) if (!w.artists.contains(a)) { w.artists.add(a); w.kin = w.heard = true; }
+        if (!w.kin && w.artists.size() == 1 && !key) { w.like = ""; w.named = true; } // nobody similar known: just X
+    }
+
+    private final Map<String, List<List<String>>> relatives = new HashMap<>(); // io thread
+
+    private List<List<String>> related(String name) throws Exception {
+        String k = TasteLogic.fold(name);
+        if (relatives.containsKey(k)) return relatives.get(k);
+        JSONArray found = deezer("search/artist?limit=5&q=" + java.net.URLEncoder.encode(name, "UTF-8"));
+        JSONObject x = null;
+        for (int i = 0; i < found.length() && x == null; i++) if (TasteLogic.fold(found.getJSONObject(i).optString("name")).equals(k)) x = found.getJSONObject(i);
+        for (int i = 0; i < found.length() && x == null; i++) if (TasteLogic.closest(name, Collections.singletonList(found.getJSONObject(i).optString("name"))) != null) x = found.getJSONObject(i);
+        List<List<String>> l = new ArrayList<>();
+        if (x == null) return l;
+        JSONArray near = deezer("artist/" + x.optLong("id") + "/related?limit=50");
+        l.add(names(near));
+        List<java.util.concurrent.Future<List<String>>> far = new ArrayList<>();
+        for (int i = 0; i < Math.min(8, near.length()); i++) {
+            final long id = near.getJSONObject(i).optLong("id");
+            far.add(brain.submit(() -> names(deezer("artist/" + id + "/related?limit=20"))));
+        }
+        for (java.util.concurrent.Future<List<String>> f : far) try { l.add(f.get(5, java.util.concurrent.TimeUnit.SECONDS)); } catch (Exception ignored) {}
+        if (!l.get(0).isEmpty()) relatives.put(k, l);
+        return l;
+    }
+
+    private static JSONArray deezer(String path) throws Exception {
+        JSONArray a = new JSONObject(Podcasts.get("https://api.deezer.com/" + path)).optJSONArray("data");
+        return a == null ? new JSONArray() : a;
+    }
+
+    private static List<String> names(JSONArray a) {
+        List<String> r = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) r.add(a.optJSONObject(i) == null ? "" : a.optJSONObject(i).optString("name"));
+        return r;
     }
 
     /** Carries out an answer (called on the io thread). */
@@ -573,6 +610,11 @@ final class Dj implements AudioPlayer.Listener {
                 }
                 final TasteLogic.Wish w = criteria;
                 b = TasteLogic.wishBlock(fits, aff, c -> keep.applyAsDouble(c) * w.rank(c.artist), prev, rnd);
+                if (b != null && fresh && (w.named || w.has())) for (TasteLogic.DjSong s : fits) if (w.named ? TasteLogic.names(wish, s.title) : TasteLogic.fold(s.artist).equals(TasteLogic.fold(w.artists.get(0)))) { // the song that was named, or X himself, opens
+                    b.songs.removeIf(o -> o.id.equals(s.id));
+                    b.songs.add(0, s);
+                    break;
+                }
                 if (b == null) { missed = all.isEmpty(); usedUp = !missed; wish = ""; criteria = null; } // said aloud below
             }
             if (b == null) {
@@ -599,6 +641,7 @@ final class Dj implements AudioPlayer.Listener {
             if (wished) used = step;
             Talk t = new Talk(g, tracks, TasteLogic.title(b, part), TasteLogic.speakable(lead + TasteLogic.announce(b, part, today, bag)));
             t.song = b.songs.get(0);
+            t.lead = TasteLogic.speakable(lead.substring(hello.length()));
             if (wished && fresh && steps.indexOf(step) == 0) t.kind = "wunsch"; // "Wird gemacht!" only when it is
             for (int i : TasteLogic.told(tells(), tracks.size(), rnd)) {
                 TasteLogic.DjSong s = b.songs.get(i);
@@ -819,7 +862,7 @@ final class Dj implements AudioPlayer.Listener {
             if (s == null || s.equals(before.get(t.song.id)) || g != generation || t.fixed) continue;
             String text = TasteLogic.framed(TasteLogic.speakable(s), t.song, Taste.today(), bag);
             String shown = TasteLogic.speakable(s);
-            DjVoice.Clip c = voice() && t.round.by == 3 ? voice.song(TasteLogic.intro(t.song), s, shown, home, home.voice(), true, true, () -> g == generation && !t.fixed) : null;
+            DjVoice.Clip c = voice() && t.round.by == 3 ? voice.song(t.intro(), s, shown, home, home.voice(), true, true, () -> g == generation && !t.fixed) : null;
             if (c != null || !voice()) main.post(() -> { if (!t.fixed) { t.shown = shown; t.word(text, s); t.clip = c; t.ready = true; } });
         }
     }
@@ -871,7 +914,7 @@ final class Dj implements AudioPlayer.Listener {
 
     /** In the own service's voice: a song by name with its story, an answer as it is written. */
     private DjVoice.Clip spoken(Talk t, String version, boolean wait, java.util.function.BooleanSupplier wanted) {
-        return t.song == null ? voice.own(t.text, home, version, wait, wanted) : voice.song(TasteLogic.intro(t.song), t.story(), t.shown, home, version, wait, wait, wanted);
+        return t.song == null ? voice.own(t.text, home, version, wait, wanted) : voice.song(t.intro(), t.story(), t.shown, home, version, wait, wait, wanted);
     }
 
     /** The voice was not ready when the song began: it speaks as soon as it is, while the song still has some time to go. */
@@ -880,7 +923,7 @@ final class Dj implements AudioPlayer.Listener {
         final java.util.function.BooleanSupplier on = () -> t.gen == generation && voice() && id != null && id.equals(playingId());
         brain.execute(() -> {
             String v = home.voice();
-            DjVoice.Clip c = v.isEmpty() ? null : t.song == null ? voice.own(t.text, home, v, true, on) : voice.song(TasteLogic.intro(t.song), t.story(), t.shown, home, v, true, false, on);
+            DjVoice.Clip c = v.isEmpty() ? null : t.song == null ? voice.own(t.text, home, v, true, on) : voice.song(t.intro(), t.story(), t.shown, home, v, true, false, on);
             if (c != null) main.post(() -> speakLate(t, c, on, 0));
         });
     }
@@ -923,7 +966,7 @@ final class Dj implements AudioPlayer.Listener {
         t.fix();
         final boolean mine = owned(t);
         // with the own voice the screen shows what is heard, nothing else; an answer has no song and stays as it is
-        show(mine && t.song != null ? t.clip != null && t.clip.said != null ? t.clip.said : TasteLogic.intro(t.song) : t.text);
+        show(mine && t.song != null ? t.clip != null && t.clip.said != null ? t.clip.said : t.intro() : t.text);
         if (!t.text.equals(said.isEmpty() ? "" : said.get(said.size() - 1))) said.add(t.text);
         if (said.size() > 6) said.remove(0);
         waiting = null;
@@ -938,7 +981,7 @@ final class Dj implements AudioPlayer.Listener {
                     if (t.gen != generation || saying != null || ap.silent() || !t.first().equals(playingId())) return;
                     if (c == null) return;
                     Log.i("ffdj", "say fixed: " + t.why);
-                    if (t.song != null) show(f);
+                    if (t.song != null && t.lead.isEmpty()) show(f); // the answer to a wish stays to be read, it is said next
                     saying = t;
                     ap.setSpeech(QUIET);
                     sound(c, this::hush);

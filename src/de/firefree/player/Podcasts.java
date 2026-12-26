@@ -73,7 +73,7 @@ final class Podcasts {
     }
 
     /** GET with up to 5 redirects (also http -> https, which HttpURLConnection does not follow itself), at most 8 MB. */
-    private static String get(String url) throws Exception {
+    static String get(String url) throws Exception {
         for (int hop = 0; hop < 5; hop++) {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setInstanceFollowRedirects(false);

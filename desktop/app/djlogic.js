@@ -38,11 +38,11 @@ const DjLogic = (() => {
   const add = (l, x) => { if (!l.includes(x)) l.push(x); };
 
   // ---- wishes
-  const wish = (o = {}) => ({genres: [], artists: [], without: [], from: 0, to: 0, favorites: false, like: '', film: false, named: false, mood: false, heard: false, ...o});
-  const copy = w => ({...w, genres: [...w.genres], artists: [...w.artists], without: [...w.without]});
+  const wish = (o = {}) => ({genres: [], said: [], artists: [], without: [], from: 0, to: 0, favorites: false, like: '', film: false, named: false, mood: false, heard: false, ...o});
+  const copy = w => ({...w, genres: [...w.genres], said: [...w.said || []], artists: [...w.artists], without: [...w.without]});
   const empty = w => !w.genres.length && !w.artists.length && !w.from && !w.favorites && !w.without.length;
   /** X itself is in the library (then it leads the artists). */
-  const has = w => !!w.like && !!w.artists.length && fold(w.artists[0]) === fold(w.like);
+  const has = w => !!w.like && !!w.artists.length && fold(w.artists[0].split(',')[0]) === fold(w.like);
   function setYears(w, a, b) {
     const lo = a >= 1900 && a <= 2100, hi = b >= 1900 && b <= 2100;
     if (!lo && !hi) return;
@@ -50,15 +50,17 @@ const DjLogic = (() => {
   }
   const allows = (w, s) => !w.without.some(x => fold(x) === fold(s.artist) || s.genres.some(g => fold(g) === fold(x)));
   /** Weight of an artist by the place in the list. */
-  const rank = (w, artist) => { if (w.named || !w.artists.length) return 1; const i = w.artists.indexOf(artist); return i === 0 && has(w) ? 2 : i < 0 ? .5 : Math.max(.3, 1 - .07 * i); };
+  const rank = (w, artist) => { if (w.named || !w.artists.length) return 1; const i = w.artists.indexOf(artist); return i === 0 && has(w) ? 2 : i < 0 ? .5 : w.kin ? Math.max(.03, .82 ** i) : Math.max(.3, 1 - .07 * i); };
 
   const KIN = [['rap', 'hip hop', 'hiphop', 'trap', 'deutschrap'], ['rnb', 'r n b', 'rb', 'soul'], ['pop'], ['rock', 'punk', 'grunge'], ['metal'], ['electro', 'elektro', 'electronic', 'dance', 'house', 'techno', 'edm'],
     ['klassik', 'classical', 'klassisch'], ['jazz', 'blues'], ['schlager', 'volksmusik'], ['rai', 'raï', 'arabisch', 'arabic'], ['reggae', 'dancehall'], ['country', 'folk'], ['soundtrack', 'filmmusik']];
+  // the same music under another name; the rest of a family in KIN only counts when the library has nothing under the word itself
+  const SAME = [['rap', 'hip hop', 'hiphop', 'trap', 'deutschrap'], ['rnb', 'r n b', 'rb'], ['electro', 'elektro', 'electronic'], ['klassik', 'classical', 'klassisch'], ['rai', 'raï'], ['arabisch', 'arabic'], ['soundtrack', 'filmmusik']];
   const MOODS = [
     [['ruhig', 'chill', 'entspann', 'sanft', 'leise', 'schlaf', 'langsam', 'gemütlich', 'abend', 'nacht'], ['chill', 'acoustic', 'akustik', 'soul', 'jazz', 'ambient', 'lofi', 'lo fi', 'klassik', 'classical', 'ballad', 'singer']],
-    [['party', 'tanz', 'energie', 'power', 'sport', 'gym', 'wach', 'schnell', 'wild', 'lauter', 'trainier'], ['dance', 'electro', 'elektro', 'house', 'techno', 'pop', 'rap', 'hip hop', 'disco', 'edm']],
-    [['auto', 'fahrt', 'fahren', 'roadtrip', 'unterwegs'], ['rock', 'pop', 'country', 'synth', 'funk']],
-    [['morgen', 'sonntag', 'frühstück', 'kochen', 'putzen', 'sommer', 'fröhlich', 'gute laune', 'gut gelaunt'], ['pop', 'soul', 'funk', 'disco', 'reggae']],
+    [['party', 'tanz', 'energie', 'power', 'sport', 'gym', 'wach', 'schnell', 'wild', 'lauter', 'trainier'], ['dance', 'electro', 'elektro', 'house', 'techno', 'disco', 'edm']],
+    [['auto', 'fahrt', 'fahren', 'roadtrip', 'unterwegs'], ['rock', 'country', 'synth', 'funk']],
+    [['morgen', 'sonntag', 'frühstück', 'kochen', 'putzen', 'sommer', 'fröhlich', 'gute laune', 'gut gelaunt'], ['soul', 'funk', 'disco', 'reggae']],
     [['romant', 'kuschel', 'liebeslied'], ['soul', 'rnb', 'r n b', 'ballad', 'jazz']],
     [['traurig', 'melanchol', 'nachdenklich', 'liebeskummer', 'mies', 'schlechten tag'], ['ballad', 'singer', 'soul', 'acoustic', 'akustik', 'blues', 'folk', 'indie']],
     [['instrumental', 'ohne gesang', 'ohne text', 'konzentr', 'lernen', 'arbeiten', 'lesen'], ['instrumental', 'ambient', 'klassik', 'classical', 'soundtrack', 'score', 'lofi', 'lo fi', 'jazz']],
@@ -75,12 +77,17 @@ const DjLogic = (() => {
   const FILL = / (spiele?|mach|mir|mal|bitte|was|etwas|von|vom|musik|ich|will|möchte|hätte|gerne?|hören|suche?|nach|lieder|songs|lied|an|ein|eine|einen)(?= )/g;
   const anything = text => /^.* (überrasch|egal|irgendwas|irgendetwas|was schönes|was gutes|leg los|spiel was|spiel musik|mach musik)\p{L}* .*$/u.test(words(text));
 
+  /** Artists with this last name; whoever stands first in the entry comes first. */
+  const bearing = (name, lib) => {
+    const n = ' ' + words(name).trim() + ' ', first = a => words(a.split(',')[0]).endsWith(n);
+    return n.length < 7 ? [] : lib.filter(a => words(a).includes(n) && first(a)).slice(0, 30);
+  };
   function parse(text, genres, artists) {
     const w = wish(), t = words(text);
     let m;
     if ((m = / (?:vor|älter als) ((?:19|20)\d\d) /.exec(t))) setYears(w, 0, m[1] - 1);
     else if ((m = / (?:ab|seit|nach|neuer als) ((?:19|20)\d\d) /.exec(t))) setYears(w, +m[1], 0);
-    else if ((m = / (19[5-9]0|20[0-2]0)(er|ern|s)? /.exec(t))) w.from = +m[1];
+    else if ((m = / (19\d0|20[0-2]0)(er|ern|s)? /.exec(t))) w.from = +m[1];
     else if ((m = / ([5-9]0|00|10|20)(er|ern) /.exec(t))) w.from = +m[1] + (m[1][0] >= '5' ? 1900 : 2000);
     else if ((m = / (19[3-9]\d|20[0-2]\d) /.exec(t))) w.from = w.to = +m[1];
     else ['sechzig', 'siebzig', 'achtzig', 'neunzig', 'nuller'].forEach((x, i) => { if (t.includes(x)) w.from = 1960 + 10 * i; });
@@ -89,19 +96,25 @@ const DjLogic = (() => {
 
     if ((m = LIKE.exec(t))) {
       const x = name(m[2]), fill = m[1] + ' ', film = / (film|serie|lied|song|titel) /.test(fill), have = !x || film ? null : closest(x, artists);
-      if (have) { w.like = have; w.artists.push(have); } else if (x && (film || !/ (in|im|am|beim|auf) /.test(fill))) { w.like = shown(x, text); w.film = film; }
+      const part = have || !x || film ? [] : bearing(x, artists); // "Beethoven"
+      if (have) { w.like = have; w.artists.push(have); } else if (part.length) { w.like = part[0].split(',')[0]; w.artists.push(...part); } else if (x && (film || !/ (in|im|am|beim|auf) /.test(fill))) { w.like = shown(x, text); w.film = film; }
     }
-    const rest = w.like ? t.replaceAll(words(w.like), ' ') : t; // "Rock" in the name of X is no genre
+    let rest = w.like ? t.replaceAll(words(w.like), ' ') : t; // "Rock" in the name of X is no genre, nor "Punk" in Daft Punk
+    if (!w.like) for (const a of artists) { const n = words(a); if (n.length > 4 && n.trim().includes(' ') && rest.includes(n)) rest = rest.replaceAll(n, ' '); }
     for (const kin of KIN) {
-      let asked = false, no = false;
-      for (const k of kin) { const d = denied(rest, k); no = no || d; asked = asked || !d && rest.includes(` ${k} `); }
-      if (asked || no) for (const g of genres) if (kin.some(k => words(g).includes(` ${k} `))) add(asked ? w.genres : w.without, g);
+      const no = kin.some(k => denied(rest, k)), asked = kin.filter(k => !denied(rest, k) && rest.includes(` ${k} `)), of = l => genres.filter(g => l.some(k => words(g).includes(` ${k} `)));
+      if (!asked.length) { if (no) of(kin).forEach(g => add(w.without, g)); continue; }
+      const own = of(asked.flatMap(k => /^(trap|deutschrap)$/.test(k) ? [k] : SAME.find(l => l.includes(k)) || [k]));
+      (own.length ? own : of(kin)).forEach(g => add(w.genres, g));
+      asked.forEach(k => add(w.said, /^(rnb|r n b|rb)$/.test(k) ? 'R&B' : shown(k, text)));
     }
+    const tight = g => words(g).replace(/ /g, ''); // "Synthpop" is "synth pop"
+    for (const g of genres) if (words(g).trim().includes(' ') && tight(g).length > 6 && rest.includes(` ${tight(g)} `) && !w.without.includes(g)) { add(w.genres, g); add(w.said, shown(tight(g), text)); }
     for (const g of genres) if (words(g).length > 3 && rest.includes(words(g)) && !w.without.includes(g)) add(w.genres, g);
     if (!w.like) for (const a of artists) { const n = words(a); if (n.length > 4 && t.includes(n)) (denied(t, n.trim()) ? w.without : w.artists).push(a); }
     for (const [asked, fit] of TONGUES) if (rest.includes(' ' + asked)) {
       const own = genres.filter(g => fit.some(k => words(g).includes(k))), both = own.filter(g => w.genres.includes(g));
-      if (!w.genres.length) w.genres = own; else if (both.length) w.genres = both;
+      if (!w.genres.length) { w.genres = own; if (own.length) w.said = [asked + 'e Musik']; } else if (both.length) w.genres = both;
     }
     if (!w.genres.length && !w.artists.length) for (const [asked, fit] of MOODS) {
       if (!asked.some(k => rest.includes(' ' + k) || w.film && k === 'film')) continue;
@@ -127,7 +140,7 @@ const DjLogic = (() => {
     if (!here && !before || !(older || newer || not || more || softer)) return w;
     let r = before ? copy(before) : wish({genres: [...here.genres]});
     if (more && is(/ von (dem|der|denen) /) && here) r = wish({artists: [here.artist], named: true});
-    if (w.genres.length || w.artists.length) Object.assign(r, {genres: w.genres, artists: w.artists, like: w.like, film: w.film, named: w.named, mood: w.mood, heard: false});
+    if (w.genres.length || w.artists.length) Object.assign(r, {genres: w.genres, said: w.said, artists: w.artists, like: w.like, film: w.film, named: w.named, mood: w.mood, heard: false});
     if (w.from) { r.from = w.from; r.to = w.to; }
     r.without.push(...w.without);
     const year = here ? here.year : 0;
@@ -143,9 +156,15 @@ const DjLogic = (() => {
   /** A question, not a wish: without Gemini nobody can answer it, and a genre in it must not start music. */
   const asks = text => / (wer|was ist|was sind|was hört|was weißt|warum|wieso|weshalb|wann|wo|woher|wie (heißt|alt|viele?|lange|geht)|erzähl\p{L}*|kennst|weißt|magst) /u.test(words(text));
   /** Plain enough to start at once, without waiting for Gemini. */
-  const clear = (w, text) => !empty(w) && (!w.like || has(w)) && !asks(text) && !text.trim().endsWith('?') && !(w.mood && / (ich (hatte|habe|bin|war|fühle)|mir (ist|geht)|mein\p{L}*) /u.test(words(text)));
+  const clear = (w, text) => !empty(w) && (!w.like || has(w) || w.kin) && !asks(text) && !text.trim().endsWith('?') && !(w.mood && / (ich (hatte|habe|bin|war|fühle)|mir (ist|geht)|mein\p{L}*) /u.test(words(text)));
   /** Only what the library really has, in its spelling and the order asked: Gemini's answer is not trusted. */
   const known = (asked, lib) => [...new Set(asked.flatMap(a => fold(a) ? lib.filter(g => fold(g) === fold(a)) : []))];
+  /** Artists of the library that sound like X: [those near X, those near each of these ...] as Deezer names them; near X first, then what several share (one neighbour's neighbour alone is too far away). */
+  const kin = (lists, lib) => {
+    const n = new Map();
+    lists.slice(1).flat().forEach(a => n.set(fold(a), (n.get(fold(a)) || 0) + 1));
+    return known([...lists[0] || [], ...lists.slice(1).flat().filter(a => n.get(fold(a)) > 1).sort((a, b) => n.get(fold(b)) - n.get(fold(a)))], lib).slice(0, 24);
+  };
   /** Names for Gemini, the most frequent among the known songs first, so that the cut drops the rare ones. */
   function ranked(lib, songs, artists, max) {
     const n = new Map();
@@ -157,9 +176,9 @@ const DjLogic = (() => {
   const parts = w => (w.artists.length ? A : 0) | (w.genres.length ? G : 0) | (w.from ? Y : 0) | (w.favorites ? F : 0);
   /** The queries for a wish, exact first, then looser ones. The first with songs counts, and opening() says what was given up. */
   function steps(w) {
-    const all = parts(w), order = w.named ? [A | G | Y | F, A | Y | F, A | Y, A | G, A, G | Y | F, G | Y, G, Y, F] : w.like ? [A | Y | F, A | Y, A, G | Y | F, G | Y, G | F, G, Y | F, Y, F] : [A | Y | F, A | Y, G | Y | F, G | Y, A, G | F, G, Y | F, Y, F];
-    const r = [];
-    for (const o of order) if (!((o & A) ? !w.artists.length : (o & G) && !w.genres.length) && o & all) add(r, o & all);
+    const all = parts(w), order = w.named ? [A | G | Y | F, A | Y | F, A | Y, A | G, A] : w.like && !w.film ? [A | Y | F, A | Y, A] : [A | Y | F, A | F, A | Y, A, G | Y | F, G | F, G | Y, G, Y | F, Y, F];
+    const r = [], must = w.named || w.like && !w.film ? 0 : all & (Y | F); // a wish is kept or honestly refused, never loosened to just anything
+    for (const o of order) if (!((o & A) ? !w.artists.length : (o & G) ? !w.genres.length : w.artists.length || w.genres.length) && o & all && (o & must) === must) add(r, o & all);
     if (!r.length && w.without.length) r.push(0);
     return r;
   }
@@ -214,9 +233,12 @@ const DjLogic = (() => {
   const TONE = 'Du sprichst mit einem einzigen Menschen und duzt ihn. Ton: Deutsch, wie gesprochen, ruhig, selbstbewusst, trockener Charme, wie spät nachts im Radio; geschmackvoll, nie anzüglich, keine Nachahmung echter Personen. Keine Emojis, Klammern oder Aufzählungen. ';
   const exchange = (s, r) => { const w = r.wish; return `Hörer: ${cut(s, 120)}${r.reply && ' / DJ: ' + cut(r.reply, 160)}${w.like && ' / vorbild: ' + w.like}${w.artists.length ? ' / kuenstler: ' + w.artists.slice(0, 8).join(', ') : ''}${w.genres.length ? ' / genres: ' + w.genres.slice(0, 5).join(', ') : ''}${w.from ? ` / Jahre: ${w.from} bis ${w.to}` : ''}${w.without.length ? ' / ohne: ' + w.without.join(', ') : ''}`; };
   /** Every song is announced by name, also for somebody who does not look at the screen. Always the same words: spoken once, kept for good. */
-  const intro = x => {
-    const t = x.title.replace(/\s*[(\[][^)\]]*(remaster|version|edit|deluxe|feat\.?|ft\.)[^)\]]*[)\]]/gi, '').replace(/\s+-\s+[^-]*(remaster|version|edit|deluxe)\b.*$/i, '').trim() || x.title;
-    return speakable('Das ist ' + t + (x.artist && ' von ' + x.artist) + '.');
+  const bare = title => title.replace(/\s*[(\[][^)\]]*(remaster|version|edit|deluxe|live|feat\.?|ft\.)[^)\]]*[)\]]/gi, '').replace(/\s+-\s+([^-]*(remaster|version|edit|deluxe)|live)\b.*$/i, '').trim() || title;
+  /** The listener named this very song. */
+  const names = (text, title) => { const n = words(bare(title)); return n.trim().length > 3 && words(text).includes(n); };
+  const intro = (x, lead) => {
+    const t = bare(x.title);
+    return speakable((lead ? lead + ' ' : '') + 'Das ist ' + t + (x.artist && ' von ' + x.artist) + '.');
   };
   /** The question to Gemini; the answer goes through answer(). Kept short: every word costs time. */
   const question = (said, talk, here, part, today, genres, artists) => 'Du bist der DJ einer privaten Musik-App und spielst nur Musik aus der Sammlung des Hörers. ' + TONE
@@ -280,10 +302,10 @@ const DjLogic = (() => {
     return c * 3 >= songs.length * 2 ? g : '';
   }
   const title = (kind, songs, part) => { const g = genre(songs); return [['Dein Morgen', 'Dein Tag', 'Dein Abend', 'Deine Nacht'][part], 'Lange nicht gehört', 'Deine Favoriten', 'Neu für dich', 'Dein Wunsch', 'Für dich gemischt'][kind] + (g && ' · ' + g); };
-  const time = w => w.from % 10 === 0 && w.to === w.from + 9 && w.from >= 1950 ? `aus den ${tens(w.from)}n` : w.from === w.to ? 'aus dem Jahr ' + w.from : 'aus dieser Zeit';
+  const time = w => w.from % 10 === 0 && w.to === w.from + 9 && w.from >= 1900 ? `aus den ${w.from < 1950 ? w.from + 'er' : tens(w.from)}n` : w.from === w.to ? 'aus dem Jahr ' + w.from : w.from === 1930 ? `von vor ${w.to + 1}` : w.to === 2029 ? `ab ${w.from}` : `von ${w.from} bis ${w.to}`;
   /** What of a wish a step kept, in words; '' when only Gemini's artists stand for it. */
   function kept(w, step) {
-    let s = (step & A && w.named ? w.artists : step & G && !w.mood ? w.genres : []).slice(0, 2).join(' und ');
+    let s = (step & A && w.named ? w.artists : step & G && !w.mood ? (w.said || []).length ? w.said : w.genres.filter(g => !/[;,]/.test(g)) : []).slice(0, 2).join(' und ');
     if (step & F) s = s ? s + ' unter deinen Favoriten' : 'deine Favoriten';
     return step & Y ? (s || 'Musik') + ' ' + time(w) : s;
   }
@@ -294,7 +316,7 @@ const DjLogic = (() => {
     const x = w.like, k = kept(w, step), by = !!(step & A), lost = parts(w) & ~step;
     let s = '';
     if (x && by) s = w.film ? of('film', `Das geht für mich in die Richtung von ${x}.`, `Nah an der Stimmung von ${x}, soweit deine Sammlung das hergibt.`)
-      : !w.heard ? of('near', x + ', und dazu Künstler aus derselben Musikrichtung.', `Rund um ${x}, alles aus derselben Musikrichtung.`)
+      : !w.heard ? of('near', `Von ${x} habe ich das hier.`, `Das hier ist meine Auswahl von ${x}.`)
       : has(w) ? of('has', `Rund um ${x}: was im Klang nah dran ist.`, x + ' und die, die ähnlich klingen.', `Ich bleibe in der Klangwelt von ${x}.`)
       : of('hasnot', x + ' habe ich nicht, aber ein paar, die ähnlich klingen.', x + ' fehlt in deiner Sammlung. Das hier kommt dem Klang am nächsten.', `Kein ${x} bei dir, dafür enge Verwandte im Klang.`, x + ' habe ich nicht. Das hier geht in dieselbe Richtung. ' + elsewhere(x));
     else if (x) s = (w.film ? `Zu ${x} finde ich nichts, das sicher passt.` : x + (w.heard ? ' habe ich nicht, und wirklich ähnlich klingt hier auch niemand.' : ' habe ich nicht, und wer ähnlich klingt, kann ich gerade nicht nachschlagen.')) + (k ? ` Ich halte mich an ${k}.` : ' Ich nehme etwas, das in die Richtung gehen könnte.');
@@ -399,8 +421,8 @@ const DjLogic = (() => {
     return r.map(([s, e]) => [Math.max(0, s - 2), Math.min(lv.length, e + 4)]);
   }
 
-  return {words, fold, speakable, closest, wish, empty, has, allows, rank, parse, follow, asks, clear, known, ranked, steps, bind, holds, bag, action, asksSong, anything, NEXT, PAUSE, PLAY, AGAIN, TURN, ACTIONS, BY_ARTIST: A, BY_GENRE: G, BY_YEAR: Y, BY_HEART: F,
+  return {words, fold, speakable, closest, wish, empty, has, allows, rank, parse, follow, asks, clear, known, kin, ranked, steps, bind, holds, bag, action, asksSong, anything, NEXT, PAUSE, PLAY, AGAIN, TURN, ACTIONS, BY_ARTIST: A, BY_GENRE: G, BY_YEAR: Y, BY_HEART: F,
     song, dated, playing, line, lastHeard, often, exchange, question, answer, sorry, DAY, FORGOTTEN, FAVORITE, DISCOVER, WISH, MIXED, title, looser, opening, hello, lead, announce,
-    TELLS, told, note, intro, framed, asked, ASKS_HOUR, ASKS_DAY, reset, quota, STEP, levels, gaps, cuts};
+    TELLS, told, note, intro, names, framed, asked, ASKS_HOUR, ASKS_DAY, reset, quota, STEP, levels, gaps, cuts};
 })();
 if (typeof module !== 'undefined') module.exports = DjLogic;

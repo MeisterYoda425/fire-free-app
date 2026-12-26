@@ -188,19 +188,20 @@ final class TasteLogic {
     // ------------------------------------------------------------------ DJ: a wish in plain words
 
     static final class Wish {
-        final List<String> genres = new ArrayList<>(), artists = new ArrayList<>(), without = new ArrayList<>(); // artists: best first; without: artists and genres not wanted
+        final List<String> genres = new ArrayList<>(), said = new ArrayList<>(), artists = new ArrayList<>(), without = new ArrayList<>(); // said: the genres in the listener's words; artists: best first; without: artists and genres not wanted
         int from, to; // years, 0 = any
         boolean favorites;
         String like = "";  // "klingt wie X": X
         boolean film;      // X is a film, a series or a song, not an artist
         boolean named;     // these artists themselves are wanted, not others like them
         boolean mood;      // the genres are only guessed from a mood or an occasion
+        boolean kin;       // the artists are relatives of X as Deezer's listeners see them
         boolean heard;     // chosen by Gemini, who knows how artists sound; else only what the library's genres say
 
         boolean empty() { return genres.isEmpty() && artists.isEmpty() && from == 0 && !favorites && without.isEmpty(); }
 
         /** X itself is in the library (then it leads the artists). */
-        boolean has() { return !like.isEmpty() && !artists.isEmpty() && fold(artists.get(0)).equals(fold(like)); }
+        boolean has() { return !like.isEmpty() && !artists.isEmpty() && fold(artists.get(0).split(",")[0]).equals(fold(like)); }
 
         /** 0 = open end. */
         void years(int a, int b) {
@@ -223,13 +224,13 @@ final class TasteLogic {
         double rank(String artist) {
             if (named || artists.isEmpty()) return 1;
             int i = artists.indexOf(artist);
-            return i == 0 && has() ? 2 : i < 0 ? .5 : Math.max(.3, 1 - .07 * i);
+            return i == 0 && has() ? 2 : i < 0 ? .5 : kin ? Math.max(.03, Math.pow(.82, i)) : Math.max(.3, 1 - .07 * i); // relatives: the nearest by far the most often
         }
 
         Wish copy() {
             Wish w = new Wish();
-            w.genres.addAll(genres); w.artists.addAll(artists); w.without.addAll(without);
-            w.from = from; w.to = to; w.favorites = favorites; w.like = like; w.film = film; w.named = named; w.mood = mood; w.heard = heard;
+            w.genres.addAll(genres); w.said.addAll(said); w.artists.addAll(artists); w.without.addAll(without);
+            w.from = from; w.to = to; w.favorites = favorites; w.like = like; w.film = film; w.named = named; w.mood = mood; w.heard = heard; w.kin = kin;
             return w;
         }
     }
@@ -289,11 +290,13 @@ final class TasteLogic {
             {"rap", "hip hop", "hiphop", "trap", "deutschrap"}, {"rnb", "r n b", "rb", "soul"}, {"pop"}, {"rock", "punk", "grunge"}, {"metal"},
             {"electro", "elektro", "electronic", "dance", "house", "techno", "edm"}, {"klassik", "classical", "klassisch"}, {"jazz", "blues"},
             {"schlager", "volksmusik"}, {"rai", "raï", "arabisch", "arabic"}, {"reggae", "dancehall"}, {"country", "folk"}, {"soundtrack", "filmmusik"}};
+    // the same music under another name; the rest of a family in KIN only counts when the library has nothing under the word itself
+    private static final String[][] SAME = {{"rap", "hip hop", "hiphop", "trap", "deutschrap"}, {"rnb", "r n b", "rb"}, {"electro", "elektro", "electronic"}, {"klassik", "classical", "klassisch"}, {"rai", "raï"}, {"arabisch", "arabic"}, {"soundtrack", "filmmusik"}};
     private static final String[][] MOODS = { // wish words, then genre words that fit
             {"ruhig", "chill", "entspann", "sanft", "leise", "schlaf", "langsam", "gemütlich", "abend", "nacht"}, {"chill", "acoustic", "akustik", "soul", "jazz", "ambient", "lofi", "lo fi", "klassik", "classical", "ballad", "singer"},
-            {"party", "tanz", "energie", "power", "sport", "gym", "wach", "schnell", "wild", "lauter", "trainier"}, {"dance", "electro", "elektro", "house", "techno", "pop", "rap", "hip hop", "disco", "edm"},
-            {"auto", "fahrt", "fahren", "roadtrip", "unterwegs"}, {"rock", "pop", "country", "synth", "funk"},
-            {"morgen", "sonntag", "frühstück", "kochen", "putzen", "sommer", "fröhlich", "gute laune", "gut gelaunt"}, {"pop", "soul", "funk", "disco", "reggae"},
+            {"party", "tanz", "energie", "power", "sport", "gym", "wach", "schnell", "wild", "lauter", "trainier"}, {"dance", "electro", "elektro", "house", "techno", "disco", "edm"},
+            {"auto", "fahrt", "fahren", "roadtrip", "unterwegs"}, {"rock", "country", "synth", "funk"},
+            {"morgen", "sonntag", "frühstück", "kochen", "putzen", "sommer", "fröhlich", "gute laune", "gut gelaunt"}, {"soul", "funk", "disco", "reggae"},
             {"romant", "kuschel", "liebeslied"}, {"soul", "rnb", "r n b", "ballad", "jazz"},
             {"traurig", "melanchol", "nachdenklich", "liebeskummer", "mies", "schlechten tag"}, {"ballad", "singer", "soul", "acoustic", "akustik", "blues", "folk", "indie"},
             {"instrumental", "ohne gesang", "ohne text", "konzentr", "lernen", "arbeiten", "lesen"}, {"instrumental", "ambient", "klassik", "classical", "soundtrack", "score", "lofi", "lo fi", "jazz"},
@@ -313,6 +316,21 @@ final class TasteLogic {
     }
 
     /** `name` (from words()) as it was typed, with capitals. */
+    /** The library's genres that hold one of these words. */
+    private static List<String> tagged(List<String> lib, List<String> of) {
+        List<String> r = new ArrayList<>();
+        for (String g : lib) for (String k : of) if (words(g).contains(" " + k + " ")) { r.add(g); break; }
+        return r;
+    }
+
+    /** Artists with this last name; whoever stands first in the entry. */
+    private static List<String> bearing(String name, List<String> lib) {
+        String n = " " + words(name).trim() + " ";
+        List<String> r = new ArrayList<>();
+        if (n.length() >= 7) for (String a : lib) if (r.size() < 30 && words(a.split(",")[0]).endsWith(n)) r.add(a);
+        return r;
+    }
+
     private static String shown(String name, String text) {
         int i = text.toLowerCase(java.util.Locale.ROOT).indexOf(name);
         StringBuilder b = new StringBuilder();
@@ -334,7 +352,7 @@ final class TasteLogic {
         java.util.regex.Matcher m;
         if ((m = java.util.regex.Pattern.compile(" (?:vor|älter als) ((?:19|20)\\d\\d) ").matcher(t)).find()) w.years(0, Integer.parseInt(m.group(1)) - 1);
         else if ((m = java.util.regex.Pattern.compile(" (?:ab|seit|nach|neuer als) ((?:19|20)\\d\\d) ").matcher(t)).find()) w.years(Integer.parseInt(m.group(1)), 0);
-        else if ((m = java.util.regex.Pattern.compile(" (19[5-9]0|20[0-2]0)(er|ern|s)? ").matcher(t)).find()) w.from = Integer.parseInt(m.group(1));
+        else if ((m = java.util.regex.Pattern.compile(" (19\\d0|20[0-2]0)(er|ern|s)? ").matcher(t)).find()) w.from = Integer.parseInt(m.group(1));
         else if ((m = java.util.regex.Pattern.compile(" ([5-9]0|00|10|20)(er|ern) ").matcher(t)).find()) w.from = Integer.parseInt(m.group(1)) + (m.group(1).charAt(0) >= '5' ? 1900 : 2000);
         else if ((m = java.util.regex.Pattern.compile(" (19[3-9]\\d|20[0-2]\\d) ").matcher(t)).find()) w.from = w.to = Integer.parseInt(m.group(1));
         else {
@@ -348,16 +366,32 @@ final class TasteLogic {
             String x = name(m.group(2)), fill = m.group(1) + " ";
             boolean film = fill.matches(".* (film|serie|lied|song|titel) .*");
             String have = x.isEmpty() || film ? null : closest(x, libArtists);
+            List<String> part = have != null || x.isEmpty() || film ? new ArrayList<>() : bearing(x, libArtists); // "Beethoven"
             if (have != null) { w.like = have; w.artists.add(have); }
+            else if (!part.isEmpty()) { w.like = part.get(0).split(",")[0]; w.artists.addAll(part); }
             else if (!x.isEmpty() && (film || !fill.matches(".* (in|im|am|beim|auf) .*"))) { w.like = shown(x, text); w.film = film; }
         }
-        String rest = w.like.isEmpty() ? t : t.replace(words(w.like), " "); // "Rock" in the name of X is no genre
+        String rest = w.like.isEmpty() ? t : t.replace(words(w.like), " "); // "Rock" in the name of X is no genre, nor "Punk" in Daft Punk
+        if (w.like.isEmpty()) for (String a : libArtists) { String n = words(a); if (n.length() > 4 && n.trim().contains(" ") && rest.contains(n)) rest = rest.replace(n, " "); }
         for (String[] kin : KIN) {
-            boolean asked = false, no = false;
-            for (String k : kin) { boolean d = denied(rest, k); no |= d; asked |= !d && rest.contains(" " + k + " "); }
-            if (!asked && !no) continue;
-            List<String> into = asked ? w.genres : w.without;
-            for (String g : libGenres) for (String k : kin) if (words(g).contains(" " + k + " ") && !into.contains(g)) into.add(g);
+            boolean no = false;
+            List<String> asked = new ArrayList<>(), own = new ArrayList<>();
+            for (String k : kin) { boolean d = denied(rest, k); no |= d; if (!d && rest.contains(" " + k + " ")) asked.add(k); }
+            if (asked.isEmpty()) { if (no) for (String g : tagged(libGenres, Arrays.asList(kin))) if (!w.without.contains(g)) w.without.add(g); continue; }
+            for (String k : asked) {
+                own.add(k);
+                if (!k.equals("trap") && !k.equals("deutschrap")) for (String[] l : SAME) if (Arrays.asList(l).contains(k)) own.addAll(Arrays.asList(l));
+                String x = k.equals("rnb") || k.equals("r n b") || k.equals("rb") ? "R&B" : shown(k, text);
+                if (!w.said.contains(x)) w.said.add(x);
+            }
+            List<String> hit = tagged(libGenres, own);
+            for (String g : hit.isEmpty() ? tagged(libGenres, Arrays.asList(kin)) : hit) if (!w.genres.contains(g)) w.genres.add(g);
+        }
+        for (String g : libGenres) { // "Synthpop" is "synth pop"
+            String tight = words(g).replace(" ", "");
+            if (!words(g).trim().contains(" ") || tight.length() <= 6 || !rest.contains(" " + tight + " ") || w.without.contains(g)) continue;
+            if (!w.genres.contains(g)) w.genres.add(g);
+            if (!w.said.contains(shown(tight, text))) w.said.add(shown(tight, text));
         }
         for (String g : libGenres) if (words(g).length() > 3 && rest.contains(words(g)) && !w.genres.contains(g) && !w.without.contains(g)) w.genres.add(g);
         if (w.like.isEmpty()) for (String a : libArtists) { String n = words(a); if (n.length() > 4 && t.contains(n)) (denied(t, n.trim()) ? w.without : w.artists).add(a); }
@@ -366,7 +400,7 @@ final class TasteLogic {
             for (String g : libGenres) for (String k : TONGUES[i + 1]) if (words(g).contains(k) && !own.contains(g)) own.add(g);
             List<String> both = new ArrayList<>(own);
             both.retainAll(w.genres);
-            if (w.genres.isEmpty()) w.genres.addAll(own); else if (!both.isEmpty()) w.genres.retainAll(both);
+            if (w.genres.isEmpty()) { w.genres.addAll(own); if (!own.isEmpty()) w.said.add(TONGUES[i][0] + "e Musik"); } else if (!both.isEmpty()) w.genres.retainAll(both);
         }
         if (w.genres.isEmpty() && w.artists.isEmpty()) for (int i = 0; i < MOODS.length; i += 2) {
             boolean asked = false;
@@ -398,6 +432,7 @@ final class TasteLogic {
         if (more && t.matches(".* von (dem|der|denen) .*") && here != null) { r = new Wish(); r.artists.add(here.artist); r.named = true; }
         if (!w.genres.isEmpty() || !w.artists.isEmpty()) {
             r.genres.clear(); r.genres.addAll(w.genres);
+            r.said.clear(); r.said.addAll(w.said);
             r.artists.clear(); r.artists.addAll(w.artists);
             r.like = w.like; r.film = w.film; r.named = w.named; r.mood = w.mood; r.heard = false;
         }
@@ -420,10 +455,22 @@ final class TasteLogic {
 
     /** Plain enough to start at once, without waiting for Gemini. */
     static boolean clear(Wish w, String text) {
-        return !w.empty() && (w.like.isEmpty() || w.has()) && !asks(text) && !text.trim().endsWith("?") && !(w.mood && words(text).matches(".* (ich (hatte|habe|bin|war|fühle)|mir (ist|geht)|mein\\p{L}*) .*"));
+        return !w.empty() && (w.like.isEmpty() || w.has() || w.kin) && !asks(text) && !text.trim().endsWith("?") && !(w.mood && words(text).matches(".* (ich (hatte|habe|bin|war|fühle)|mir (ist|geht)|mein\\p{L}*) .*"));
     }
 
     /** Only what the library really has, in its spelling and the order asked: Gemini's answer is not trusted. */
+    static List<String> kin(List<List<String>> lists, List<String> lib) { // kin() in djlogic.js: near X first, then what several of these share
+        Map<String, Integer> n = new HashMap<>();
+        List<String> far = new ArrayList<>(), all = new ArrayList<>();
+        for (int i = 1; i < lists.size(); i++) for (String a : lists.get(i)) { n.merge(fold(a), 1, Integer::sum); far.add(a); }
+        far.removeIf(x -> n.get(fold(x)) < 2); // one neighbour's neighbour alone is too far away
+        far.sort((x, y) -> n.get(fold(y)) - n.get(fold(x)));
+        if (!lists.isEmpty()) all.addAll(lists.get(0));
+        all.addAll(far);
+        List<String> r = known(all, lib);
+        return r.size() > 24 ? new ArrayList<>(r.subList(0, 24)) : r;
+    }
+
     static List<String> known(List<String> asked, List<String> lib) {
         Map<String, List<String>> by = new HashMap<>();
         for (String g : lib) if (!fold(g).isEmpty()) by.computeIfAbsent(fold(g), k -> new ArrayList<>()).add(g);
@@ -450,13 +497,15 @@ final class TasteLogic {
     /** The queries for a wish, exact first, then looser ones. The first with songs counts, and opening() says what was given up. */
     static List<Integer> steps(Wish w) {
         int a = BY_ARTIST, g = BY_GENRE, y = BY_YEAR, f = BY_HEART, all = parts(w);
-        int[] order = w.named ? new int[] {a | g | y | f, a | y | f, a | y, a | g, a, g | y | f, g | y, g, y, f}
-                : !w.like.isEmpty() ? new int[] {a | y | f, a | y, a, g | y | f, g | y, g | f, g, y | f, y, f}
-                : new int[] {a | y | f, a | y, g | y | f, g | y, a, g | f, g, y | f, y, f}; // Gemini's artists stand for the mood already
+        boolean near = !w.like.isEmpty() && !w.film;
+        int[] order = w.named ? new int[] {a | g | y | f, a | y | f, a | y, a | g, a}
+                : near ? new int[] {a | y | f, a | y, a}
+                : new int[] {a | y | f, a | f, a | y, a, g | y | f, g | f, g | y, g, y | f, y, f}; // Gemini's artists stand for the mood already
+        int must = w.named || near ? 0 : all & (y | f); // a wish is kept or honestly refused, never loosened to just anything
         Set<Integer> r = new LinkedHashSet<>();
         for (int o : order) {
-            if ((o & a) != 0 ? w.artists.isEmpty() : (o & g) != 0 && w.genres.isEmpty()) continue; // else "Rock aus den 80ern" would begin with the years alone
-            if ((o & all) != 0) r.add(o & all);
+            if ((o & a) != 0 ? w.artists.isEmpty() : (o & g) != 0 ? w.genres.isEmpty() : !w.artists.isEmpty() || !w.genres.isEmpty()) continue; // else "Rock aus den 80ern" would begin with the years alone
+            if ((o & all) != 0 && (o & must) == must) r.add(o & all);
         }
         if (r.isEmpty() && !w.without.isEmpty()) r.add(0); // only "kein Rap"
         return new ArrayList<>(r);
@@ -902,14 +951,16 @@ final class TasteLogic {
     }
 
     /** What of a wish a step kept, in words: "Jazz aus den 80ern", "Queen"; "" when only Gemini's artists stand for it. */
+    private static List<String> single(List<String> genres) { List<String> r = new ArrayList<>(); for (String g : genres) if (!g.contains(";") && !g.contains(",")) r.add(g); return r; }
+
     static String kept(Wish w, int step) {
-        List<String> n = (step & BY_ARTIST) != 0 && w.named ? w.artists : (step & BY_GENRE) != 0 && !w.mood ? w.genres : Collections.emptyList();
+        List<String> n = (step & BY_ARTIST) != 0 && w.named ? w.artists : (step & BY_GENRE) != 0 && !w.mood ? !w.said.isEmpty() ? w.said : single(w.genres) : Collections.emptyList();
         String s = String.join(" und ", n.subList(0, Math.min(2, n.size())));
         if ((step & BY_HEART) != 0) s = s.isEmpty() ? "deine Favoriten" : s + " unter deinen Favoriten";
         return (step & BY_YEAR) == 0 ? s : (s.isEmpty() ? "Musik" : s) + " " + time(w);
     }
 
-    private static String time(Wish w) { return w.from % 10 == 0 && w.to == w.from + 9 && w.from >= 1950 ? "aus den " + tens(w.from) + "n" : w.from == w.to ? "aus dem Jahr " + w.from : "aus dieser Zeit"; }
+    private static String time(Wish w) { return w.from % 10 == 0 && w.to == w.from + 9 && w.from >= 1900 ? "aus den " + (w.from < 1950 ? w.from + "er" : tens(w.from)) + "n" : w.from == w.to ? "aus dem Jahr " + w.from : w.from == 1930 ? "von vor " + (w.to + 1) : w.to == 2029 ? "ab " + w.from : "von " + w.from + " bis " + w.to; }
 
     /** What is said before the first block of a wish: how it was understood and, always, what had to give way. `replied` = Gemini said something already. */
     static String opening(Wish w, int step, boolean replied, Bag bag) {
@@ -918,7 +969,7 @@ final class TasteLogic {
         int lost = parts(w) & ~step;
         if (!x.isEmpty() && by) {
             if (w.film) s = bag.of("film", "Das geht für mich in die Richtung von " + x + ".", "Nah an der Stimmung von " + x + ", soweit deine Sammlung das hergibt.");
-            else if (!w.heard) s = bag.of("near", x + ", und dazu Künstler aus derselben Musikrichtung.", "Rund um " + x + ", alles aus derselben Musikrichtung.");
+            else if (!w.heard) s = bag.of("near", "Von " + x + " habe ich das hier.", "Das hier ist meine Auswahl von " + x + ".");
             else if (w.has()) s = bag.of("has", "Rund um " + x + ": was im Klang nah dran ist.", x + " und die, die ähnlich klingen.", "Ich bleibe in der Klangwelt von " + x + ".");
             else s = bag.of("hasnot", x + " habe ich nicht, aber ein paar, die ähnlich klingen.", x + " fehlt in deiner Sammlung. Das hier kommt dem Klang am nächsten.",
                     "Kein " + x + " bei dir, dafür enge Verwandte im Klang.", x + " habe ich nicht. Das hier geht in dieselbe Richtung. " + elsewhere(x));
@@ -1070,10 +1121,16 @@ final class TasteLogic {
 
     /** What the service has to tell about a song, with other words around it every time: its name before, or something personal after. */
     /** Every song is announced by name, also for somebody who does not look at the screen. Always the same words: spoken once, kept for good. */
+    static String bare(String title) {
+        String t = title.replaceAll("(?i)\\s*[(\\[][^)\\]]*(remaster|version|edit|deluxe|live|feat\\.?|ft\\.)[^)\\]]*[)\\]]", "").replaceAll("(?i)\\s+-\\s+([^-]*(remaster|version|edit|deluxe)|live)\\b.*$", "").trim();
+        return t.isEmpty() ? title : t;
+    }
+
+    /** The listener named this very song. */
+    static boolean names(String text, String title) { String n = words(bare(title)); return n.trim().length() > 3 && words(text).contains(n); }
+
     static String intro(DjSong x) {
-        String t = x.title.replaceAll("(?i)\\s*[(\\[][^)\\]]*(remaster|version|edit|deluxe|feat\\.?|ft\\.)[^)\\]]*[)\\]]", "").replaceAll("(?i)\\s+-\\s+[^-]*(remaster|version|edit|deluxe)\\b.*$", "").trim();
-        if (t.isEmpty()) t = x.title;
-        return speakable("Das ist " + t + (x.artist.isEmpty() ? "" : " von " + x.artist) + ".");
+        return speakable("Das ist " + bare(x.title) + (x.artist.isEmpty() ? "" : " von " + x.artist) + ".");
     }
 
     static String framed(String story, DjSong x, long today, Bag bag) {
@@ -1372,10 +1429,11 @@ final class TasteLogic {
             assert w.like.equals("Chris Rea") && w.empty() && steps(w).isEmpty() && !w.named && !clear(w, s) : s + " > " + w.like;
             assert sorry(w, false, bag).startsWith("Chris Rea habe ich nicht") && sorry(w, false, bag).contains("Schlüssel") && !sorry(w, true, bag).contains("Schlüssel");
         }
+        assert kin(Arrays.asList(Arrays.asList("Joe Cocker", "dire straits"), Arrays.asList("Sade", "Queen"), Arrays.asList("Queen", "Dire Straits")), Arrays.asList("Queen", "Sade", "Dire Straits")).equals(Arrays.asList("Dire Straits", "Queen"));
         Answer r = answer(json("art", "musik", "antwort", "Rau und weit.", "vorbild", "Chris Rea", "vorbild_ist_kuenstler", true, "kuenstler", Arrays.asList("Mark Knopfler", "Dire Straits", "Erfundene Band"),
                 "aehnliche", Arrays.asList("J.J. Cale", "sade"), "genres", Arrays.asList("Rock", "blues", "Softrock"), "von", 0, "bis", 0), gs, as);
         assert r.music && r.wish.artists.equals(Arrays.asList("Mark Knopfler", "Dire Straits", "Sade")) && r.wish.genres.equals(Arrays.asList("Rock", "Blues")) : r.wish.artists; // invented names are gone, the order stays
-        assert steps(r.wish).equals(Arrays.asList(BY_ARTIST, BY_GENRE)) && r.wish.rank("Mark Knopfler") > r.wish.rank("Sade");
+        assert steps(r.wish).equals(Arrays.asList(BY_ARTIST)) && r.wish.rank("Mark Knopfler") > r.wish.rank("Sade");
         assert opening(r.wish, BY_ARTIST, true, bag).contains("Chris Rea") && !r.wish.has();
         assert opening(r.wish, BY_GENRE, true, bag).contains("wirklich ähnlich klingt hier auch niemand"); // never "similar" after loosening
 
@@ -1389,7 +1447,7 @@ final class TasteLogic {
         assert w.artists.equals(Arrays.asList("Die Ärzte")) && w.named && clear(w, "spiel die ärtzte");
 
         // moods, occasions, decades, languages, films
-        assert parse("etwas zum Autofahren", gs, as).genres.equals(Arrays.asList("Pop", "Rock")) && parse("was für den Abend", gs, as).genres.contains("Jazz") && parse("was Trauriges", gs, as).genres.contains("Blues");
+        assert parse("etwas zum Autofahren", gs, as).genres.equals(Arrays.asList("Rock")) && parse("was für den Abend", gs, as).genres.contains("Jazz") && parse("was Trauriges", gs, as).genres.contains("Blues");
         assert parse("nur instrumental", gs, as).genres.contains("Ambient") && parse("deutscher Rap", gs, as).genres.equals(Arrays.asList("Deutschrap")) && parse("französische Musik", gs, as).genres.equals(Arrays.asList("Chanson"));
         w = parse("Musik wie in dem Film Drive", gs, as);
         assert w.film && w.like.equals("Drive") && w.genres.equals(Arrays.asList("Soundtrack")) && opening(w, BY_GENRE, false, bag).contains("Zu Drive");
@@ -1400,11 +1458,11 @@ final class TasteLogic {
 
         // loosening: named artist without songs from those years
         w = parse("Queen aus den 2010ern", gs, as);
-        assert w.named && steps(w).equals(Arrays.asList(BY_ARTIST | BY_YEAR, BY_ARTIST, BY_YEAR)) && opening(w, BY_ARTIST, false, bag).contains("Aus den 2010ern habe ich dazu nichts") && !opening(w, 5, false, bag).contains("nichts");
+        assert w.named && steps(w).equals(Arrays.asList(BY_ARTIST | BY_YEAR, BY_ARTIST)) && opening(w, BY_ARTIST, false, bag).contains("Aus den 2010ern habe ich dazu nichts") && !opening(w, 5, false, bag).contains("nichts");
 
         // the next wish builds on the one before
         Wish rock = parse("Rock aus den 80ern", gs, as);
-        assert steps(rock).equals(Arrays.asList(BY_GENRE | BY_YEAR, BY_GENRE, BY_YEAR)) : steps(rock);
+        assert steps(rock).equals(Arrays.asList(BY_GENRE | BY_YEAR)) : steps(rock);
         assert parse("spiel Coldplay", gs, as).like.equals("Coldplay") && parse("spiel was Schönes", gs, as).like.isEmpty();
         w = follow("mehr davon, aber älter", rock, here, gs, as);
         assert w.genres.equals(Arrays.asList("Rock")) && w.from == 1960 && w.to == 1979 : w.from;
