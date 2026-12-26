@@ -53,6 +53,7 @@ sealed class Window : Form {
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr w);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr w, int message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, int flags, IntPtr extra);
 
     public Window() {
         Text = "Fire Free";
@@ -102,6 +103,10 @@ sealed class Window : Form {
         else if (what == "unmini") Mini(false);
         else if (what == "show") { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; }
         else if (what == "disk") Say("disk\n" + new DriveInfo(Path.GetPathRoot(Data)).AvailableFreeSpace);
+        else if (what == "dictate" && ContainsFocus) { // the web view has no speech recognition: Windows' own dictation (Windows key + H) types into the field
+            web.Focus();
+            foreach (int k in new[] {0x5B, 0x48, -0x48, -0x5B}) keybd_event((byte)Math.Abs(k), 0, (Math.Abs(k) == 0x5B ? 1 : 0) | (k < 0 ? 2 : 0), IntPtr.Zero);
+        }
         else if (what == "close") Close();
         else if (what == "update") Renew();
         else if (what == "min") WindowState = FormWindowState.Minimized;
@@ -269,6 +274,8 @@ sealed class Window : Form {
         c.Settings.AreDevToolsEnabled = false;
         c.Settings.IsStatusBarEnabled = false;
         c.Settings.IsZoomControlEnabled = false; // the page has its own size setting
+        c.Settings.IsPinchZoomEnabled = false;
+        c.Settings.IsSwipeNavigationEnabled = false; // a swipe on the music bar or in the player means something else
         c.NavigationStarting += (s, e) => { if (new Uri(e.Uri).Host != Host) e.Cancel = true; }; // this window only ever shows the app
         c.ContentLoading += (s, e) => { Unlink(); Mini(false); }; // a reloaded page asks again; not raised for #-changes
         c.WebMessageReceived += (s, e) => { if (new Uri(e.Source).Host != Host) return; string what = e.TryGetWebMessageAsString(); BeginInvoke((Action)(() => Page(what))); };

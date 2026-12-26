@@ -320,7 +320,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
     private static boolean sameIds(List<JSONObject> a, List<JSONObject> b) {
         if (a.size() != b.size()) return false;
-        for (int i = 0; i < a.size(); i++) if (!a.get(i).optString("Id").equals(b.get(i).optString("Id"))) return false;
+        for (int i = 0; i < a.size(); i++) if (!PhoneMusic.same(a.get(i), b.get(i))) return false;
         return true;
     }
 
@@ -328,7 +328,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         load("m_recent", () -> pack(api.recentAlbums(16)), l -> { boolean same = sameIds(recent, l); recent = l; recentLoaded = true; if (sub == SUB_RECENT && !(same && heroView != null)) fillRecent(); }, () -> { offline = true; recentLoaded = true; if (sub == SUB_RECENT) fillRecent(); });
         load("m_albums", api::allAlbumsJson, l -> { boolean same = sameIds(albums, l); albums = l; albumsLoaded = true; if (same) return; if (sub == SUB_ALBUMS) buildAlbums(); else if (sub == SUB_RECENT && recent.isEmpty()) fillRecent(); }, // only the hero without history uses them
                 () -> { offline = true; albumsLoaded = true; if (sub == SUB_ALBUMS) buildAlbums(); });
-        load("m_lists", () -> pack(withCovers(api.playlists(24))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (sub == SUB_LISTS) buildLists(); else if (sub == SUB_RECENT) fillRecent(1); },
+        load("m_lists", () -> pack(withCovers(api.playlists(PhoneMusic.LISTS_MAX))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (sub == SUB_LISTS) buildLists(); else if (sub == SUB_RECENT) fillRecent(1); },
                 () -> { listsLoaded = true; if (sub == SUB_LISTS) buildLists(); });
         load("m_top", () -> pack(api.topAlbums(10)), l -> { boolean same = sameIds(top, l); top = l; if (!same && sub == SUB_RECENT) fillRecent(3); }, null);
         io.execute(() -> { // newest music videos for the start page (an empty answer = no music videos = no row)
@@ -664,7 +664,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     private void held(View v, JSONObject o) {
         v.setOnLongClickListener(x -> {
             if (o.has("Rule")) MusicExtras.ruleMenu(act, jf, nav, o.optString("Rule"), () -> openTile(o), this::rulesChanged);
-            else AlbumView.tileMenu(act, jf, nav, ap, o);
+            else AlbumView.tileMenu(act, jf, nav, ap, o, this::loadAll);
             return true;
         });
     }

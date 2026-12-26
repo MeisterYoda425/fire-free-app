@@ -133,10 +133,19 @@ const DjPage = {
     const play = icon('pause', 'Pause', () => Music.toggle()), next = icon('next', 'Nächstes Lied', () => Music.next());
     const song = h('div', {className: 'djsong'}, h('button', {className: 'song', title: 'Player öffnen', onclick: () => Music.open(true)}, art, h('span', {}, name, artist)), play, next);
     const wish = h('input', {className: 'field', maxLength: 200, placeholder: 'Sag mir etwas, z. B. Musik mit dem Klang von Chris Rea', ariaLabel: 'Wunsch an den DJ'});
+    // Dictation: quieter music so that he is understood, and what was said goes off by itself after a pause
+    let heard = 0, listening = false;
+    const deaf = () => { clearTimeout(heard); if (listening) { listening = false; mic.classList.remove('on'); if (!Dj.speaking) Dj.fade(1); } };
+    const wait = ms => { clearTimeout(heard); heard = setTimeout(() => { if (wish.value.trim()) form.requestSubmit(); else deaf(); }, ms); };
+    const mic = icon('mic', 'Sprechen', () => { Dj.hush(); wish.value = ''; wish.focus(); listening = true; mic.classList.add('on'); Dj.fade(.16); wait(12000); shell.postMessage('dictate'); });
+    mic.type = 'button'; // otherwise it would send the empty form
+    wish.addEventListener('input', () => { if (listening) wait(2200); });
+    wish.addEventListener('blur', deaf);
+    const form = h('form', {onsubmit: e => { e.preventDefault(); const said = wish.value; wish.value = ''; if (listening) { deaf(); wish.blur(); } if (said.trim()) Dj.wish(said); }}, wish, shell && mic, h('button', {className: 'pill on'}, 'Senden'));
     const voice = pill('', () => { S.djSilent = !S.djSilent; save(); if (S.djSilent) Dj.hush(); sync(); });
     const box = h('section', {className: 'dj'}, h('div', {className: 'djhead'}, h('h1', {}, 'DJ'), title), said, light, song,
-      h('form', {onsubmit: e => { e.preventDefault(); if (wish.value.trim()) Dj.wish(wish.value); wish.value = ''; }}, wish, h('button', {className: 'pill on'}, 'Senden')),
-      h('small', {className: 'mute'}, DEVICE === 'Windows' ? 'Sprechen statt tippen: ins Feld klicken und Windows-Taste + H drücken.' : 'Sprechen statt tippen: die Diktierfunktion deines Geräts benutzen.'),
+      form,
+      h('small', {className: 'mute'}, shell ? 'Das Mikrofon startet das Diktat von Windows.' : DEVICE === 'Windows' ? 'Sprechen statt tippen: ins Feld klicken und Windows-Taste + H drücken.' : 'Sprechen statt tippen: die Diktierfunktion deines Geräts benutzen.'),
       h('div', {className: 'head'}, pill('Mehr davon', () => Dj.again()), pill('Andere Richtung', () => Dj.other(false)), DUCKS && voice, pill('Beenden', () => Dj.stop())));
     let shown = false, was = '', id = '', lastLit = -1;
     const sync = () => {

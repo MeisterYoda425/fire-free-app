@@ -302,7 +302,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         Dpad.Cell c = tile ? tile(act, o, size) : MusicUi.card(act, it, size, Dim.R_CARD, name, sub);
         c.wrap.setPadding(0, Ui.dp(Dim.S2), 0, 0);
         Press.click(c.foc, Focus.SCALE, .94f, () -> open(o));
-        if (AlbumView.kindOf(o) >= 0) c.foc.setOnLongClickListener(x -> { AlbumView.tileMenu(act, jf, nav, ap, o); return true; });
+        if (AlbumView.kindOf(o) >= 0) c.foc.setOnLongClickListener(x -> { AlbumView.tileMenu(act, jf, nav, ap, o, this::load); return true; });
         return c;
     }
 

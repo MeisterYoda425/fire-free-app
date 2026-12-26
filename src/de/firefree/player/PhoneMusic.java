@@ -168,7 +168,12 @@ final class PhoneMusic extends Screen {
         else if (v instanceof PodcastView) ((PodcastView) v).scrollTop();
     }
 
+    private int edits = MusicExtras.listEdits;
+
+    private void listsEdited() { edits = MusicExtras.listEdits; loadLists(false); }
+
     @Override void resume() {
+        if (edits != MusicExtras.listEdits) listsEdited();
         if (sub == SUB_RECENT && recentLoaded && SystemClock.uptimeMillis() - recentAt > 30_000) loadRecent();
     }
 
@@ -288,9 +293,14 @@ final class PhoneMusic extends Screen {
         try { return new JSONObject().put("Items", new JSONArray(l)).toString(); } catch (Exception e) { return "{}"; }
     }
 
+    /** Same entry with the same name and picture: nothing to draw again. */
+    static boolean same(JSONObject x, JSONObject y) {
+        return x.optString("Id").equals(y.optString("Id")) && x.optString("Name").equals(y.optString("Name")) && x.optString("ImageTags").equals(y.optString("ImageTags"));
+    }
+
     private static boolean sameIds(List<JSONObject> x, List<JSONObject> y) {
         if (x.size() != y.size()) return false;
-        for (int i = 0; i < x.size(); i++) if (!x.get(i).optString("Id").equals(y.get(i).optString("Id"))) return false;
+        for (int i = 0; i < x.size(); i++) if (!same(x.get(i), y.get(i))) return false;
         return true;
     }
 
@@ -433,6 +443,7 @@ final class PhoneMusic extends Screen {
                 return artistGrid;
             case SUB_LISTS:
                 listGrid = new GridPane(LIST_SORTS, listSort, k -> { listSort = k; refreshLists(); }, false, false, 1f, this::bindList, o -> a.push(new PhoneAlbum(a, PhoneAlbum.PLAYLIST, o)), 2);
+                listGrid.hold = o -> MusicExtras.playlist(a, jf, null, o, x -> listsEdited());
                 listHead = new LinearLayout(a);
                 listHead.setOrientation(LinearLayout.VERTICAL);
                 listGrid.lv.addHeaderView(listHead, null, false);
@@ -792,6 +803,7 @@ final class PhoneMusic extends Screen {
         final boolean round;
         final Bind binder;
         final Open opener;
+        Open hold; // long press on a card
         AzStrip az;
         List<JSONObject> items = new ArrayList<>();
         char[] letters = new char[0];
@@ -889,6 +901,7 @@ final class PhoneMusic extends Screen {
                         if (c > 0) lp.leftMargin = gapPx;
                         r.addView(cell, lp);
                         PhoneNowPlaying.tap(cell, () -> { if (cell.item != null) opener.open(cell.item); });
+                        if (hold != null) cell.setOnLongClickListener(x -> { if (cell.item != null) hold.open(cell.item); return true; });
                     }
                 }
                 for (int c = 0; c < cols; c++) {

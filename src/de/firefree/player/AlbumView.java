@@ -564,7 +564,7 @@ final class AlbumView extends FrameLayout {
     }
 
     /** OK held on an album / artist / playlist / mix tile (like the phone's library menu): play, shuffle, next, queue. */
-    static void tileMenu(Activity act, Jf jf, Nav nav, AudioPlayer ap, JSONObject o) {
+    static void tileMenu(Activity act, Jf jf, Nav nav, AudioPlayer ap, JSONObject o, Runnable edited) {
         final int kind = kindOf(o);
         if (kind < 0 || nav == null) return;
         final String name = o.optString("Name");
@@ -578,6 +578,7 @@ final class AlbumView extends FrameLayout {
             say(act, "Wird als Nächstes gespielt");
         })));
         rows.add(new Overlays.Row("Zur Warteschlange", null, () -> withTracks(act, jf, o, kind, l -> { ap.addAll(l); say(act, "Zur Warteschlange hinzugefügt"); })));
+        if (kind == PLAYLIST) rows.add(new Overlays.Row("Bearbeiten", null, () -> MusicExtras.playlist(act, jf, nav, o, x -> edited.run())));
         nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
     }
 

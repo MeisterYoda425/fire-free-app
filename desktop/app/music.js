@@ -57,6 +57,7 @@ const Music = {
   volume(el) { return (S.volume ?? 1) * (el.track ? Logic.gain(el.track, opt('gain')) : 1) * this.duck * (el === Karaoke.a ? 1 - Karaoke.mix : Karaoke.on && el === this.a ? Karaoke.mix : 1); },
   level() { for (const e of [...this.els, this.air, Karaoke.a]) e.volume = this.volume(e); },
   loud(v) { S.volume = v; save(); this.level(); },
+  nudge(d) { this.loud(Math.max(0, Math.min(1, (S.volume ?? 1) + d))); for (const x of Object.values(this.ui)) { x.vol.value = S.volume; fillBar(x.vol); } },
   /** Learns: a song that was heard for a while. */
   noted() { if (this.t && !this.t.url && !isBook(this.t) && !this.quiet && this.a.currentTime >= 30) Taste.note(this.t, false); },
   load(el, t, at = 0) {
@@ -199,7 +200,7 @@ const Music = {
     u.bar = h('input', {type: 'range', min: 0, max: (t.RunTimeTicks || 0) / TICKS || 1, step: 'any', value: 0, ariaLabel: 'Position', oninput: () => { this.a.currentTime = +u.bar.value; }});
     u.now = h('span', {className: 'time'}, '0:00'); u.len = h('span', {className: 'time'}, Logic.time((t.RunTimeTicks || 0) / TICKS));
     u.vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: S.volume ?? 1, ariaLabel: 'Lautstärke', oninput: () => { this.loud(+u.vol.value); for (const x of Object.values(this.ui)) { x.vol.value = S.volume; fillBar(x.vol); } }});
-    fillBar(u.vol);
+    fillBar(u.vol); u.vol.addEventListener('wheel', e => { e.preventDefault(); this.nudge(e.deltaY < 0 ? .05 : -.05); }, {passive: false});
     u.keys = live(t) ? [u.play] : isPod(t) ? [icon('back10', '30 Sekunden zurück', () => this.back()), u.play, icon('fwd10', '30 Sekunden vor', () => this.next()), h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.tempo()}, String(Podcasts.data.rate).replace('.', ',') + '×')] : [!book && sw(this.smart ? 'smart' : 'shuffle', this.smart ? 'Smart Shuffle' : 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
       !book && sw(S.repeat === 'one' ? 'one' : 'repeat', 'Wiederholen', S.repeat, () => this.repeat())].filter(Boolean);
     return u;
@@ -209,7 +210,7 @@ const Music = {
     const t = this.t, box = document.getElementById('mini'), u = this.controls('mini');
     box.hidden = false; document.body.classList.add('music');
     box.replaceChildren(h('button', {className: 'song', ariaLabel: 'Läuft gerade öffnen', onclick: () => Dj.s && Dj.s.started ? Dj.open() : this.open(true)}, img(cover(t, 96)), h('span', {}, h('b', {}, t.Name), h('small', {}, by(t)))),
-      ...u.keys, ...(live(t) ? [h('span', {className: 'grow mute'}, 'Live')] : [u.now, u.bar, u.len]), u.vol, ...(shell ? [icon('pip', 'Mini-Player', () => Small.open())] : []), icon('more', 'Mehr', () => this.menu()));
+      h('div', {className: 'mid'}, h('div', {className: 'keys'}, ...u.keys), live(t) ? h('small', {}, 'Live') : h('div', {className: 'line'}, u.now, u.bar, u.len)), h('div', {className: 'end'}, u.vol, ...(shell ? [icon('pip', 'Mini-Player', () => Small.open())] : []), icon('more', 'Mehr', () => this.menu())));
     box.oncontextmenu = e => { e.preventDefault(); this.menu(); };
     this.drawNow();
   },
@@ -243,7 +244,7 @@ const Music = {
       : view === 'Visualizer' ? visual()
       : view === 'Lesezeichen' ? h('div', {className: 'queue'}, ...(marks(t).length ? marks(t).map(m => h('div', {className: 'track'}, h('button', {className: 'hit', onclick: () => { this.a.currentTime = m; }}, h('span', {className: 'tt'}, h('b', {}, chapterAt(t, m)), h('small', {}, Logic.time(m)))), icon('close', 'Lesezeichen löschen', () => { S.marks[t.Id] = marks(t).filter(x => x !== m); save(); this.drawNow(); }))) : [h('small', {}, 'Noch keine Lesezeichen.')]))
       : view === 'Kapitel' ? h('div', {className: 'queue'}, ...(t.Chapters || []).map((c, k) => h('button', {className: 'track hit', onclick: () => { this.a.currentTime = c.StartPositionTicks / TICKS; }}, h('span', {className: 'n'}, k + 1), h('span', {className: 'tt'}, h('b', {}, c.Name || 'Kapitel ' + (k + 1))), h('span', {className: 'time'}, Logic.time(c.StartPositionTicks / TICKS)))))
-      : view && h('div', {className: 'queue'}, ...this.list.slice(this.pos + 1, this.pos + 60).map((x, k) => this.queued(x, this.pos + 1 + k)), h('small', {}, S.repeat ? 'Danach: von vorn' : opt('similar') ? 'Danach: ähnliche Titel' : 'Danach: Ende'));
+      : view && h('div', {className: 'queue'}, ...this.list.slice(this.pos + 1, this.pos + 300).map((x, k) => this.queued(x, this.pos + 1 + k)), h('small', {}, S.repeat ? 'Danach: von vorn' : opt('similar') ? 'Danach: ähnliche Titel' : 'Danach: Ende'));
     if (!t.url && !book && lines.length) Karaoke.look(t);
     box.className = view ? '' : 'alone';
     box.replaceChildren(...[glow, icon('down', 'Schließen', () => this.open(false)),
@@ -251,7 +252,7 @@ const Music = {
         h('div', {className: 'what'}, h('div', {}, h('h2', {}, t.Name), h('p', {}, ...(t.ArtistItems && t.ArtistItems.length ? t.ArtistItems.flatMap((x, k) => [k ? ', ' : '', link(x.Id, x.Name)]) : [by(t)]), t.Album && ' · ', t.Album && link(t.AlbumId, t.Album))), !t.url && liked(t), icon('more', 'Mehr', () => this.menu())),
         !live(t) && h('div', {className: 'pos'}, u.bar, u.now, u.len), h('div', {className: 'keys'}, ...u.keys), h('div', {className: 'loud'}, svg('quiet'), u.vol, svg('loud'))),
       view && h('div', {className: 'side'}, h('div', {className: 'head'}, ...views.map(v => pill(v, () => { this.view = v; this.drawNow(); }, v === view)), h('span', {className: 'grow'}),
-        view === 'Liedtext' && lines.length > 0 && Karaoke.button(), view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Lesezeichen' && pill('Hier setzen', () => { const m = Math.floor(this.a.currentTime); if (marks(t).some(x => Math.abs(x - m) < 3)) return toast('Hier ist schon eins.'); S.marks = {...S.marks, [t.Id]: [...marks(t), m].sort((a, b) => a - b)}; save(); this.drawNow(); }, null, 'plus'), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), view === 'Liedtext' && Karaoke.slider(), side)].filter(Boolean));
+        view === 'Liedtext' && lines.length > 0 && Karaoke.button(), view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Lesezeichen' && pill('Hier setzen', () => { const m = Math.floor(this.a.currentTime); if (marks(t).some(x => Math.abs(x - m) < 3)) return toast('Hier ist schon eins.'); S.marks = {...S.marks, [t.Id]: [...marks(t), m].sort((a, b) => a - b)}; save(); this.drawNow(); }, null, 'plus'), view === 'Als Nächstes' && this.list.some(x => !x.url) && pill('Als Playlist speichern', () => toPlaylist(this.list.filter(x => !x.url).map(x => x.Id)), null, 'plus'), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), view === 'Liedtext' && Karaoke.slider(), side)].filter(Boolean));
     if (box.querySelector('.queue')) box.querySelector('.queue').scrollTop = top;
     this.time();
   },

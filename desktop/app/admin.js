@@ -383,6 +383,23 @@ const Admin = (() => {
       const list = (title, total, l, type) => box(`${title} · zusammen ${bytes(total)}`, l.filter(x => !gone.has(x.id)).map(x => item(x.name + (x.jahr ? ` (${x.jahr})` : ''), [x.folgen && x.folgen + ' Folgen', seen(x)].filter(Boolean).join(' · '), bytes(x.bytes), () => entry(x, type, 'platz'))));
       return [again2('platz', r), list('Filme', r.filme_bytes, r.filme, 'Movie'), list('Serien', r.serien_bytes, r.serien, 'Series')];
     },
+    /** The switches of our own service; what changes files asks twice, as on its status page. */
+    async service() {
+      const r = await Ext.json('/api/einstellungen').catch(e => e.status === 404 ? {old: true} : null);
+      if (!r || r.old) return [note(r ? 'Der Dienst auf dem Server ist zu alt dafür. Nach seinem nächsten Update stehen die Schalter hier.' : 'Der Dienst antwortet nicht.', r ? '' : 'bad')];
+      const groups = {}, name = f => f.name.replace(/^· /, '');
+      const set = async (f, wert, bestaetigt) => {
+        try { toast((await Ext.json('/api/einstellungen', {method: 'POST', body: {id: f.key, wert, bestaetigt}})).text); }
+        catch (e) { if (e.status === 428) return ask(name(f), e.text, 'Einschalten', () => set(f, wert, true)); toast(e.text || 'Das hat nicht geklappt.'); }
+        reload();
+      };
+      for (const f of r.funktionen) {
+        const s = select(f.wert, f.art === 'p' ? [['aus', 'Aus'], ['probelauf', 'Probelauf'], ['an', 'An']] : [['aus', 'Aus'], ['an', 'An']], v => { s.value = f.wert; set(f, v); });
+        s.disabled = f.fest;
+        (groups[f.gruppe] = groups[f.gruppe] || []).push(h('label', {className: 'set'}, h('span', {}, name(f), h('small', {}, [f.hilfe, f.fest && 'Auf dem Server fest eingestellt.', f.spaeter && 'Gilt ab dem nächsten Durchlauf.'].filter(Boolean).join(' '))), s));
+      }
+      return [note('Diese Schalter steuern den Dienst neben Jellyfin. „Probelauf“ ändert keine Dateien, sondern schreibt nur ins Protokoll, was er tun würde.'), ...Object.entries(groups).map(([g, l]) => box(g, l))];
+    },
     async check() {
       const r = await report('check');
       if (!r.status) return r;
@@ -505,9 +522,9 @@ const Admin = (() => {
         POWER('Server herunterfahren', ['Der Server muss danach von Hand wieder gestartet werden', 'Der Server geht aus und ist erst wieder erreichbar, wenn du ihn selbst startest. Laufende Wiedergaben aller Nutzer brechen ab.'], 'Herunterfahren', '/System/Shutdown', 'Server fährt herunter …'))];
     },
   };
-  const EXTRA = ['space', 'check'], shown = t => extra || !EXTRA.includes(t); // only with the server's own service
-  const GROUPS = {content: ['Inhalte', ['libs', 'stats', 'space', 'check']], people: ['Nutzer & Geräte', ['users', 'devices', 'sessions']], plugins: ['Plugins', ['plugins', 'catalog', 'repos']], settings: ['Einstellungen', ['cfg', 'enc', 'net', 'keys', 'backups']], care: ['Wartung', ['tasks', 'logs', 'activity', 'power']]};
-  const NAMES = {libs: 'Bibliotheken', stats: 'Statistik', space: 'Platz schaffen', check: 'Bibliotheks-Check', users: 'Benutzer', devices: 'Geräte', sessions: 'Sitzungen', plugins: 'Installiert', catalog: 'Katalog', repos: 'Repositories', cfg: 'Allgemein', enc: 'Wiedergabe', net: 'Netzwerk', keys: 'API-Schlüssel', backups: 'Backups', tasks: 'Aufgaben', logs: 'Protokolle', activity: 'Aktivität', power: 'Neustart'};
+  const EXTRA = ['space', 'check', 'service'], shown = t => extra || !EXTRA.includes(t); // only with the server's own service
+  const GROUPS = {content: ['Inhalte', ['libs', 'stats', 'space', 'check']], people: ['Nutzer & Geräte', ['users', 'devices', 'sessions']], plugins: ['Plugins', ['plugins', 'catalog', 'repos']], settings: ['Einstellungen', ['cfg', 'enc', 'net', 'service', 'keys', 'backups']], care: ['Wartung', ['tasks', 'logs', 'activity', 'power']]};
+  const NAMES = {libs: 'Bibliotheken', stats: 'Statistik', space: 'Platz schaffen', check: 'Bibliotheks-Check', users: 'Benutzer', devices: 'Geräte', sessions: 'Sitzungen', plugins: 'Installiert', catalog: 'Katalog', repos: 'Repositories', cfg: 'Allgemein', enc: 'Wiedergabe', net: 'Netzwerk', service: 'Fire-Free-Dienst', keys: 'API-Schlüssel', backups: 'Backups', tasks: 'Aufgaben', logs: 'Protokolle', activity: 'Aktivität', power: 'Neustart'};
   const ALONE = {policy: ['Rechte', 'people'], lib: ['Bibliothek', 'content']};
 
   async function page(name, arg) {
@@ -545,16 +562,29 @@ const Admin = (() => {
     if (!l) return;
     const again = () => { d.close(); route(); pictures(i); };
     const own = t => h('input', {type: 'file', accept: 'image/jpeg,image/png,image/webp', onchange() {
-      const f = this.files[0], r = new FileReader();
+      const f = this.files[0];
       if (!f || f.size > 20 << 20) return f && toast('Bitte ein Bild bis 20 MB wählen.');
-      r.onload = () => fetch(S.server + at + t, {method: 'POST', headers: {Authorization: auth(), 'Content-Type': f.type}, body: r.result.split(',')[1]}).then(x => { if (!x.ok) throw 0; toast('Bild gespeichert'); again(); }).catch(() => toast('Das Bild wurde nicht angenommen.'));
-      r.readAsDataURL(f);
+      send(at + t, f, again);
     }}).click();
-    const d = panel('Bilder', h('p', {}, i.Name), h('div', {className: 'rows pics'}, ...Object.entries(TYPES).map(([t, n]) => {
+    const list = i.Type === 'Playlist', d = panel('Bilder', h('p', {}, i.Name), h('div', {className: 'rows pics'}, ...Object.entries(list ? {Primary: 'Bild'} : TYPES).map(([t, n]) => {
       const of = l.filter(x => x.ImageType === t), x = of[0];
-      return item(n, x ? `${x.Width} × ${x.Height}` + (of.length > 1 ? ` · ${of.length} Bilder` : '') : 'Keins vorhanden', x ? img(`${S.server}${at}${t}?maxHeight=180&quality=85&tag=${x.ImageTag}`) : '', () => menu(n, i.Name, [['Im Internet suchen', () => search(i, t, again)], ['Eigenes Bild wählen', () => own(t)],
-        x && [of.length > 1 ? 'Erstes Bild löschen' : 'Löschen', () => ask('Bild löschen?', n + ' wird vom Server entfernt.', 'Löschen', () => act('DELETE', at + t + (t === 'Backdrop' ? '/0' : ''), 'Gelöscht', again)), 'bad']]));
+      return item(n, x ? `${x.Width} × ${x.Height}` + (of.length > 1 ? ` · ${of.length} Bilder` : '') : 'Keins vorhanden', x ? img(`${S.server}${at}${t}?maxHeight=180&quality=85&tag=${x.ImageTag}`) : '', () => menu(n, i.Name, [list ? ['Cover aus der Playlist', () => covers(i, again)] : ['Im Internet suchen', () => search(i, t, again)], ['Eigenes Bild wählen', () => own(t)],
+        x && [list ? 'Automatisch aus den Covern' : of.length > 1 ? 'Erstes Bild löschen' : 'Löschen', () => ask('Bild löschen?', n + ' wird vom Server entfernt.', 'Löschen', () => act('DELETE', at + t + (t === 'Backdrop' ? '/0' : ''), 'Gelöscht', again)), 'bad']]));
     })));
+  }
+  /** Stores a picture on the server, which wants it as base64. */
+  function send(path, blob, done) {
+    const r = new FileReader();
+    r.onload = () => fetch(S.server + path, {method: 'POST', headers: {Authorization: auth(), 'Content-Type': blob.type}, body: r.result.split(',')[1]}).then(x => { if (!x.ok) throw 0; toast('Bild gespeichert'); done(); }).catch(() => toast('Das Bild wurde nicht angenommen.'));
+    r.readAsDataURL(blob);
+  }
+  /** One of the album covers of a playlist becomes its picture. */
+  async function covers(i, again) {
+    const box = h('div', {className: 'found Primary'}, note('Lädt …')), d = panel('Cover wählen', box), l = await tracksOf(i).catch(() => []);
+    d.classList.add('folgen');
+    const by = new Map(l.filter(t => t.AlbumId && t.AlbumPrimaryImageTag).map(t => [t.AlbumId, t]));
+    box.replaceChildren(...by.size ? [...by.values()].map(t => h('button', {title: 'Übernehmen', onclick: () => fetch(pic(t.AlbumId, 'Primary', t.AlbumPrimaryImageTag, 1000)).then(x => { if (!x.ok) throw 0; return x.blob(); })
+      .then(b => send(`/Items/${i.Id}/Images/Primary`, b, () => { d.close(); again(); })).catch(() => toast('Das Cover ließ sich nicht laden.'))}, img(cover(t, 300)), h('small', {}, t.Album || t.Name))) : [note('Keine Cover gefunden.')]);
   }
   // small versions, straight from the provider (no token goes there)
   const small = (thumb, url) => /^https:/.test(thumb || '') ? thumb : url.replace('image.tmdb.org/t/p/original/', 'image.tmdb.org/t/p/w342/');
@@ -583,5 +613,5 @@ const Admin = (() => {
     go();
   }
 
-  return {allowed, edit, page, reset: () => { admin = stat = null; }};
+  return {allowed, edit, pictures, page, reset: () => { admin = stat = null; }};
 })();

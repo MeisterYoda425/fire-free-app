@@ -7,10 +7,11 @@ function h(tag, props, ...kids) {
   return e;
 }
 const ICONS = {save: 'M11 3h2v10l3.500-3.500L18 11l-6 6-6-6 1.500-1.500L11 13zM4 19h16v2H4z', marks: 'M6 3h12v18l-6-4.5L6 21zM8 5v12l4-3 4 3V5z', audio: 'M4 10v4h2v-4zM8 6v12h2V6zM12 3v18h2V3zM16 7v10h2V7zM20 10v4h2v-4z', subs: 'M3 4h18v16H3zM5 6v12h14V6zM7 11h4v2H7zM13 11h4v2h-4zM7 14h7v2H7zM16 14h1v2h-1z', play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', next: 'M5 4v16l10-8zM17 4h3v16h-3z', prev: 'M19 4v16L9 12zM4 4h3v16H4z', back: 'M15 4l-8 8 8 8 2-2-6-6 6-6z', down: 'M4 9l8 8 8-8-2-2-6 6-6-6z',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.900V21h-2v-3.100A7 7 0 0 1 5 11z',
   search: 'M10 3a7 7 0 1 0 4.2 12.6L19.6 21 21 19.6l-5.4-5.4A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z', full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   smart: 'M12 0l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM16 7l5 3-5 3v-2h-2l-7 9H3v-2h3l7-9h3zM3 9h4l2 2-1.500 2L6 11H3zM16 15l5 3-5 4v-3h-3l-2.500-2 1.500-2L14 17h2z', shuffle: 'M16 4l5 4-5 4V9h-2l-7 9H3v-2h3l7-9h3zM3 6h4l3 3-1.500 2L6 8H3zM16 12l5 4-5 4v-3h-3l-2.500-2.500 1.500-2L14 15h2z', heart: 'M12 21C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 12 19 15 12 21z', check: 'M9 19l-6-6 2-2 4 4L19 5l2 2z',
   back10: 'M11 5V1L5 6l6 5V7a6 6 0 1 1-6 6H3a8 8 0 1 0 8-8z', fwd10: 'M13 5V1l6 5-6 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z', fwd: 'M9 4l8 8-8 8-2-2 6-6-6-6z',
-  gear: 'M10 2h4l.6 2.700 1.900.8 2.400-1.500 2.800 2.800-1.500 2.400.8 1.900L22 10v4l-2.700.6-.8 1.900 1.500 2.400-2.800 2.800-2.400-1.500-1.900.8L14 22h-4l-.6-2.700-1.900-.8-2.400 1.500-2.800-2.800 1.500-2.400-.8-1.900L2 14v-4l2.700-.6.8-1.900L4 5.100l2.800-2.800 2.400 1.500 1.900-.8zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', minus: 'M4 11h16v2H4z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 10.500h2V17h-2zM11 7h2v2h-2z',
+  gear: 'M10.06 4.76L10.35 2.14L13.65 2.14L13.94 4.76L15.75 5.5L17.81 3.86L20.14 6.19L18.5 8.25L19.24 10.06L21.86 10.35L21.86 13.65L19.24 13.94L18.5 15.75L20.14 17.81L17.81 20.14L15.75 18.5L13.94 19.24L13.65 21.86L10.35 21.86L10.06 19.24L8.25 18.5L6.19 20.14L3.86 17.81L5.5 15.75L4.76 13.94L2.14 13.65L2.14 10.35L4.76 10.06L5.5 8.25L3.86 6.19L6.19 3.86L8.25 5.5zM7.97 7.46L6.32 6.14L6.14 6.32L7.46 7.97L5.94 11.64L3.84 11.87L3.84 12.13L5.94 12.36L7.46 16.03L6.14 17.68L6.32 17.86L7.97 16.54L11.64 18.06L11.87 20.16L12.13 20.16L12.36 18.06L16.03 16.54L17.68 17.86L17.86 17.68L16.54 16.03L18.06 12.36L20.16 12.13L20.16 11.87L18.06 11.64L16.54 7.97L17.86 6.32L17.68 6.14L16.03 7.46L12.36 5.94L12.13 3.84L11.87 3.84L11.64 5.94zM12 8.400a3.600 3.600 0 1 0 0 7.200 3.600 3.600 0 0 0 0-7.200zm0 1.700a1.900 1.900 0 1 1 0 3.800 1.900 1.900 0 0 1 0-3.800z', minus: 'M4 11h16v2H4z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 10.500h2V17h-2zM11 7h2v2h-2z',
   quiet: 'M4 9v6h4l5 5V4L8 9z', loud: 'M3 9v6h4l5 5V4L7 9zM14 8a5 5 0 0 1 0 8zM14 3.500a9 9 0 0 1 0 17v-2.200a7 7 0 0 0 0-12.600z',
   up: 'M6 14.600l6-6 6 6 1.400-1.400L12 5.800l-7.400 7.400z', list: 'M4 6h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zM4 16h2v2H4zm4 0h12v2H8z', pip: 'M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z',
   more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', repeat: 'M17 2l5 4-5 4V7H6v4H4V7a2 2 0 0 1 2-2h11zM7 14v3h11v-4h2v4a2 2 0 0 1-2 2H7v3l-5-4z', one: 'M17 2l5 4-5 4V7H6v4H4V7a2 2 0 0 1 2-2h11zM7 14v3h11v-4h2v4a2 2 0 0 1-2 2H7v3l-5-4zM11 9h2v6h-1.500v-4H10v-1z', cast: 'M3 5h18v14h-7v-2h5V7H5v3H3zM3 18a2 2 0 0 1 2 2H3zm0-4a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4z', clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM11 7h2v4.500l3.500 2-1 1.700L11 12.700z',
@@ -30,7 +31,7 @@ function toast(s, sign) { const t = document.getElementById('toast'); t.replaceC
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.5.3', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.5.4', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
@@ -64,7 +65,7 @@ const cover = (i, n = 480) => i.image ? i.image : i.AlbumPrimaryImageTag ? pic(i
 const backdrop = i => (i.BackdropImageTags || []).length ? pic(i.Id, 'Backdrop', i.BackdropImageTags[0], 1080) : pic(i.ParentBackdropItemId, 'Backdrop', (i.ParentBackdropImageTags || [])[0], 1080);
 const scene = i => i.Type === 'Episode' ? pic(i.ParentThumbItemId, 'Thumb', i.ParentThumbImageTag, 320) || pic(i.ParentBackdropItemId, 'Backdrop', (i.ParentBackdropImageTags || [])[0], 320) || wide(i) : wide(i); // the show, not a random frame
 const wide = i => i.Type === 'Episode' ? pic(i.Id, 'Primary', (i.ImageTags || {}).Primary, 320) || backdrop(i) : pic(i.Id, 'Thumb', (i.ImageTags || {}).Thumb, 320) || backdrop(i);
-const img = src => src ? h('img', {src, alt: '', loading: 'lazy', decoding: 'async', onerror() { this.style.visibility = 'hidden'; }}) : h('span', {className: 'noimg'});
+const img = src => src ? h('img', {src, alt: '', loading: 'lazy', decoding: 'async', onload() { this.classList.add('in'); }, onerror() { this.style.visibility = 'hidden'; }}) : h('span', {className: 'noimg'});
 
 // ------------------------------------------------------------------ cards, rows, lists
 const at = i => ((i.UserData || {}).PlaybackPositionTicks || 0) / TICKS;
@@ -91,6 +92,17 @@ function row(title, list, shape) {
   return h('section', {className: 'row'}, h('div', {className: 'row-head'}, h('h2', {}, title), icon('back', 'Zurückblättern', () => by(-1)), icon('fwd', 'Weiterblättern', () => by(1))), s);
 }
 
+// What a page looks like before its content is there: grey shapes in the places of the later ones
+const bones = {
+  hero: () => h('div', {className: 'hero bone', ariaHidden: 'true'}, h('div', {}, ...['title', 'line short', 'line', 'line', 'line mid'].map(c => h('i', {className: c})), h('div', {className: 'head'}, h('i', {className: 'btn'}), h('i', {className: 'dot'}), h('i', {className: 'dot'})))),
+  cards: (shape, n) => Array.from({length: n}, () => h('span', {className: 'card ' + shape}, h('span', {className: 'pic'}))),
+  row: (title, shape) => h('section', {className: 'row bone', ariaHidden: 'true'}, h('div', {className: 'row-head'}, h('h2', {}, title)), h('div', {className: 'scroll'}, ...bones.cards(shape, 14))),
+  grid: shape => h('div', {className: 'grid bone ' + shape, ariaHidden: 'true'}, ...bones.cards(shape, 36)),
+  /** For a page by its name; the wheel for everything without a fixed shape. */
+  page: (name, arg) => name === 'list' ? [h('div', {className: 'head'}, h('h1', {}, arg === 'Series' ? 'Serien' : arg === 'BoxSet' ? 'Sammlungen' : 'Filme')), bones.grid('poster')] : name === 'item' ? [bones.hero()] : [h('div', {className: 'spin late'})],
+};
+const troubled = e => h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, e.status ? e.message : S.server), pill('Erneut versuchen', route, true), Offline.map.size > 0 && pill('Offline-Musik', () => { location.hash = '#/music/Offline'; }), Films.map.size > 0 && pill('Downloads', () => { location.hash = '#/downloads'; }));
+
 /** Long lists: 120 cards at a time, more when the end comes into view. */
 function grid(list, shape, tap) {
   const g = h('div', {className: 'grid ' + shape}), end = h('div');
@@ -102,8 +114,10 @@ function grid(list, shape, tap) {
 }
 /** One song; `extra`: more menu entries, `only`: nothing but those. */
 function trackRow(t, onclick, n, extra, only) {
-  const more = () => menu(t.Name, (t.Artists || []).join(', '), [...(only ? [] : trackActions(t)), ...(extra || [])]);
-  return h('div', {className: 'track', oncontextmenu: e => { e.preventDefault(); more(); }}, h('button', {className: 'hit', onclick}, n != null ? h('span', {className: 'n'}, n) : img(cover(t, 80)), h('span', {className: 'tt'}, h('b', {}, t.Name), h('small', {}, by(t))), t.RunTimeTicks > 0 && h('span', {className: 'time'}, Logic.time(t.RunTimeTicks / TICKS))), icon('more', 'Mehr zu ' + t.Name, more));
+  const more = () => menu(t.Name, (t.Artists || []).join(', '), [...(only ? [] : [...trackActions(t), ['Auswählen', () => Picked.toggle(row)]]), ...(extra || [])]);
+  const row = h('div', {className: 'track', oncontextmenu: e => { e.preventDefault(); more(); }}, h('button', {className: 'hit', onclick: e => { if (only || !Picked.click(row, e)) onclick(e); }}, n != null ? h('span', {className: 'n'}, n) : img(cover(t, 80)), h('span', {className: 'tt'}, h('b', {}, t.Name), h('small', {}, by(t))), t.RunTimeTicks > 0 && h('span', {className: 'time'}, Logic.time(t.RunTimeTicks / TICKS))), icon('more', 'Mehr zu ' + t.Name, more));
+  if (!only) row.song = t;
+  return row;
 }
 const freeLine = i => [i.stand, i.von, i.file ? i.album : i.jahr, i.dauer, i.art, i.format, i.mb > 0 && (i.file ? '' : 'bis ') + (i.mb >= 1000 ? (i.mb / 1000).toFixed(1).replace('.', ',') + ' GB' : i.mb + ' MB')].filter(Boolean).join(' · ');
 /** Free, legal music of the Internet Archive; the service on the server checks the licence again and loads it. */
@@ -216,11 +230,12 @@ const quick = () => enter('Quick Connect', {note: 'Gib den 6-stelligen Code ein,
 const byName = 'sortBy=SortName', SORT = {Name: byName, Neu: 'sortBy=DateCreated&sortOrder=Descending', Bewertung: 'sortBy=CommunityRating&sortOrder=Descending'};
 const pages = {
   async music(tab, sort = 'Name') {
-    const tabs = ['Für dich', 'Alben', 'Künstler', 'Playlists', 'Genres', 'Musikvideos', 'Hörbücher', 'Radio', ...(shell ? ['Podcasts'] : []), 'Offline'], scope = tab === 'Offline' || tab === 'Podcasts' ? '' : await musicScope();
+    const tabs = ['Für dich', 'Lieder', 'Alben', 'Künstler', 'Playlists', 'Genres', 'Musikvideos', 'Hörbücher', 'Radio', ...(shell ? ['Podcasts'] : []), 'Offline'], scope = tab === 'Offline' || tab === 'Podcasts' ? '' : await musicScope();
     tab = tabs.includes(tab) ? tab : tabs[0];
     const go = (...p) => { location.hash = '#/music/' + p.map(encodeURIComponent).join('/'); }, all = async () => { const l = await songs('sortBy=Random&limit=300', scope).catch(() => null); l ? Music.start(l, 0, true) : toast('Der Server antwortet nicht.'); };
     const frame = (n, ...el) => [h('div', {className: 'head'}, h('h1', {}, 'Musik'), h('small', {}, n || ''), ...tabs.map(k => pill(k, () => go(k), k === tab))), ...el.flat()];
     if (tab === 'Offline') return frame(Offline.map.size, Offline.page());
+    if (tab === 'Lieder') return frame(0, await songPage(scope));
     if (tab === 'Radio') return frame(0, radioPage());
     if (tab === 'Podcasts') return frame(0, Podcasts.tab());
     if (tab === 'Für dich') {
@@ -413,7 +428,7 @@ function heroBox(i, buttons) {
 }
 /** Many logos carry an empty border: cut it off, so they line up with the text below. */
 function trim() {
-  this.onload = null;
+  this.onload = null; this.classList.add('in');
   const c = h('canvas', {width: this.naturalWidth, height: this.naturalHeight}), g = c.getContext('2d', {willReadFrequently: true}), {width: w, height: t} = c;
   if (!w || !t) return;
   g.drawImage(this, 0, 0);
@@ -560,14 +575,14 @@ async function route() {
     h('a', {className: 'round', href: '#/settings', title: 'Einstellungen', ariaLabel: 'Einstellungen'}, svg('gear')), ...me()] : []));
   if (!signed) { page.replaceChildren(login()); return; }
   const old = page.dataset.at === location.hash ? scrollY : 0;
-  if (!old) page.replaceChildren(h('div', {className: 'spin'}));
+  if (!old && name !== 'home') page.replaceChildren(...bones.page(name, arg[0]));
   try {
     const el = await (Object.hasOwn(pages, name) && typeof pages[name] === 'function' ? pages[name] : pages.home)(...arg);
     if (g !== turn) return;
     page.replaceChildren(...el.filter(Boolean)); page.dataset.at = location.hash; scrollTo(0, old);
     if (arrowed && !page.contains(document.activeElement) && !document.getElementById('top').contains(document.activeElement)) { const l = targets(page), o = spots[location.hash] || {n: 0}, x = o.t && l.find(y => y.textContent === o.t) || l[o.n] || l[0]; if (x) hop(x, o.n > 0); }
   } catch (e) {
-    if (g === turn && S.token) page.replaceChildren(h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, e.status ? e.message : S.server), pill('Erneut versuchen', route, true), Offline.map.size > 0 && pill('Offline-Musik', () => { location.hash = '#/music/Offline'; }), Films.map.size > 0 && pill('Downloads', () => { location.hash = '#/downloads'; })));
+    if (g === turn && S.token) page.replaceChildren(troubled(e));
   }
 }
 addEventListener('scroll', () => document.body.classList.toggle('down', scrollY > 60), {passive: true});
@@ -575,7 +590,19 @@ addEventListener('hashchange', () => { if (Video.v) Video.close(); else route();
 addEventListener('pagehide', () => { if (Video.src) fetch(S.server + '/Sessions/Playing/Stopped', {method: 'POST', keepalive: true, headers: {Authorization: auth(), 'Content-Type': 'application/json'}, body: JSON.stringify(Video.state())}); });
 // ---- arrow keys: from card to card, as with a remote control
 let arrowed = false; const spots = {}; // spots: where the cursor was on a page, for the way back
-addEventListener('pointerdown', () => { arrowed = false; });
+addEventListener('pointerdown', e => { arrowed = false; document.body.classList.toggle('touch', e.pointerType === 'touch'); }, true);
+const touched = () => document.body.classList.contains('touch'); // the last thing used was a finger, not the mouse
+/** Swipes on an element: {left, right, up, down}; sliders and lists that scroll sideways keep their own. */
+function swipe(el, to) {
+  let from = null;
+  el.addEventListener('touchstart', e => { from = e.touches.length === 1 && !e.target.closest('input,.queue,.lyrics,.scroll') ? e.touches[0] : null; }, {passive: true});
+  el.addEventListener('touchend', e => {
+    if (!from) return;
+    const t = e.changedTouches[0], x = t.clientX - from.clientX, y = t.clientY - from.clientY, far = Math.max(Math.abs(x), Math.abs(y)); from = null;
+    const run = far > 60 && (Math.abs(x) > Math.abs(y) * 1.5 ? x < 0 ? to.left : to.right : Math.abs(y) > Math.abs(x) * 1.5 ? y < 0 ? to.up : to.down : null);
+    if (run) { e.preventDefault(); run(); }
+  });
+}
 const targets = z => [...z.querySelectorAll('button,a[href],input,select,textarea')].filter(x => !x.disabled && x.tabIndex >= 0 && !x.closest('.row-head,[inert]') && x.getClientRects().length && getComputedStyle(x).visibility !== 'hidden');
 function hop(x, up) {
   arrowed = true; x.focus({preventScroll: true}); x.scrollIntoView({block: up ? 'center' : 'nearest', inline: 'nearest', behavior: 'smooth'});
@@ -611,7 +638,8 @@ addEventListener('keydown', e => {
   else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowRight') Music.next(); else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowLeft') Music.back();
   else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') Video.back(); else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
   else if (e.key === '?') keys(); else if (v && e.key === 'n') Video.playNext(); else if (v && (e.key === '<' || e.key === '>')) Video.faster(e.key === '>' ? 1 : -1); else if (v && e.key === 'p') Video.pip(); else if (v && e.key === 'i') Video.stats();
-  else if (v && e.key === 'f') full(); else if (e.key === 'm') { const q = !m.muted; for (const x of [...Music.els, Music.air, v]) if (x) x.muted = q; }
+  else if (v && e.key === 'f') full(); else if (e.key === 'm') { const q = !m.muted; for (const x of [...Music.els, Music.air, Karaoke.a, v]) if (x) x.muted = q; }
+  else if (!v && Music.t && !e.ctrlKey && (e.key === '+' || e.key === '-')) Music.nudge(e.key === '+' ? .05 : -.05); else if (!v && Music.t && !e.ctrlKey && e.key === 's') Music.mix(); else if (!v && Music.t && !e.ctrlKey && e.key === 'r') Music.repeat();
   else if (e.key === 'Escape') { if (v) { if (!document.fullscreenElement) Video.close(); } else if (!document.getElementById('now').hidden) Music.open(false); else if (arrowed && location.hash.length > 2 && location.hash !== '#/home') history.back(); else return; } else return;
   if (v) Video.wake();
   e.preventDefault();

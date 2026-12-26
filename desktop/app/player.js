@@ -323,17 +323,18 @@ const Video = {
         h('div', {className: 'line'}, this.prevB, this.playB, icon('back10', '10 Sekunden zurück', () => this.back()), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
           h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioB, this.subB, this.askB, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
-    this.who = h('div', {className: 'whois', hidden: true}); this.osd.append(this.who);
+    this.who = h('div', {className: 'whois', hidden: true, ariaLabel: 'Darsteller'}); this.osd.querySelector('.osd-bottom').prepend(this.who);
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
     this.echo = null; this.echoTo = 0; if (S.night) this.quiet(v);
     this.box.hidden = false; this.box.dataset.subs = opt('subSize');
     document.body.classList.add('playing');
-    v.onclick = () => this.toggle(); v.ondblclick = full;
+    v.onclick = e => e.pointerType === 'touch' ? this.tap(e) : this.toggle(); v.ondblclick = () => { if (!touched()) full(); };
+    this.box.onpointerdown = () => { this.dim = this.box.classList.contains('idle'); };
     v.onplay = v.onpause = () => { setIcon(this.playB, v.paused ? 'play' : 'pause', v.paused ? 'Abspielen' : 'Pause'); this.wake(); this.whois(); if (this.timer) post('/Sessions/Playing/Progress', this.state()); };
     v.onwaiting = v.onseeking = () => { this.wait.hidden = false; }; v.onplaying = v.onseeked = v.oncanplay = () => { this.wait.hidden = true; };
     v.ontimeupdate = () => this.time();
     v.onended = () => { if (sleep.end) { sleep.end = false; return this.close(); } this.list.length && this.following ? this.playNext() : this.following && opt('autoplay') ? this.auto() : this.close(); };
-    this.box.onpointermove = () => { this.alone = 0; this.wake(); };
+    this.box.onpointermove = e => { this.alone = 0; if (e.pointerType !== 'touch' || e.target !== v) this.wake(); };
     this.wake();
   },
 
@@ -359,7 +360,7 @@ const Video = {
       const show = it.SeriesId ? (await api(`/Items/${it.SeriesId}?userId=${S.user}`).catch(() => ({}))).People : [];
       const l = Logic.actors(this.full.People, show);
       if (this.v !== v || box.firstChild || !l.length) return;
-      box.append(h('h2', {}, 'Wer ist das?'), ...l.map(p => h('button', {className: 'track hit', onclick: () => this.person(p)}, img(pic(p.Id, 'Primary', p.PrimaryImageTag, 120)), h('span', {className: 'tt'}, h('b', {}, p.Name), h('small', {}, p.Role || '')))));
+      box.append(...l.map(p => h('button', {onclick: () => this.person(p)}, img(pic(p.Id, 'Primary', p.PrimaryImageTag, 180)), h('b', {}, p.Name), h('small', {}, p.Role || ''))));
     }
     box.hidden = !v.paused;
   },
@@ -374,6 +375,14 @@ const Video = {
     d.classList.add('folgen');
   },
 
+  /** A finger on the picture: once shows or hides the controls, twice jumps (left, right) or pauses (middle). */
+  tap(e) {
+    const side = e.clientX < innerWidth * .35 ? -1 : e.clientX > innerWidth * .65 ? 1 : 0, now = performance.now(), twice = now - (this.tapAt || 0) < 350 && side === this.tapSide;
+    this.tapAt = now; this.tapSide = side; this.alone = 0; clearTimeout(this.tapped);
+    if (twice) { if (side) { side < 0 ? this.back() : this.v.currentTime += 10; toast(side < 0 ? '10 Sekunden zurück' : '10 Sekunden vor'); } else this.toggle(); return this.wake(); }
+    if (this.dim) return this.wake();
+    this.tapped = setTimeout(() => this.v && this.box.classList.add('idle'), 350);
+  },
   toggle() { this.v.paused ? this.v.play().catch(() => {}) : this.v.pause(); },
   wake() { this.box.classList.remove('idle'); clearTimeout(this.idle); this.idle = setTimeout(() => { if (this.v && !this.v.paused) this.box.classList.add('idle'); }, 3000); },
   playNext() { if (this.following) this.play(this.following, 0); },
@@ -456,4 +465,4 @@ const Video = {
   },
 };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
-const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Pfeiltasten', 'Durch Karten, Listen und Knöpfe bewegen'], ['Enter', 'Öffnen oder abspielen'], ['Esc', 'Zurück'], ['Leertaste', 'Abspielen oder Pause'], ['← → im Video', '10 Sekunden zurück oder vor'], ['↓ im Video', 'Zu den Knöpfen'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));
+const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Pfeiltasten', 'Durch Karten, Listen und Knöpfe bewegen'], ['Enter', 'Öffnen oder abspielen'], ['Esc', 'Zurück'], ['Leertaste', 'Abspielen oder Pause'], ['← → im Video', '10 Sekunden zurück oder vor'], ['↓ im Video', 'Zu den Knöpfen'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['+ und −', 'Musik lauter oder leiser'], ['S und R', 'Zufall und Wiederholen'], ['Strg oder Umschalt + Klick', 'Mehrere Lieder markieren'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));

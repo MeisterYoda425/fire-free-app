@@ -105,13 +105,19 @@ final class ItemEdit {
 
     private static void upload(PhoneAdmin p, String type, Uri u) {
         p.io.execute(() -> {
-            try (InputStream in = p.a.getContentResolver().openInputStream(u)) {
-                byte[] b = Jf.readAll(in);
-                String mime = p.a.getContentResolver().getType(u);
-                if (mime == null || !mime.matches("image/(jpeg|png|webp|gif)") || b.length > 10 << 20) { p.ui.post(() -> PhoneTrackMenu.say(p.a, "Bitte ein JPG, PNG oder WebP bis 10 MB wählen")); return; }
-                p.act("POST", "/Items/" + p.arg + "/Images/" + type, "data:" + mime + ";base64," + Base64.encodeToString(b, Base64.NO_WRAP), "Bild gespeichert", () -> done(p, p.arg));
-            } catch (Exception e) { p.ui.post(() -> PhoneTrackMenu.say(p.a, "Bild nicht lesbar")); }
+            try { p.act("POST", "/Items/" + p.arg + "/Images/" + type, image(p.a, u), "Bild gespeichert", () -> done(p, p.arg)); }
+            catch (Exception e) { p.ui.post(() -> PhoneTrackMenu.say(p.a, e instanceof IllegalArgumentException ? e.getMessage() : "Bild nicht lesbar")); }
         });
+    }
+
+    /** A chosen picture as Jf.http sends it; the message of an IllegalArgumentException is for the user. */
+    static String image(android.app.Activity a, Uri u) throws Exception {
+        try (InputStream in = a.getContentResolver().openInputStream(u)) {
+            byte[] b = Jf.readAll(in);
+            String mime = a.getContentResolver().getType(u);
+            if (mime == null || !mime.matches("image/(jpeg|png|webp|gif)") || b.length > 10 << 20) throw new IllegalArgumentException("Bitte ein JPG, PNG oder WebP bis 10 MB wählen");
+            return "data:" + mime + ";base64," + Base64.encodeToString(b, Base64.NO_WRAP);
+        }
     }
 
     /** A provider's picture address in a small size: TMDB lists only originals. */

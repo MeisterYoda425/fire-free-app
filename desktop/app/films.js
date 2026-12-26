@@ -242,10 +242,19 @@ Object.assign(pages, {
   async home() {
     const get = async k => { const [title, shape, load, min] = ROWS[k], r = await load().catch(() => []), l = r.list || r; return l.length >= min ? row(r.title || title, l, shape) : null; };
     const keys = rowOrder().filter(rowOn), late = k => /^top/.test(k) && !topIds(k === 'topMovie' ? 'movie' : 'tv'), hole = {};
-    const [pool, ...rows] = await Promise.all([Promise.all([items('includeItemTypes=Movie&' + newest), items('includeItemTypes=Series&' + newest)]), ...keys.map(k => late(k) ? hole[k] = h('div') : get(k))]);
-    for (const k in hole) get(k).then(e => e ? hole[k].replaceWith(e) : hole[k].remove()); // the internet may be slow: the page does not wait for it
-    const top = pool.flat().filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7);
-    return [top.length && slides(top), Logic.season(new Date()) && h('a', {className: 'yearly', href: '#/year'}, h('b', {}, 'Dein Jahr'), h('small', {}, 'Was du gehört und gesehen hast')), ...rows];
+    const pool = Promise.all([items('includeItemTypes=Movie&' + newest), items('includeItemTypes=Series&' + newest)]).then(l => { const top = l.flat().filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7); return top.length && slides(top); });
+    let hero, rows;
+    if (arrowed || document.getElementById('page').dataset.at === location.hash) { // the cursor or the place on the page is kept: all at once
+      [hero, ...rows] = await Promise.all([pool, ...keys.map(k => late(k) ? hole[k] = h('div') : get(k))]);
+      for (const k in hole) get(k).then(e => e ? hole[k].replaceWith(e) : hole[k].remove()); // the internet may be slow: the page does not wait for it
+    } else { // grey shapes at once, every row comes in when it is there
+      const g = turn, seen = JSON.parse(localStorage.getItem('firefree-rows') || 'null'), full = [];
+      hero = bones.hero();
+      pool.then(e => e ? hero.replaceWith(e) : hero.remove(), e => { if (g === turn && S.token) document.getElementById('page').replaceChildren(troubled(e)); });
+      rows = keys.map(k => { const s = !seen || seen.includes(k) ? bones.row(ROWS[k][0], ROWS[k][1]) : h('div'); full.push(get(k).then(e => { e ? s.replaceWith(e) : s.remove(); return e && k; })); return s; });
+      Promise.all(full).then(l => localStorage.setItem('firefree-rows', JSON.stringify(l.filter(Boolean)))); // a row that was empty last time gets no shape
+    }
+    return [hero, Logic.season(new Date()) && h('a', {className: 'yearly', href: '#/year'}, h('b', {}, 'Dein Jahr'), h('small', {}, 'Was du gehört und gesehen hast')), ...rows];
   },
 
   async list(type, sort = 'Name', genre = '', open = '') {

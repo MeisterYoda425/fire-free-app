@@ -195,6 +195,16 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             dl.bind(() -> DlButton.idsOf(downloadEntries()));
             PhoneNowPlaying.tap(dl, () -> DlButton.tap(a, it.name, downloadEntries()));
             extra = new View[] {sh, plus, dl};
+            if (kind == PLAYLIST) {
+                Ico more = round(Ico.MORE);
+                more.setContentDescription("Playlist bearbeiten");
+                PhoneNowPlaying.tap(more, () -> MusicExtras.playlist(a, a.jf, null, item, now -> {
+                    if (destroyed) return;
+                    a.back(); // the page is built from its playlist: shown anew, or gone with it
+                    if (now != null) a.push(new PhoneAlbum(a, PLAYLIST, now));
+                }));
+                extra = new View[] {sh, plus, dl, more};
+            }
         }
         for (View v : extra) {
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));

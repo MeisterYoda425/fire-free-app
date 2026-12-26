@@ -7,7 +7,7 @@ const Ext = {
     const base = this.base;
     if (!S.token || !base || !await this.there()) throw new Error('aus');
     const r = await fetch(base + path, {method, redirect: 'error', headers: {Authorization: auth(), ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(wait)});
-    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status});
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status, text: ((await r.json().catch(() => 0)) || {}).text});
     return r;
   },
   json(path, o) { return this.ask(path, o).then(r => r.json()); },

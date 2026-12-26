@@ -23,6 +23,7 @@ async function itemMenu(i) {
   if (i.Type === 'Audio') return menu(i.Name, (i.Artists || []).join(', '), trackActions(i));
   if (music) return menu(i.Name, sub(i), [['Abspielen', all(l => Music.start(l, 0))], ['Zufällig abspielen', all(l => Music.start(l, 0, true))], ['Als Nächstes abspielen', all(l => Music.add(l, true))], ['Zur Warteschlange hinzufügen', all(l => Music.add(l))],
     favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Offline speichern', all(l => Offline.add(l))], ['Radio starten', () => radio(i)], i.Type !== 'Playlist' && edit,
+    i.Type === 'Playlist' && edit && ['Bild ändern', () => Admin.pictures(i)],
     i.Type === 'Playlist' && ['Umbenennen', () => enter('Playlist umbenennen', {value: i.Name, yes: 'Umbenennen'}, async n => { if (await change('POST', '/Playlists/' + i.Id, 'Umbenannt', {Name: n})) route(); })],
     i.Type === 'Playlist' && ['Playlist löschen', () => ask(`„${i.Name}“ löschen?`, 'Die Playlist wird vom Server gelöscht. Die Lieder selbst bleiben. Das lässt sich nicht rückgängig machen.', 'Löschen', async () => { if (await change('DELETE', '/Items/' + i.Id, 'Playlist gelöscht')) { pages.ix = null; location.hash.includes(i.Id) ? location.hash = '#/music/Playlists' : route(); } }), 'bad']]);
   if (!/^(Movie|Series|Episode|MusicVideo|Video|BoxSet)$/.test(i.Type)) return open(i);
@@ -211,3 +212,77 @@ const Remote = {
     look(); fillBar(vol); draw();
   },
 };
+
+// ------------------------------------------------------------------ all songs: sortable columns, filters, loaded page by page
+const Songs = {
+  COLS: {Titel: ['tt', 'SortName'], Künstler: ['al', 'AlbumArtist,Album,ParentIndexNumber,IndexNumber'], Album: ['al', 'Album,ParentIndexNumber,IndexNumber'], Jahr: ['yr', 'ProductionYear'], Gehört: ['pl', 'PlayCount'], Dauer: ['time', 'Runtime'], Neu: ['', 'DateCreated']},
+  term: '', genre: '', only: '', years: '', lib: '', sort: 'Titel', down: false, // kept while the app runs
+  query() {
+    const y = +this.years, order = this.COLS[this.sort][1] + (this.sort === 'Titel' ? '' : ',SortName');
+    return `sortBy=${order}&sortOrder=${this.down ? 'Descending' : 'Ascending'}` + (this.term && '&searchTerm=' + q(this.term)) + (this.genre && '&genres=' + q(this.genre)) + (this.only && '&filters=' + this.only) + (y ? '&years=' + Array.from({length: 10}, (_, k) => y + k) : '');
+  },
+};
+async function songPage(scope) {
+  const PAGE = 200, where = () => Songs.lib && scope, genres = await api(`/MusicGenres?userId=${S.user}&${byName}`).then(r => r.Items, () => []);
+  const count = h('small', {}), body = h('div', {className: 'tracks cols'}), top = h('div', {className: 'cols-head'}), end = h('div');
+  let l = [], total = 0, run = 0, busy = null;
+  const more = () => busy = busy || (async () => {
+    const g = run, r = await api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=Audio${TRACKS}&${Songs.query()}&startIndex=${l.length}&limit=${PAGE}${where()}`).catch(() => null);
+    if (g !== run) return;
+    busy = null;
+    if (!r) { count.textContent = 'Der Server antwortet nicht.'; return; }
+    if (!l.length) body.replaceChildren(end);
+    const from = l.length; l = l.concat(r.Items); total = r.TotalRecordCount;
+    count.textContent = total + (total === 1 ? ' Lied' : ' Lieder');
+    end.before(...r.Items.map((t, k) => line(t, from + k)));
+    if (!r.Items.length || l.length >= total) eye.disconnect(); else { eye.unobserve(end); eye.observe(end); } // asks again when the end is still in view
+  })();
+  const line = (t, k) => {
+    const row = trackRow(t, async () => { if (k > l.length - 50 && l.length < total) await more(); Music.start(l, k); });
+    row.querySelector('.tt').after(h('span', {className: 'al'}, t.Album || ''), h('span', {className: 'yr'}, t.ProductionYear || ''), h('span', {className: 'pl'}, (t.UserData || {}).PlayCount || ''));
+    return row;
+  };
+  const eye = new IntersectionObserver(e => e.some(x => x.isIntersecting) && more(), {rootMargin: '800px'});
+  const start = () => {
+    run++; busy = null; l = []; count.textContent = ''; eye.disconnect();
+    top.replaceChildren(...['Titel', 'Album', 'Jahr', 'Gehört', 'Dauer'].map(c => h('button', {className: Songs.COLS[c][0], ariaPressed: String(Songs.sort === c), onclick: () => by(c, Songs.sort === c ? !Songs.down : c === 'Jahr' || c === 'Gehört')}, c, Songs.sort === c && (Songs.down ? ' ↓' : ' ↑'))));
+    more();
+  };
+  const by = (c, down) => { Songs.sort = c; Songs.down = down; start(); };
+  const pick = (key, label, list) => { // a pill like all the others, its menu holds the choices
+    const b = pill('', () => menu(label, '', list.map(([v, t]) => [t, () => { Songs[key] = v; show(); start(); }, v === Songs[key] && 'ok'])));
+    const show = () => { b.textContent = Songs[key] ? list.find(x => x[0] === Songs[key])?.[1] || Songs[key] : label; b.classList.toggle('on', !!Songs[key]); };
+    show();
+    return b;
+  };
+  const whole = mix => async () => { const a = await songs(Songs.query() + '&limit=1000', where()).catch(() => null); a && a.length ? Music.start(a, 0, mix) : toast(a ? 'Keine Lieder gefunden.' : 'Der Server antwortet nicht.'); };
+  const now = new Date().getFullYear(), tens = Array.from({length: Math.floor(now / 10) - 194}, (_, k) => String(Math.floor(now / 10) * 10 - k * 10));
+  let wait = 0;
+  const find = h('input', {className: 'field', type: 'search', value: Songs.term, placeholder: 'In Liedern suchen', ariaLabel: 'In Liedern suchen', oninput: () => { clearTimeout(wait); wait = setTimeout(() => { Songs.term = find.value.trim(); start(); }, 300); }});
+  start();
+  return [h('div', {className: 'head song-filter'}, pill('Abspielen', whole(false), true, 'play'), pill('Zufall', whole(true), null, 'shuffle'), find, count), h('div', {className: 'head'}, pick('genre', 'Genre', [['', 'Alle Genres'], ...genres.map(g => [g.Name, g.Name])]), pick('years', 'Jahrzehnt', [['', 'Alle Jahre'], ...tens.map(t => [t, t + 'er'])]),
+    pick('only', 'Auswahl', [['', 'Alle Lieder'], ['IsFavorite', 'Favoriten'], ['IsUnplayed', 'Noch nie gehört'], ['IsPlayed', 'Schon gehört']]), scope && pick('lib', 'Bibliothek', [['', 'Alle Lieder'], ['album', 'Nur Alben']]), pill('Zuletzt hinzugefügt', () => by('Neu', true)), pill('Nach Künstler', () => by('Künstler', false))), top, body];
+}
+
+// ------------------------------------------------------------------ several songs at once: Ctrl or Shift and a click
+const Picked = {
+  last: null, bar: null,
+  rows: () => [...document.querySelectorAll('.track.picked')],
+  toggle(row) { row.classList.toggle('picked'); this.last = row; this.draw(); },
+  click(row, e) {
+    if (touched() && this.rows().length) { this.toggle(row); return true; } // the first one comes from the menu
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { this.clear(); return false; }
+    const all = [...row.parentNode.children].filter(x => x.song), a = all.indexOf(this.last), b = all.indexOf(row);
+    if (e.shiftKey && a >= 0) all.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => x.classList.add('picked')); else row.classList.toggle('picked');
+    this.last = row; this.draw();
+    return true;
+  },
+  clear() { this.rows().forEach(x => x.classList.remove('picked')); this.last = null; this.draw(); },
+  draw() {
+    const n = this.rows().length, songs = () => this.rows().map(x => x.song), then = f => () => { f(songs()); this.clear(); };
+    if (this.bar) this.bar.remove();
+    this.bar = n ? h('div', {className: 'picks', role: 'status'}, h('b', {}, n + ' markiert'), pill('Abspielen', then(l => Music.start(l, 0)), true, 'play'), pill('Als Nächstes', then(l => Music.add(l, true))), pill('Warteschlange', then(l => Music.add(l))), pill('Zur Playlist', then(l => toPlaylist(l.map(t => t.Id))), null, 'plus'), icon('close', 'Auswahl aufheben', () => this.clear())) : null;
+    if (n) document.body.append(this.bar);
+  },
+};
+addEventListener('hashchange', () => Picked.clear());
