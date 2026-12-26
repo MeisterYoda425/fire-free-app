@@ -22,7 +22,8 @@ foreach ($v in $list) {
 $apk = if ($v -eq 'all') { 'build\fire-free-player.apk' } else { "build\fire-free-player-$v.apk" }
 Remove-Item $apk -ErrorAction SilentlyContinue
 # keep the finished APKs of earlier variants of this call
-Get-ChildItem build -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'fire-free-player*.apk' } | Remove-Item -Recurse -Force
+# a scanner or the cloud sync may still hold the zip of the variant before: it has its own name per variant and may stay behind
+Get-ChildItem build -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'fire-free-player*.apk' } | ForEach-Object { if ($_.Name -like 'res*.zip') { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue } else { Remove-Item $_.FullName -Recurse -Force } }
 New-Item -ItemType Directory -Force build\classes, build\dex, build\gen | Out-Null
 
 # Optional build-time default Jellyfin address: player\app\jellyfin.local (one line, untracked). Absent = empty = the app asks.
@@ -59,9 +60,9 @@ if ($v -eq 'tv') {
 }
 [IO.File]::WriteAllText("$PSScriptRoot\build\AndroidManifest.xml", $mf, (New-Object System.Text.UTF8Encoding($false)))
 
-& "$bt\aapt2.exe" compile --dir res -o build\res.zip
+& "$bt\aapt2.exe" compile --dir res -o build\res-$v.zip
 if ($LASTEXITCODE) { throw "aapt2 compile failed (see the resource error above)" }
-& "$bt\aapt2.exe" link -o build\base.apk -I $jar --manifest build\AndroidManifest.xml --java build\gen build\res.zip
+& "$bt\aapt2.exe" link -o build\base.apk -I $jar --manifest build\AndroidManifest.xml --java build\gen build\res-$v.zip
 if ($LASTEXITCODE) { throw "aapt2 failed" }
 
 $src = Get-ChildItem src, build\gen -Recurse -Filter *.java | ForEach-Object FullName

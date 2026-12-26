@@ -555,7 +555,7 @@ final class PhoneSearch extends Screen {
                     FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
                     nl.leftMargin = Ui.dp(12);
                     nl.rightMargin = Ui.dp(P.S1);
-                    nl.bottomMargin = Ui.dp(10);
+                    nl.bottomMargin = Ui.dp(12);
                     tile.addView(nm, nl);
                     PhoneLogin.tap(tile, () -> {
                         Grid g = new Grid();

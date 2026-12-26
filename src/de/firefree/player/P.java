@@ -9,11 +9,11 @@ final class P {
     private P() {}
 
     // spacing
-    static final int EDGE = 20, GAP = 16, S1 = 8, S2 = 16, S3 = 24, S4 = 32;
+    static final int EDGE = 20, GAP = 12, S1 = 8, S2 = 16, S3 = 24, S4 = 32, BLOCK = GAP; // GAP, BLOCK: between cards and tiles that belong together; a new section starts S3 below
     // cards
     static final int WIDE_W = 176, WIDE_H = 99, POSTER_W = 112, POSTER_H = 168, SQUARE = 144;
     // radii (a pill or round button is height / 2): small tags, cards, panels/hero cards, sheets from the bottom, the tab bar
-    static final int R_SMALL = 8, R_CARD = 10, R_PANEL = 16, R_SHEET = 22;
+    static final int R_SMALL = 8, R_CARD = 12, R_PANEL = 16, R_SHEET = 22;
     /** Dim layer under a sheet or menu. */
     static final int SCRIM = 0x8C000000;
     // start hero

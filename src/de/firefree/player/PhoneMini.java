@@ -83,7 +83,7 @@ final class PhoneMini extends FrameLayout implements AudioPlayer.Listener {
         play.setColor(0xFF000000);
         PhoneNowPlaying.tap(play, () -> { if (tv()) tvToggle(); else ap.toggle(); });
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38));
-        pl.leftMargin = Ui.dp(10);
+        pl.leftMargin = Ui.dp(12);
         row.addView(play, pl);
 
         bar = new MusicUi.Bar(a);

@@ -635,7 +635,7 @@ final class PhoneAdmin extends Screen {
             String name = o.optString("name", ""), text = o.optString("text", "");
             if (name.isEmpty()) { note("Keine Protokolle gefunden.", Ui.INK3); dashLink(); return; }
             note(name + " · letzte 300 Zeilen (Schlüssel ausgeblendet)", Ui.INK3);
-            TextView t = Ui.text(a, text, 10, 0xFFD0D0D6, Ui.REGULAR);
+            TextView t = Ui.text(a, text, 11, 0xFFD0D0D6, Ui.REGULAR);
             t.setTypeface(Typeface.MONOSPACE);
             t.setTextIsSelectable(true);
             t.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));

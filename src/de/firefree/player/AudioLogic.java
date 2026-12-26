@@ -662,6 +662,33 @@ final class AudioLogic {
         return l.subList(0, Math.min(n, l.size())).toString();
     }
 
+    /** Two WAVs of the same voice one after the other, with a short breath between them; null when their formats differ. */
+    static byte[] join(byte[] a, byte[] b) {
+        int[] x = data(a), y = data(b);
+        if (x == null || y == null) return null;
+        java.nio.ByteBuffer w = java.nio.ByteBuffer.wrap(a).order(java.nio.ByteOrder.LITTLE_ENDIAN), v = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        if (w.getInt(x[2] + 4) != v.getInt(y[2] + 4) || w.getShort(x[2] + 2) != v.getShort(y[2] + 2)) return null;
+        int ch = w.getShort(x[2] + 2), hz = w.getInt(x[2] + 4), gap = hz * 3 / 10 * ch * 2, n = x[1] + gap + y[1];
+        java.nio.ByteBuffer o = java.nio.ByteBuffer.allocate(44 + n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        o.put("RIFF".getBytes()).putInt(36 + n).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) ch).putInt(hz).putInt(hz * ch * 2)
+                .putShort((short) (ch * 2)).putShort((short) 16).put("data".getBytes()).putInt(n).put(a, x[0], x[1]).put(new byte[gap]).put(b, y[0], y[1]);
+        return o.array();
+    }
+
+    /** {start of the samples, bytes, start of the format} of a 16-bit WAV. */
+    private static int[] data(byte[] b) {
+        java.nio.ByteBuffer w = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (int at = 12, f = 0; at + 8 <= b.length; ) {
+            int id = w.getInt(at), len = w.getInt(at + 4);
+            at += 8;
+            if (id == 0x20746d66) f = at;
+            else if (id == 0x61746164) return f == 0 ? null : new int[] {at, (len <= 0 || len > b.length - at ? b.length - at : len) & ~3, f};
+            if (len < 0) return null;
+            at += len + (len & 1);
+        }
+        return null;
+    }
+
     /** A piece of a WAV that speech() has read, as a WAV of its own; `from` and `to` in steps of LEVEL_MS. */
     static byte[] piece(byte[] wav, int from, int to) {
         java.nio.ByteBuffer w = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -706,6 +733,8 @@ final class AudioLogic {
         byte[] p = piece(w.array(), 5, 15);
         assert p.length == 44 + 2 * 9600 && speech(p).length == 10 && p[44] == w.get(44 + 2 * 4800) && speech(piece(w.array(), 20, 99)).length == 5;
         w.putInt(40, -1); // streamed: length unknown
+        byte[] two = join(p, p);
+        assert two != null && two.length > 44 + 2 * (p.length - 44) && speech(two) != null && join(p, new byte[60]) == null;
         assert speech(w.array()).length == 25 && speech(new byte[100]) == null && speech(java.util.Arrays.copyOf(w.array(), 30)) == null;
     }
 
@@ -729,6 +758,25 @@ final class AudioLogic {
     static boolean songDown(int sort) { return sort == 3 || sort == 4 || sort == 6; }
 
     /** Sort and filter part of the query; decade is its first year (0 = all), genre "" = all. */
+    /** The server's genres as a person knows them, name -> the server's names for a query: "Pop; Rock" counts for both,
+     *  spellings are one, broken tags are left out (genreGroups in logic.js). */
+    static java.util.TreeMap<String, String> genreGroups(java.util.List<String> server) {
+        java.util.Map<String, String> names = new java.util.HashMap<>(), raw = new java.util.HashMap<>();
+        for (String g : server) {
+            if (java.util.regex.Pattern.compile("[\\p{C}\uFFFD]").matcher(g).find()) continue;
+            for (String part : g.split("[;,]")) {
+                part = part.trim();
+                if (part.isEmpty()) continue;
+                String k = part.toLowerCase(java.util.Locale.ROOT), old = raw.get(k);
+                if (old == null || !part.equals(k)) names.put(k, Character.toUpperCase(part.charAt(0)) + part.substring(1));
+                if (old == null) raw.put(k, g); else if (!java.util.Arrays.asList(old.split("\\|")).contains(g)) raw.put(k, old + "|" + g);
+            }
+        }
+        java.util.TreeMap<String, String> r = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (String k : raw.keySet()) r.put(names.get(k), raw.get(k));
+        return r;
+    }
+
     static String songQuery(int sort, boolean down, int only, int decade, String genre, boolean random) {
         StringBuilder q = new StringBuilder("&SortBy=").append(random ? "Random" : SONG_BY[sort] + (sort == 0 ? "" : ",SortName"))
                 .append("&SortOrder=").append(down ? "Descending" : "Ascending");
@@ -755,6 +803,8 @@ final class AudioLogic {
 
     public static void main(String[] x) {
         assert dupLine(1, 1).equals("Das Lied ist schon drin") && dupLine(3, 3).startsWith("Alle 3") && dupLine(1, 5).equals("1 von 5 Liedern ist schon drin");
+        assert genreGroups(java.util.Arrays.asList("Pop; Indie Rock", "pop", "x\u0019y", "R&B/Soul", "classic rock")).toString()
+                .equals("{Classic rock=classic rock, Indie Rock=Pop; Indie Rock, Pop=Pop; Indie Rock|pop, R&B/Soul=R&B/Soul}");
         assert songQuery(0, false, 0, 0, "", false).equals("&SortBy=SortName&SortOrder=Ascending");
         assert songQuery(3, true, 1, 1990, "R&B Soul", false).equals("&SortBy=ProductionYear,SortName&SortOrder=Descending&Filters=IsFavorite&Genres=R%26B%20Soul&Years=1990,1991,1992,1993,1994,1995,1996,1997,1998,1999");
         assert songQuery(6, true, 0, 0, "", true).startsWith("&SortBy=Random&") && songDown(6) && !songDown(0);

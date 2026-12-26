@@ -21,6 +21,7 @@ final class Songs {
     boolean failed;
     boolean hasStores; // a playlist library exists, so "Bibliothek" has something to choose
     private final List<String> genres = new ArrayList<>();
+    private static java.util.Map<String, String> genreNames = new java.util.HashMap<>(); // shown -> the server's
     private final Jf jf;
     private final MusicApi api;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -38,7 +39,8 @@ final class Songs {
             List<String> g = new ArrayList<>();
             try { for (JSONObject o : api.genres()) g.add(o.optString("Name")); } catch (Exception ignored) {}
             boolean stores = !jf.musicScope().isEmpty();
-            ui.post(() -> { genres.clear(); genres.addAll(g); hasStores = stores; filtersKnown.run(); });
+            java.util.TreeMap<String, String> names = AudioLogic.genreGroups(g);
+            ui.post(() -> { genreNames = names; genres.clear(); genres.addAll(names.keySet()); hasStores = stores; filtersKnown.run(); });
         }, "ff-songs").start();
     }
 
@@ -82,7 +84,7 @@ final class Songs {
         }, "ff-songs").start();
     }
 
-    private static String query(boolean random) { return AudioLogic.songQuery(sort, down, only, decade, genre, random); }
+    private static String query(boolean random) { return AudioLogic.songQuery(sort, down, only, decade, genreNames.getOrDefault(genre, genre), random); }
 
     /** The row tapped: the queue is the loaded list around it, at most QUEUE_MAX. */
     void play(AudioPlayer ap, int i) {

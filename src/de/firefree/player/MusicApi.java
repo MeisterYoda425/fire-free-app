@@ -58,7 +58,7 @@ final class MusicApi {
         List<JSONObject> t = kind == PhoneAlbum.ALBUM ? albumTracks(id) : kind == PhoneAlbum.PLAYLIST ? playlistTracks(id)
                 : kind == PhoneAlbum.LIKED ? likedTracks()
                 : kind == PhoneAlbum.MIX && id.startsWith("mix:@") ? Taste.mix(this, jf, id.substring(5))
-                : kind == PhoneAlbum.MIX ? list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true" + jf.musicScope() + (id.startsWith("mix:") ? id.substring(4) : "") + TRACKS) // id = "mix:" + query
+                : kind == PhoneAlbum.MIX ? Taste.once(list("/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true" + (id.startsWith("mix:") ? id.substring(4) : "") + TRACKS)) // id = "mix:" + query
                 : artistTracks(id);
         if (kind == PhoneAlbum.MIX && id.contains("SortBy=Random")) // often skipped songs to the end, none is dropped
             java.util.Collections.sort(t, java.util.Comparator.comparingInt(o -> Taste.holdBack(jf, o.optString("Id")) ? 1 : 0));
@@ -97,8 +97,11 @@ final class MusicApi {
         return ids;
     }
 
-    String allArtistsJson() throws Exception {
-        return pages("/Artists/AlbumArtists?" + u() + "&SortBy=SortName" + jf.musicScope() + LEAN);
+    String allArtistsJson() throws Exception { return artistsJson(jf.musicScope()); }
+
+    /** scope "": also the artists whose songs only live in a playlist store. */
+    String artistsJson(String scope) throws Exception {
+        return pages("/Artists/AlbumArtists?" + u() + "&SortBy=SortName" + scope + LEAN);
     }
 
     /** StartIndex/Limit loop: no single huge answer, the server never builds the whole library in one request. */

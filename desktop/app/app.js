@@ -31,7 +31,7 @@ function toast(s, sign) { const t = document.getElementById('toast'); t.replaceC
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.5.5', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.5.6', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
@@ -39,9 +39,9 @@ const DEFAULTS = {updates: true, djVoice: 'own', quality: 0, audio: '', subs: ''
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
 const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); if (k === 'tray') Tray.send(); };
 
-async function api(path, {method = 'GET', body, server = S.server, text, raw, who = auth(), signal} = {}) {
+async function api(path, {method = 'GET', body, server = S.server, text, raw, who = auth(), signal = AbortSignal.timeout(60000)} = {}) {
   const r = await fetch(server + path, {method, signal, headers: {Authorization: who, ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body)});
-  if (r.status === 401 && S.token && who === auth()) { S.token = ''; save(); route(); }
+  if (r.status === 401 && S.token && who === auth()) { S.token = ''; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
   if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status});
   const t = await r.text();
   if (text || !t) return text ? t : null;
@@ -52,7 +52,7 @@ async function api(path, {method = 'GET', body, server = S.server, text, raw, wh
 const FIELDS = '&fields=Overview,Genres,OriginalTitle,ChildCount&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1';
 const items = async q => (await api(`/Items?userId=${S.user}&recursive=true${FIELDS}&${q}`)).Items;
 
-/** Like Jf.musicScope: only the real music library, without the store of the playlist songs. */
+/** Like Jf.musicScope: only the real music library, without the store of the playlist songs. For lists of albums and artists only: songs count from everywhere. */
 let scoped;
 const musicScope = () => scoped = scoped || api(`/UserViews?userId=${S.user}`).then(r => {
   const music = r.Items.filter(v => v.CollectionType === 'music'), keep = music.filter(v => !/playlist/i.test(v.Name));
@@ -114,7 +114,7 @@ function grid(list, shape, tap) {
 }
 /** One song; `extra`: more menu entries, `only`: nothing but those. */
 function trackRow(t, onclick, n, extra, only) {
-  const more = () => menu(t.Name, (t.Artists || []).join(', '), [...(only ? [] : [...trackActions(t), ['Auswählen', () => Picked.toggle(row)]]), ...(extra || [])]);
+  const more = () => menu(t.Name, by(t), [...(only ? [] : [...trackActions(t), ['Auswählen', () => Picked.toggle(row)]]), ...(extra || [])]);
   const row = h('div', {className: 'track', oncontextmenu: e => { e.preventDefault(); more(); }}, h('button', {className: 'hit', onclick: e => { if (only || !Picked.click(row, e)) onclick(e); }}, n != null ? h('span', {className: 'n'}, n) : img(cover(t, 80)), h('span', {className: 'tt'}, h('b', {}, t.Name), h('small', {}, by(t))), t.RunTimeTicks > 0 && h('span', {className: 'time'}, Logic.time(t.RunTimeTicks / TICKS))), icon('more', 'Mehr zu ' + t.Name, more));
   if (!only) row.song = t;
   return row;
@@ -232,7 +232,7 @@ const pages = {
   async music(tab, sort = 'Name') {
     const tabs = ['Für dich', 'Lieder', 'Alben', 'Künstler', 'Playlists', 'Genres', 'Musikvideos', 'Hörbücher', 'Radio', ...(shell ? ['Podcasts'] : []), 'Offline'], scope = tab === 'Offline' || tab === 'Podcasts' ? '' : await musicScope();
     tab = tabs.includes(tab) ? tab : tabs[0];
-    const go = (...p) => { location.hash = '#/music/' + p.map(encodeURIComponent).join('/'); }, all = async () => { const l = await songs('sortBy=Random&limit=300', scope).catch(() => null); l ? Music.start(l, 0, true) : toast('Der Server antwortet nicht.'); };
+    const go = (...p) => { location.hash = '#/music/' + p.map(encodeURIComponent).join('/'); }, all = async () => { const l = await Taste.songs('sortBy=Random&limit=300').catch(() => null); l ? Music.start(l, 0, true) : toast('Der Server antwortet nicht.'); };
     const frame = (n, ...el) => [h('div', {className: 'head'}, h('h1', {}, 'Musik'), h('small', {}, n || ''), ...tabs.map(k => pill(k, () => go(k), k === tab))), ...el.flat()];
     if (tab === 'Offline') return frame(Offline.map.size, Offline.page());
     if (tab === 'Lieder') return frame(0, await songPage(scope));
@@ -248,7 +248,7 @@ const pages = {
           tile('Auto-Playlist', 'Neu nach deinen Regeln', ['#3A3A40', '#5A6270'], () => Taste.editRule())]),
         strip('Mixe', MIXES.map((m, k) => tile(m[0], m[1], m.slice(3), () => { location.hash = '#/mix/' + k; }))), Past.strip(), row('Zuletzt gehört', heard, 'square'), row('Neue Alben', fresh, 'square'), row('Deine Playlists', lists, 'square'));
     }
-    if (tab === 'Genres') { const l = (await api(`/MusicGenres?userId=${S.user}&${byName}${scope}`)).Items; return frame(l.length, h('div', {className: 'head'}, ...l.map(g => pill(g.Name, () => { location.hash = `#/genre/Audio/${g.Id}/${encodeURIComponent(g.Name)}`; })))); }
+    if (tab === 'Genres') { const l = Logic.genreGroups((await api(`/MusicGenres?userId=${S.user}&${byName}`)).Items); return frame(l.length, h('div', {className: 'head'}, ...l.map(g => pill(g.name, () => { location.hash = `#/genre/Audio/${g.ids.join(',')}/${encodeURIComponent(g.name)}`; })))); }
     if (tab === 'Hörbücher') { const l = await items(`includeItemTypes=AudioBook&${byName}`), on = l.filter(i => at(i) > 0); return frame(l.length, row('Weiterhören', on, 'square'), grid(l, 'square')); }
     const by = {...SORT, Künstler: 'sortBy=AlbumArtist,SortName', Jahr: 'sortBy=ProductionYear,SortName&sortOrder=Descending'}, sorts = {Alben: ['Name', 'Neu', 'Künstler', 'Jahr'], Playlists: ['Name', 'Neu'], Musikvideos: ['Name', 'Neu']}[tab] || [];
     const type = {Alben: 'MusicAlbum' + '&' + by[sort] + scope, Playlists: 'Playlist&' + by[sort], Musikvideos: 'MusicVideo&' + by[sort]}[tab], list = type ? await items('includeItemTypes=' + type) : (await api(`/Artists/AlbumArtists?userId=${S.user}&${byName}${scope}`)).Items;
@@ -258,15 +258,15 @@ const pages = {
   async mix(k) {
     const r = String(k).startsWith('rule-') && Taste.rules().find(x => 'rule-' + x.id === k);
     const m = r ? [r.name, Logic.ruleText(r), '', '#2B5BE0', '#7A3BD6'] : k === 'week' ? ['Mix der Woche', 'Neu für dich, jede Woche frisch', '', '#1E8C6E', '#1E6BD0'] : k === 'day' ? ['Mix zur Tageszeit', Logic.greeting(Taste.part()), '', '#E0A82B', '#C0266B'] : MIXES[k] || MIXES[0];
-    const l = r ? await Taste.songs(Logic.ruleQuery(r)) : k === 'week' || k === 'day' ? await Taste.mix(k) : await songs(m[2], await musicScope()), t = tile(m[0], '', m.slice(3), () => Music.start(l, 0)); t.inert = true;
+    const l = r ? await Taste.songs(Logic.ruleQuery(r)) : k === 'week' || k === 'day' ? await Taste.mix(k) : await Taste.songs(m[2]), t = tile(m[0], '', m.slice(3), () => Music.start(l, 0)); t.inert = true;
     if ((r ? Logic.ruleQuery(r) : m[2]).includes('sortBy=Random')) Taste.order(l); // often skipped songs to the end
     return [h('section', {className: 'album'}, t, h('div', {}, h('h1', {}, m[0]), h('p', {}, m[1]), h('p', {className: 'mute'}, [l.length + ' Titel', dur(l)].filter(Boolean).join(' · ')), h('div', {className: 'head'}, pill('Abspielen', () => Music.start(l, 0), true, 'play'), pill('Zufall', () => Music.start(l, 0, true), null, 'shuffle'), l.length > 0 && pill('Als Playlist speichern', () => toPlaylist(l.map(x => x.Id)), null, 'plus'), r && pill('Regeln ändern', () => Taste.editRule(r))))), trackList(l)];
   },
 
   async genre(type, id, name) {
     if (type !== 'Audio') { const l = await items(`includeItemTypes=Movie,Series&genreIds=${id}&${SORT.Bewertung}`); return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, l.length)), grid(l, 'poster')]; }
-    const scope = await musicScope(), [l, a] = await Promise.all([songs(`genreIds=${id}&sortBy=Random&limit=200`, scope), items(`includeItemTypes=MusicAlbum&genreIds=${id}&${byName}${scope}`)]);
-    return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, a.length + ' Alben'), pill('Zufall', () => Music.start(l, 0, true), true, 'shuffle')), row('Alben', a, 'square'), h('h2', {}, 'Lieder'), trackList(l.slice(0, 60))];
+    const scope = await musicScope(), [l, a] = await Promise.all([Taste.songs(`genreIds=${id.replaceAll(',', '%7C')}&sortBy=Random&limit=200`), items(`includeItemTypes=MusicAlbum&genreIds=${id.replaceAll(',', '%7C')}&${byName}${scope}`)]);
+    return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, [a.length === 1 ? '1 Album' : a.length > 1 && a.length + ' Alben', l.length === 1 ? '1 Lied' : (l.length < 190 ? l.length : 'viele') + ' Lieder'].filter(Boolean).join(' · ')), pill('Zufall', () => Music.start(l, 0, true), true, 'shuffle')), a.length > 0 && row('Alben', a, 'square'), h('h2', {}, 'Lieder'), trackList(l.slice(0, 60))];
   },
 
   async search() {
@@ -285,7 +285,7 @@ const pages = {
     const said = S.said || [], genres = await api(`/Genres?userId=${S.user}&includeItemTypes=Movie,Series&${byName}`).then(r => r.Items, () => []), again = t => pill(t, () => { box.value = t; run(); });
     const start = [said.length && h('section', {}, h('h2', {}, 'Zuletzt gesucht'), h('div', {className: 'head'}, ...said.map(again), icon('close', 'Verlauf löschen', () => { S.said = []; save(); route(); }))), h('section', {}, h('h2', {}, 'Genres'), h('div', {className: 'head'}, ...genres.map(g => pill(g.Name, () => { location.hash = `#/genre/Video/${g.Id}/${encodeURIComponent(g.Name)}`; }))))].filter(Boolean);
     out.addEventListener('click', () => { const t = box.value.trim(); if (t.length > 1 && mode !== 'ask') { S.said = [t, ...(S.said || []).filter(x => x !== t)].slice(0, 8); save(); } }, true); // remembered once a hit was opened
-    const load = Promise.all([items('includeItemTypes=Movie,Series&collapseBoxSetItems=false'), items('includeItemTypes=MusicAlbum,Audio' + scope), items('includeItemTypes=Playlist'), api(`/Artists/AlbumArtists?userId=${S.user}${scope}`).then(r => r.Items.map(i => ({...i, Type: 'MusicArtist'})))])
+    const load = Promise.all([items('includeItemTypes=Movie,Series&collapseBoxSetItems=false'), items('includeItemTypes=MusicAlbum,Audio' + scope), items('includeItemTypes=Playlist'), api(`/Artists/AlbumArtists?userId=${S.user}`).then(r => r.Items.map(i => ({...i, Type: 'MusicArtist'})))]) // artists from everywhere, like the songs
       .then(async l => {
         ix = pages.ix = Logic.index(l.flat()); refresh();
         if (!scope) return;
@@ -385,7 +385,7 @@ const pages = {
     if (['MusicAlbum', 'Playlist'].includes(i.Type)) {
       const l = i.Type === 'Playlist' ? (await api(`/Playlists/${id}/Items?userId=${S.user}`)).Items : await items(`parentId=${id}&includeItemTypes=Audio&sortBy=ParentIndexNumber,IndexNumber,SortName`);
       const drop = t => [['Aus dieser Playlist entfernen', async () => { if (await change('DELETE', `/Playlists/${id}/Items?entryIds=${t.PlaylistItemId}`, 'Entfernt')) route(); }, 'bad']];
-      const songs = trackList(l, i.Type !== 'Playlist', i.Type === 'Playlist' && drop);
+      const songs = trackList(l, i.Type !== 'Playlist', i.Type === 'Playlist' && drop, i.Type === 'Playlist' && id);
       if (i.Type === 'Playlist') [...songs.children].forEach((e, k) => dragRow(e, k, async (from, to) => { if (from !== to && await change('POST', `/Playlists/${id}/Items/${l[from].PlaylistItemId}/Move/${to}`)) route(); }));
       return [album(i, sub(i), l, fav), songs];
     }
@@ -462,7 +462,7 @@ function slides(list) {
   return box;
 }
 const album = (i, line, songs, fav) => h('section', {className: 'album'}, img(cover(i, 480)), h('div', {}, h('h1', {}, i.Name), h('p', {}, line), h('p', {className: 'mute'}, [i.ProductionYear, songs.length + ' Titel', dur(songs)].filter(Boolean).join(' · ')),
-  h('div', {className: 'head'}, pill('Abspielen', () => Music.start(songs, 0), true, 'play'), pill('Zufall', () => Music.start(songs, 0, true), null, 'shuffle'), fav, icon('more', 'Mehr', () => itemMenu(i)))));
+  h('div', {className: 'head'}, ...(i.Type === 'Playlist' ? [pill('Abspielen', () => Music.playFrom(i.Id, songs), true, 'play'), modeButton(i.Id)] : [pill('Abspielen', () => Music.start(songs, 0), true, 'play'), pill('Zufall', () => Music.start(songs, 0, true), null, 'shuffle')]), fav, icon('more', 'Mehr', () => itemMenu(i)))));
 
 // ------------------------------------------------------------------ sign-in
 function login() {
@@ -521,7 +521,7 @@ function sleep(min) {
   }, min * 60000 - 30000);
 }
 sleep.min = 0;
-async function logout() { Films.stop(); await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
+async function logout() { Films.stop(); await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; S.said = []; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
 function me() {
   const menu = h('div', {id: 'me', popover: 'auto'}, h('b', {}, S.name || ''), h('small', {}, S.server.replace(/^https?:\/\//, '')),
     h('div', {className: 'sizes'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'pill', onclick: () => { menu.hidePopover(); logout(); }}, 'Abmelden'));
@@ -606,7 +606,10 @@ async function route() {
 }
 addEventListener('scroll', () => document.body.classList.toggle('down', scrollY > 60), {passive: true});
 addEventListener('hashchange', () => { if (Video.v) Video.close(); else route(); });
-addEventListener('pagehide', () => { if (Video.src) fetch(S.server + '/Sessions/Playing/Stopped', {method: 'POST', keepalive: true, headers: {Authorization: auth(), 'Content-Type': 'application/json'}, body: JSON.stringify(Video.state())}); });
+addEventListener('pagehide', () => {
+  const m = Music.t && !Music.t.url && !Music.quiet, state = Video.src ? Video.state() : m && {ItemId: Music.t.Id, PlaySessionId: Music.session, PositionTicks: Math.round((Music.a.currentTime || 0) * TICKS)};
+  if (state) fetch(S.server + '/Sessions/Playing/Stopped', {method: 'POST', keepalive: true, headers: {Authorization: auth(), 'Content-Type': 'application/json'}, body: JSON.stringify(state)});
+});
 // ---- arrow keys: from card to card, as with a remote control
 let arrowed = false; const spots = {}; // spots: where the cursor was on a page, for the way back
 addEventListener('pointerdown', e => { arrowed = false; document.body.classList.toggle('touch', e.pointerType === 'touch'); }, true);

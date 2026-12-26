@@ -213,6 +213,11 @@ const DjLogic = (() => {
 
   const TONE = 'Du sprichst mit einem einzigen Menschen und duzt ihn. Ton: Deutsch, wie gesprochen, ruhig, selbstbewusst, trockener Charme, wie spät nachts im Radio; geschmackvoll, nie anzüglich, keine Nachahmung echter Personen. Keine Emojis, Klammern oder Aufzählungen. ';
   const exchange = (s, r) => { const w = r.wish; return `Hörer: ${cut(s, 120)}${r.reply && ' / DJ: ' + cut(r.reply, 160)}${w.like && ' / vorbild: ' + w.like}${w.artists.length ? ' / kuenstler: ' + w.artists.slice(0, 8).join(', ') : ''}${w.genres.length ? ' / genres: ' + w.genres.slice(0, 5).join(', ') : ''}${w.from ? ` / Jahre: ${w.from} bis ${w.to}` : ''}${w.without.length ? ' / ohne: ' + w.without.join(', ') : ''}`; };
+  /** Every song is announced by name, also for somebody who does not look at the screen. Always the same words: spoken once, kept for good. */
+  const intro = x => {
+    const t = x.title.replace(/\s*[(\[][^)\]]*(remaster|version|edit|deluxe|feat\.?|ft\.)[^)\]]*[)\]]/gi, '').replace(/\s+-\s+[^-]*(remaster|version|edit|deluxe)\b.*$/i, '').trim() || x.title;
+    return speakable('Das ist ' + t + (x.artist && ' von ' + x.artist) + '.');
+  };
   /** The question to Gemini; the answer goes through answer(). Kept short: every word costs time. */
   const question = (said, talk, here, part, today, genres, artists) => 'Du bist der DJ einer privaten Musik-App und spielst nur Musik aus der Sammlung des Hörers. ' + TONE
     + `\nDer Hörer sagt (Spracherkennung, Namen können falsch verstanden sein): "${cut(said, 200).replace(/"/g, "'")}"` + (talk.length ? '\nBisher:\n' + talk.join('\n') : '') + (here ? '\nGerade läuft: ' + line(here, today) : '') + '\nTageszeit: ' + PARTS[part]
@@ -396,6 +401,6 @@ const DjLogic = (() => {
 
   return {words, fold, speakable, closest, wish, empty, has, allows, rank, parse, follow, asks, clear, known, ranked, steps, bind, holds, bag, action, asksSong, anything, NEXT, PAUSE, PLAY, AGAIN, TURN, ACTIONS, BY_ARTIST: A, BY_GENRE: G, BY_YEAR: Y, BY_HEART: F,
     song, dated, playing, line, lastHeard, often, exchange, question, answer, sorry, DAY, FORGOTTEN, FAVORITE, DISCOVER, WISH, MIXED, title, looser, opening, hello, lead, announce,
-    TELLS, told, note, framed, asked, ASKS_HOUR, ASKS_DAY, reset, quota, STEP, levels, gaps, cuts};
+    TELLS, told, note, intro, framed, asked, ASKS_HOUR, ASKS_DAY, reset, quota, STEP, levels, gaps, cuts};
 })();
 if (typeof module !== 'undefined') module.exports = DjLogic;

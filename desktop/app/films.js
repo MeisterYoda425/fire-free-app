@@ -272,7 +272,7 @@ Object.assign(pages, {
 
   async year(y) {
     const now = new Date(); y = +y || Logic.year(now);
-    const scope = await musicScope(), get = (type, n) => api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=${type}${type === 'Audio' ? scope : ''}&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=${n}&enableImageTypes=Primary&imageTypeLimit=1`).then(r => r.Items);
+    const get = (type, n) => api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=${type}&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=${n}&enableImageTypes=Primary&imageTypeLimit=1`).then(r => r.Items);
     const [a, m, e] = await Promise.all([get('Audio', 6000), get('Movie', 1000), get('Episode', 5000)]), r = Logic.review([...a, ...m, ...e], y), hours = n => n < 90 ? n + ' Minuten' : Math.round(n / 60) + ' Stunden';
     const big = (n, t) => h('div', {}, h('b', {}, n), h('small', {}, t)), top = (title, l) => l.length ? h('section', {}, h('h2', {}, title), h('ol', {className: 'top'}, ...l.map(x => h('li', {}, h('button', {className: 'track hit', disabled: !x.id, onclick: () => open({Id: x.id})}, img(x.item ? poster(x.item) : ''), h('span', {className: 'tt'}, h('b', {}, x.name), h('small', {}, x.note))))))) : null;
     return [h('div', {className: 'head'}, h('h1', {}, 'Dein Jahr ' + y), pill(String(y - 1), () => { location.hash = '#/year/' + (y - 1); }), y < now.getFullYear() && pill(String(y + 1), () => { location.hash = '#/year/' + (y + 1); })),

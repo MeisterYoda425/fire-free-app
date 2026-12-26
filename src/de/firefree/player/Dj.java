@@ -109,6 +109,8 @@ final class Dj implements AudioPlayer.Listener {
         synchronized void word(String s) { if (!fixed) text = s; }
         synchronized void word(String s, String story) { if (!fixed) { text = s; sound = story; } }
         synchronized String sound() { return sound == null ? text : sound; }
+        synchronized String story() { return sound == null ? "" : sound; }
+        String shown = ""; // that story as it is written on the screen
     }
 
     // io thread only
@@ -152,7 +154,25 @@ final class Dj implements AudioPlayer.Listener {
     boolean speaking() { return saying != null; }
 
     /** Loudness of the voice right now, and how much of `text` is spoken (0..1). */
-    float level() { return voice.level(); }
+    float level() { return saying != null ? voice.level() : pulse(); }
+
+    private VizSpec spec;
+    private final float[] bands = new float[VizSpec.BANDS];
+    private float high;
+
+    /** 0..1: how strongly the music moves the light, gently: its bass, and less than a voice does. */
+    private float pulse() {
+        if (!ap.wantsPlay() || page == null) return 0;
+        if (spec == null) spec = new VizSpec(ap);
+        if (!spec.bands(bands, ap.positionMs())) return 0;
+        float top = 0;
+        for (int i = 0; i < 8; i++) top = Math.max(top, bands[i]);
+        high = Math.max(top, high * .9995f); // loud and quiet songs count the same
+        return high < .02f ? 0 : .55f * top / high;
+    }
+
+    /** The page is gone: nobody sees the light, so nothing is decoded for it. */
+    void still() { if (spec != null) { spec.stop(); spec = null; } }
     float part() { return saying == null ? 1 : voice.part(); }
 
     boolean voice() { return jf.prefs.getBoolean("djVoice", true); }
@@ -227,7 +247,8 @@ final class Dj implements AudioPlayer.Listener {
         quick = 0;
         lastId = t.first();
         pushed = ap.pushedAway;
-        ap.playJourney(t.tracks, NAME); // a cut, not "next": the song before was not turned down
+        // a cut, not "next": the song before was not turned down
+        if (NAME.equals(ap.journey) && ap.current() != null) ap.turnTo(t.tracks); else ap.playJourney(t.tracks, NAME);
         now.execute(() -> voiced(Collections.singletonList(t), true));
         notes.clear();
         expect(t);
@@ -263,7 +284,7 @@ final class Dj implements AudioPlayer.Listener {
             TasteLogic.Wish local = TasteLogic.follow(s, lastWish, here, genres, artists);
             final boolean exact = local.named; // "Queen": nothing for Gemini to add
             kin(local);
-            boolean sure = TasteLogic.clear(local, s) && finds(local), key = !key().isEmpty();
+            boolean key = !key().isEmpty(), sure = TasteLogic.clear(local, s) && !(key && local.has()) && finds(local); // "wie X": the server's similar artists go by genre alone, Gemini knows better
             Log.i("ffdj", "wish local=" + sure + " " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms");
             if (a != asking) return;
             String q = !key || sure && exact ? null : TasteLogic.question(s, talked, here, Taste.part(), Taste.today(),
@@ -293,12 +314,11 @@ final class Dj implements AudioPlayer.Listener {
         }
         TasteLogic.Answer x = new TasteLogic.Answer();
         x.none = true;
-        if (r != null) x.reply = r.reply;
         boolean asks = r == null && TasteLogic.asks(s);
         if (!asks && !local.empty() && finds(local)) { x.none = false; x.music = true; x.wish = local; return x; }
         if (!asks && r == null && TasteLogic.anything(s)) { x.none = false; x.music = x.any = true; return x; }
         if (pool == null || artists.isEmpty()) { x.reply = "Ich erreiche den Server gerade nicht."; return x; }
-        x.reply = (x.reply + " " + TasteLogic.sorry(asks ? new TasteLogic.Wish() : r != null ? r.wish : local, key, bag)).trim();
+        x.reply = TasteLogic.sorry(asks ? new TasteLogic.Wish() : r != null ? r.wish : local, key, bag); // Gemini's own sentence promised music
         return x;
     }
 
@@ -780,6 +800,7 @@ final class Dj implements AudioPlayer.Listener {
             String s = t.song == null ? null : told.get(t.song.id);
             if (s == null) continue;
             String shown = TasteLogic.speakable(s);
+            t.shown = shown;
             if (t.round != t) t.word(TasteLogic.framed(shown, t.song, Taste.today(), bag), s);
             else if (t.text.length() + s.length() < 480) t.word(t.text + " " + shown, s); // more has no room on the phone
         }
@@ -797,8 +818,9 @@ final class Dj implements AudioPlayer.Listener {
             String s = told.get(t.song.id);
             if (s == null || s.equals(before.get(t.song.id)) || g != generation || t.fixed) continue;
             String text = TasteLogic.framed(TasteLogic.speakable(s), t.song, Taste.today(), bag);
-            DjVoice.Clip c = voice() && t.round.by == 3 ? voice.own(s, home, home.voice(), true, () -> g == generation && !t.fixed) : null;
-            if (c != null || !voice()) main.post(() -> { if (!t.fixed) { t.word(text, s); t.clip = c; t.ready = true; } });
+            String shown = TasteLogic.speakable(s);
+            DjVoice.Clip c = voice() && t.round.by == 3 ? voice.song(TasteLogic.intro(t.song), s, shown, home, home.voice(), true, true, () -> g == generation && !t.fixed) : null;
+            if (c != null || !voice()) main.post(() -> { if (!t.fixed) { t.shown = shown; t.word(text, s); t.clip = c; t.ready = true; } });
         }
     }
 
@@ -822,10 +844,10 @@ final class Dj implements AudioPlayer.Listener {
             if (!v.isEmpty() || round.by == 3) {
                 round.by = 3; // nobody else speaks beside it, what it has not spoken in time gets a fixed sentence of its own (say)
                 for (Talk t : l) {
-                    DjVoice.Clip x = urgent || v.isEmpty() ? null : voice.own(t.sound(), home, v, false, () -> g == generation && !t.fixed);
+                    DjVoice.Clip x = urgent || v.isEmpty() ? null : spoken(t, v, false, () -> g == generation && !t.fixed);
                     t.why = v.isEmpty() ? "own gone" : voice.state;
                     if (x != null || urgent || v.isEmpty()) done(t, x);
-                    else brain.execute(() -> done(t, voice.own(t.sound(), home, v, true, () -> g == generation && !t.fixed)));
+                    else brain.execute(() -> done(t, spoken(t, v, true, () -> g == generation && !t.fixed)));
                 }
                 return;
             }
@@ -846,6 +868,32 @@ final class Dj implements AudioPlayer.Listener {
 
     /** Whether the own voice speaks here, and so no other one. */
     private boolean owned(Talk t) { return voice() && (t.round.by == 3 || t.round.by == 0 && DjVoice.own(jf.prefs) && !home.speaks().isEmpty()); }
+
+    /** In the own service's voice: a song by name with its story, an answer as it is written. */
+    private DjVoice.Clip spoken(Talk t, String version, boolean wait, java.util.function.BooleanSupplier wanted) {
+        return t.song == null ? voice.own(t.text, home, version, wait, wanted) : voice.song(TasteLogic.intro(t.song), t.story(), t.shown, home, version, wait, wait, wanted);
+    }
+
+    /** The voice was not ready when the song began: it speaks as soon as it is, while the song still has some time to go. */
+    private void late(Talk t) {
+        final String id = playingId();
+        final java.util.function.BooleanSupplier on = () -> t.gen == generation && voice() && id != null && id.equals(playingId());
+        brain.execute(() -> {
+            String v = home.voice();
+            DjVoice.Clip c = v.isEmpty() ? null : t.song == null ? voice.own(t.text, home, v, true, on) : voice.song(TasteLogic.intro(t.song), t.story(), t.shown, home, v, true, false, on);
+            if (c != null) main.post(() -> speakLate(t, c, on, 0));
+        });
+    }
+
+    private void speakLate(Talk t, DjVoice.Clip c, java.util.function.BooleanSupplier on, int tries) {
+        if (!on.getAsBoolean() || ap.silent() || ap.durationMs() - ap.positionMs() < c.ms() + 12_000) return;
+        if (saying != null) { if (tries < 20) main.postDelayed(() -> speakLate(t, c, on, tries + 1), 1000); return; } // after what is being said
+        Log.i("ffdj", "say late " + c.by);
+        if (c.said != null) show(c.said);
+        saying = t;
+        ap.setSpeech(QUIET);
+        sound(c, this::hush);
+    }
 
     private void done(Talk t, DjVoice.Clip c) {
         main.post(() -> {
@@ -872,20 +920,25 @@ final class Dj implements AudioPlayer.Listener {
             return;
         }
         title = t.title;
-        show(t.fix());
+        t.fix();
+        final boolean mine = owned(t);
+        // with the own voice the screen shows what is heard, nothing else; an answer has no song and stays as it is
+        show(mine && t.song != null ? t.clip != null && t.clip.said != null ? t.clip.said : TasteLogic.intro(t.song) : t.text);
         if (!t.text.equals(said.isEmpty() ? "" : said.get(said.size() - 1))) said.add(t.text);
         if (said.size() > 6) said.remove(0);
         waiting = null;
         if (!voice()) return;
         if (t.clip == null && owned(t)) { // its name is on the screen, and the same voice says something it has ready
             String f = home.fixed(t.kind, bag);
-            if (f == null) { toast(t.text); return; }
+            late(t);
+            if (f == null) return;
             now.execute(() -> {
                 DjVoice.Clip c = voice.own(f, home, home.speaks(), false, () -> t.gen == generation);
                 main.post(() -> {
                     if (t.gen != generation || saying != null || ap.silent() || !t.first().equals(playingId())) return;
-                    if (c == null) { toast(t.text); return; }
+                    if (c == null) return;
                     Log.i("ffdj", "say fixed: " + t.why);
+                    if (t.song != null) show(f);
                     saying = t;
                     ap.setSpeech(QUIET);
                     sound(c, this::hush);

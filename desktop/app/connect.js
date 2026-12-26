@@ -53,7 +53,7 @@ const Connect = {
   state({name, ticks}) {
     const v = Video.v;
     if (v) {
-      ({Stop: () => Video.close(), Pause: () => v.pause(), Unpause: () => v.play().catch(() => {}), PlayPause: () => Video.toggle(), NextTrack: () => Video.playNext(), PreviousTrack: () => Video.playPrev(),
+      ({Stop: () => { v.pause(); Video.close(); }, Pause: () => v.pause(), Unpause: () => v.play().catch(() => {}), PlayPause: () => Video.toggle(), NextTrack: () => Video.playNext(), PreviousTrack: () => Video.playPrev(),
         Seek: () => { v.currentTime = ticks / TICKS; }, Rewind: () => { v.currentTime -= 10; }, FastForward: () => { v.currentTime += 10; }})[name]();
     } else if (Music.t) {
       ({Stop: () => { Music.pause(); Music.report('Stopped'); Music.quiet = true; }, Pause: () => Music.pause(), Unpause: () => { if (Music.a.paused) Music.toggle(); }, PlayPause: () => Music.toggle(), NextTrack: () => Music.next(), PreviousTrack: () => Music.back(),

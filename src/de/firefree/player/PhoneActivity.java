@@ -92,7 +92,7 @@ public final class PhoneActivity extends Activity implements Nav {
         offBanner = Ui.text(this, "Offline \u00b7 deine Downloads", P.T_META, 0xFF000000, Ui.BOLD);
         offBanner.setGravity(Gravity.CENTER);
         offBanner.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
-        offBanner.setBackground(Ui.box(0xFFF5C542, 14, 0, 0));
+        offBanner.setBackground(Ui.box(0xFFF5C542, 12, 0, 0));
         offBanner.setVisibility(View.GONE);
         offBanner.setOnClickListener(v -> { checkServer(); if (!(current() instanceof PhoneDownloads) && !(current() instanceof PhoneOffline)) push(new PhoneOffline(this)); }); // tap also rechecks at once (PH-3)
         FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, Ui.dp(28), Gravity.TOP | Gravity.CENTER_HORIZONTAL);

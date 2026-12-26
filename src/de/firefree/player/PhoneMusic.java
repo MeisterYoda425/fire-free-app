@@ -39,7 +39,7 @@ import org.json.JSONObject;
  */
 final class PhoneMusic extends Screen {
     static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_SONGS = 3, SUB_LISTS = 4, SUB_VIDEOS = 5, SUB_BOOKS = 6, SUB_RADIO = 7, SUB_PODCASTS = 8;
-    private static final int GAP = 12;
+    private static final int GAP = P.BLOCK;
 
     final PhoneActivity a;
     private final Jf jf;
@@ -437,7 +437,7 @@ final class PhoneMusic extends Screen {
                 sv.setOverScrollMode(OVER_SCROLL_NEVER);
                 recentBox = new LinearLayout(a);
                 recentBox.setOrientation(LinearLayout.VERTICAL);
-                recentBox.setPadding(0, headPx + Ui.dp(4), 0, P.pageEnd());
+                recentBox.setPadding(0, headPx, 0, P.pageEnd());
                 sv.addView(recentBox, new FrameLayout.LayoutParams(-1, -2));
                 return sv;
             }
@@ -485,7 +485,7 @@ final class PhoneMusic extends Screen {
     /** DJ, Mix der Woche, Mix zur Tageszeit: three tiles side by side under the hero. */
     private View forYou() {
         LinearLayout row = new LinearLayout(a);
-        row.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S3), Ui.dp(P.EDGE), 0);
+        row.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0); // the card above brings the gap
         row.setBaselineAligned(false); // different text sizes: else the DJ tile sits higher
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFF00C2A8, 0xFF7B2FF7});
         g.setCornerRadius(Ui.dp(P.R_CARD));
@@ -519,7 +519,7 @@ final class PhoneMusic extends Screen {
         any |= addRow("Für dich", lists, 1);
         if (jf.connected() && !offline) { // Klang-Reise, right under "Für dich": the same 22 dp above and below as between two rows
             LinearLayout.LayoutParams jl = heroLp();
-            jl.topMargin = Ui.dp(22);
+            jl.topMargin = Ui.dp(24);
             jl.bottomMargin = 0;
             recentBox.addView(PhoneJourney.card(a), jl);
             any = true;
@@ -538,7 +538,7 @@ final class PhoneMusic extends Screen {
             LinearLayout tile = new LinearLayout(a);
             tile.setGravity(Gravity.CENTER_VERTICAL);
             tile.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
-            tile.setBackground(Glass.panel(P.R_CARD));
+            tile.setBackground(Glass.panel(P.R_PANEL));
             DlButton ic = DlButton.button(a, 20);
             ic.setColor(0xFF1ED760);
             tile.addView(ic, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
@@ -563,7 +563,7 @@ final class PhoneMusic extends Screen {
     private LinearLayout.LayoutParams heroLp() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.leftMargin = lp.rightMargin = Ui.dp(P.EDGE);
-        lp.bottomMargin = Ui.dp(8);
+        lp.bottomMargin = Ui.dp(P.BLOCK);
         return lp;
     }
 
@@ -571,7 +571,7 @@ final class PhoneMusic extends Screen {
         Jf.Item it = Jf.item(al);
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(14), Ui.dp(14));
+        card.setPadding(Ui.dp(P.S2), Ui.dp(P.S2), Ui.dp(P.S2), Ui.dp(P.S2));
         card.setBackground(Ui.box(0x14FFFFFF, P.R_PANEL, 0x14FFFFFF, Math.max(1, Ui.dp(1))));
         LinearLayout top = new LinearLayout(a);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -630,11 +630,11 @@ final class PhoneMusic extends Screen {
         PhoneNowPlaying.tap(plus, () -> queueAlbum(al, plus));
         for (View v : new View[] {sh, plus}) {
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));
-            rp.leftMargin = Ui.dp(10);
+            rp.leftMargin = Ui.dp(12);
             btns.addView(v, rp);
         }
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-        bp.topMargin = Ui.dp(14);
+        bp.topMargin = Ui.dp(16);
         card.addView(btns, bp);
         return card;
     }
@@ -645,7 +645,7 @@ final class PhoneMusic extends Screen {
         TextView lab = Ui.text(a, label, P.T_ROW, Ui.TEXT, Ui.BOLD);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
         ll.leftMargin = Ui.dp(P.EDGE);
-        ll.topMargin = Ui.dp(22);
+        ll.topMargin = Ui.dp(24);
         recentBox.addView(lab, ll);
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
@@ -678,7 +678,7 @@ final class PhoneMusic extends Screen {
             if (kind == 2) {
                 TextView rank = Ui.text(a, String.valueOf(n + 1), 13, 0xFFFFFFFF, Ui.BOLD);
                 rank.setGravity(Gravity.CENTER);
-                rank.setBackground(Ui.box(0xCC000000, 10, 0, 0));
+                rank.setBackground(Ui.box(0xCC000000, 12, 0, 0));
                 holder.addView(rank, new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(20), Gravity.TOP | Gravity.START));
                 ((FrameLayout.LayoutParams) rank.getLayoutParams()).setMargins(Ui.dp(6), Ui.dp(6), 0, 0);
             }
@@ -1207,7 +1207,7 @@ final class PhoneMusic extends Screen {
         g.setPadding(Ui.dp(14), Ui.dp(7), Ui.dp(14), Ui.dp(7));
         g.setBackground(Ui.box(0x1FFFFFFF, 16, 0, 0));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, -2);
-        gl.topMargin = Ui.dp(10);
+        gl.topMargin = Ui.dp(12);
         tx.addView(g, gl);
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
         xl.leftMargin = Ui.dp(12);

@@ -4,7 +4,7 @@ const canMse = c => !!MSE && MSE.isTypeSupported(`video/mp4; codecs="${c}"`);
 
 // ------------------------------------------------------------------ HLS (fMP4) through Media Source: the token stays in the header
 class Hls {
-  constructor(video, onError) { this.v = video; this.onError = onError; this.stop = new AbortController(); this.next = 0; this.busy = false; }
+  constructor(video, onError) { this.most = 40; this.v = video; this.onError = onError; this.stop = new AbortController(); this.next = 0; this.busy = false; }
 
   async get(url, kind) {
     for (let n = 0; ; n++) try {
@@ -60,7 +60,7 @@ class Hls {
     if (this.busy || this.stop.signal.aborted) return;
     this.busy = true;
     try {
-      while (this.next < this.segs.length && this.ahead() < 40 && !this.stop.signal.aborted) {
+      while (this.next < this.segs.length && this.ahead() < this.most && !this.stop.signal.aborted) {
         const i = this.next;
         // the server starts a new conversion after a jump: its init segment belongs to the segments that follow
         const data = await this.get(this.segs[i].url, 'arrayBuffer');
@@ -68,7 +68,8 @@ class Hls {
         if (this.fresh) { const init = await this.get(this.init, 'arrayBuffer'); await this.write(() => this.sb.appendBuffer(init)); this.fresh = false; }
         const t = this.v.currentTime;
         if (this.v.buffered.length && this.v.buffered.start(0) < t - 90) await this.write(() => this.sb.remove(0, t - 60));
-        await this.write(() => this.sb.appendBuffer(data));
+        try { await this.write(() => this.sb.appendBuffer(data)); }
+        catch (e) { if (e.name !== 'QuotaExceededError' || this.ahead() < 8) throw e; this.most = Math.max(8, this.ahead() - 2); break; } // the browser's buffer is full: less ahead
         if (this.next === i) this.next = i + 1;
         this.gap();
       }
@@ -175,8 +176,9 @@ const Video = {
     await this.end();
     if (this.run !== run) return;
     Music.pause(); Theme.stop();
-    this.item = item;
+    this.item = item; this.from = at;
     this.build(item);
+    if (this.last && this.last.id === item.Id) this.v.defaultPlaybackRate = this.v.playbackRate = this.last.rate; // another sound track keeps the speed
     const v = this.v;
     try {
       const failed = e => {
@@ -359,11 +361,12 @@ const Video = {
   async subtitle(off = 0) {
     if (this.track) { this.track.track.mode = 'disabled'; this.track.remove(); this.track = null; URL.revokeObjectURL(this.vtt); this.vtt = null; }
     this.off = off; this.xlat = null;
+    const n = this.subRun = (this.subRun || 0) + 1;
     const s = this.src.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === this.sub), v = this.v;
     if (!s || s.DeliveryMethod !== 'External' || !s.DeliveryUrl) return; // none, or already in the picture
     try {
       const t = await this.vttOf(s);
-      if (this.v !== v || this.sub !== s.Index) return URL.revokeObjectURL(t.src); // closed or changed meanwhile
+      if (this.v !== v || this.sub !== s.Index || this.subRun !== n) return URL.revokeObjectURL(t.src); // closed or changed meanwhile
       this.vtt = t.src; this.track = t;
       if (this.german && S.gemini) { const id = [this.item.Id, this.src.Id, s.Index].join(); t.onload = () => Subs.translate(this, t, id); }
       t.addEventListener('load', () => this.timing()); v.append(t); t.track.mode = 'showing';
@@ -382,7 +385,7 @@ const Video = {
     this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, ''); this.ends = h('span', {className: 'time ends'}); this.marks = h('div', {className: 'marks', ariaHidden: 'true'});
     this.audioB = icon('audio', 'Tonspur', () => this.streams('Audio')); this.subB = icon('subs', 'Untertitel', () => this.streams('Subtitle')); this.audioB.hidden = this.subB.hidden = true;
     this.askB = icon('ask', 'Fragen zum Film', () => Ai.ask()); this.askB.hidden = true;
-    const vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: v.volume, ariaLabel: 'Lautstärke', oninput: () => { v.volume = +vol.value; S.volume = v.volume; save(); }});
+    const vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: v.volume, ariaLabel: 'Lautstärke', oninput: () => { v.muted = false; v.volume = +vol.value; S.volume = v.volume; save(); }});
     this.skip = h('button', {className: 'pill skip', hidden: true});
     this.osd = h('div', {className: 'osd'},
       h('div', {className: 'osd-top'}, icon('back', 'Zurück', () => this.close()), h('b', {}, title)),
@@ -521,13 +524,15 @@ const Video = {
     this.holdEnd();
     if (!this.v) return;
     const s = this.src && this.session && this.state(), v = this.v, id = this.item.Id, stood = v.currentTime;
+    if (s && !v.readyState && !stood) s.PositionTicks = Math.round((this.from || 0) * TICKS); // closed before the first picture: the place stays
+    this.last = {id, rate: v.playbackRate};
     this.v = null; this.src = null; this.session = null; this.xlat = null; if (this.frames) this.frames.close(); this.frames = null; if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     if (this.hls) { this.hls.close(); this.hls = null; }
     if (this.vtt) { URL.revokeObjectURL(this.vtt); this.vtt = this.track = null; }
     v.onerror = v.onpause = v.ontimeupdate = v.onloadeddata = null; v.pause(); v.removeAttribute('src'); v.load();
     if (this.blob) { URL.revokeObjectURL(this.blob); this.blob = null; }
     Films.stopped(id, stood);
-    if (s) { await post('/Sessions/Playing/Stopped', s); if (s.PlayMethod === 'Transcode') api(`/Videos/ActiveEncodings?deviceId=${S.device}&playSessionId=${s.PlaySessionId}`, {method: 'DELETE'}).catch(() => {}); }
+    if (s) { await Promise.race([post('/Sessions/Playing/Stopped', s), new Promise(ok => setTimeout(ok, 1500))]); if (s.PlayMethod === 'Transcode') api(`/Videos/ActiveEncodings?deviceId=${S.device}&playSessionId=${s.PlaySessionId}`, {method: 'DELETE'}).catch(() => {}); }
   },
 
   async close() {

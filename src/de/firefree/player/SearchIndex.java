@@ -190,7 +190,7 @@ final class SearchIndex {
             busy = true;
             Thread t = new Thread(() -> {
                 try {
-                    final String key = DataCache.key(jf.user(), "searchindex", "v3");
+                    final String key = DataCache.key(jf.user(), "searchindex", "v4");
                     DataCache.of(jf.ctx.getFilesDir()).swr(key, "searchindex", force ? 0 : MAX_AGE, () -> build(jf), new DataCache.Sink() {
                         @Override public void data(String json, boolean cached) {
                             try { CUR = parse(json); loaded = System.currentTimeMillis(); } catch (Exception ignored) { return; }
@@ -230,15 +230,15 @@ final class SearchIndex {
 
         static String songKey(org.json.JSONObject o) {
             org.json.JSONArray ar = o.optJSONArray("Artists");
-            return o.optString("Type") + "|" + o.optString("Name").toLowerCase(java.util.Locale.ROOT) + "|" + (ar == null ? "" : ar.optString(0).toLowerCase(java.util.Locale.ROOT));
+            return o.optString("Type") + "|" + o.optString("Name").toLowerCase(java.util.Locale.ROOT) + "|" + (ar == null || ar.length() == 0 ? o.optString("AlbumArtist") : ar.optString(0)).toLowerCase(java.util.Locale.ROOT); // 400 songs only have an album artist
         }
 
-        /** Songs, albums, artists (music scope) and playlists as one JSON array. Throws when the server cannot be reached. */
+        /** Songs, artists (all of them), albums (music scope) and playlists as one JSON array. Throws when the server cannot be reached. */
         static String build(Jf jf) throws Exception {
             org.json.JSONArray out = new org.json.JSONArray();
             String u = "userId=" + jf.user();
             MusicApi api = new MusicApi(jf);
-            String[] docs = {api.allAlbumsJson(), api.allArtistsJson()}, types = {"MusicAlbum", "MusicArtist"};
+            String[] docs = {api.allAlbumsJson(), api.artistsJson("")}, types = {"MusicAlbum", "MusicArtist"};
             for (int d = 0; d < 2; d++) {
                 String doc = docs[d];
                 org.json.JSONArray a = new org.json.JSONObject(doc).optJSONArray("Items");

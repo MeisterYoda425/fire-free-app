@@ -31,6 +31,7 @@ final class DjVoice {
         final float[] levels; // loudness per AudioLogic.LEVEL_MS
         String by = "gemini (kept)"; // for the log
         Clip(File f, float[] l) { file = f; levels = l; }
+        String said; // what is heard in it, when that is not simply the text of the talk
         int ms() { return levels.length * AudioLogic.LEVEL_MS; }
     }
 
@@ -142,6 +143,23 @@ final class DjVoice {
     }
 
     private final java.util.concurrent.locks.ReentrantLock turn = new java.util.concurrent.locks.ReentrantLock(true); // the service speaks one text at a time; fair, so that the song that plays now gets its turn
+
+    /** A song in the voice of the own service: its name, then the story where that is spoken already (`waitStory`: or will be). Null = not even the name. */
+    Clip song(String intro, String story, String shown, DjHome home, String version, boolean wait, boolean waitStory, java.util.function.BooleanSupplier wanted) {
+        Clip a = own(intro, home, version, wait, wanted);
+        if (a == null) return null;
+        a.said = intro;
+        Clip b = story == null || story.isEmpty() ? null : own(story, home, version, waitStory, wanted);
+        if (b == null) return a;
+        try {
+            byte[] w = AudioLogic.join(bytes(a.file), bytes(b.file));
+            Clip c = w == null ? null : store(file(version, intro + "\n" + story), w);
+            if (c == null) return a;
+            c.by = "own";
+            c.said = intro + " " + shown;
+            return c;
+        } catch (Exception e) { return a; }
+    }
 
     /** One text in the voice of the user's own service (`version` from DjHome.voice()), or null. `wait`: asks again until it is spoken or no longer `wanted`. */
     Clip own(String text, DjHome home, String version, boolean wait, java.util.function.BooleanSupplier wanted) {

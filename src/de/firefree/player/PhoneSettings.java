@@ -186,7 +186,7 @@ final class PhoneSettings extends Screen {
         }
         TextView b = Ui.text(a, PlayerUpdater.busy ? "Bitte warten …" : "Installieren", P.T_BODY, 0xFF000000, Ui.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(Ui.box(PlayerUpdater.busy ? 0xFF7C7C86 : 0xFFFFFFFF, 14, 0, 0));
+        b.setBackground(Ui.box(PlayerUpdater.busy ? 0xFF7C7C86 : 0xFFFFFFFF, 12, 0, 0));
         if (!PlayerUpdater.busy) PhoneRows.tap(b, () -> PlayerUpdater.install(a), null);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, d(44));
         bl.topMargin = d(12);
@@ -405,7 +405,7 @@ final class PhoneSettings extends Screen {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
         FrameLayout tile = new FrameLayout(a);
-        tile.setBackground(Ui.box(0xFF2A2A2C, 10, 0, 0));
+        tile.setBackground(Ui.box(0xFF2A2A2C, 12, 0, 0));
         IconView ic = new IconView(a, icon, 20);
         ic.setColor(Ui.TEXT);
         tile.addView(ic, new FrameLayout.LayoutParams(d(20), d(20), Gravity.CENTER));
@@ -781,6 +781,7 @@ final class PhoneSettings extends Screen {
                 if (b == null) return;
                 RoundImage pic = new RoundImage(act, Ui.dp(sizeDp) / 2f);
                 pic.set(b, false);
+                pic.setForeground(Ui.oval(0, 0x38FFFFFF, Math.max(1, Ui.dp(1)))); // a dark picture still shows as a round button
                 f.addView(pic, new FrameLayout.LayoutParams(-1, -1));
             });
         }

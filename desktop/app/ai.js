@@ -104,7 +104,7 @@ const Ai = {
   },
   /** A music video (aboutSong in Ai.java): song and artist, no plot, no subtitles, no spoiler rule. */
   async aboutSong(item, full, question, signal) {
-    const data = {lied: item.Name, kuenstler: full.Artists || item.Artists || [], jahr: full.ProductionYear || 0, frage: question};
+    const data = {lied: item.Name, kuenstler: (full.Artists || []).length ? full.Artists : [full.AlbumArtist || item.AlbumArtist].filter(Boolean), jahr: full.ProductionYear || 0, frage: question};
     try {
       const a = await askGemini('Jemand hört gerade dieses Lied als Musikvideo. Beantworte die Frage zu Musik und Künstler kurz auf Deutsch (höchstens 120 Wörter, kein Markdown). ' +
         'Zitiere keinen Liedtext. Nutze nur, was du sicher weißt; kennst du Lied oder Künstler nicht sicher, sag genau das, statt zu raten.' + DATA + JSON.stringify(data),

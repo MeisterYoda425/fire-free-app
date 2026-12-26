@@ -236,7 +236,7 @@ final class PhoneRemote extends Screen {
         coverBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { float f = Math.min(1f, Math.min(r - l, b - t) / (float) Ui.dp(PAD)); pad.setScaleX(f); pad.setScaleY(f); });
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, 0, 1f);
         cl.topMargin = Ui.dp(12);
-        cl.bottomMargin = Ui.dp(14);
+        cl.bottomMargin = Ui.dp(16);
         col.addView(coverBox, cl);
 
         openedAt = starting ? SystemClock.elapsedRealtime() : 0;
@@ -251,7 +251,7 @@ final class PhoneRemote extends Screen {
 
         seek = new SeekBar(a);
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, Ui.dp(28));
-        kl.topMargin = Ui.dp(10);
+        kl.topMargin = Ui.dp(12);
         col.addView(seek, kl);
         LinearLayout times = new LinearLayout(a);
         tCur = MusicUi.text(a, "0:00", 12, Ui.INK3, Ui.MEDIUM);
@@ -312,11 +312,11 @@ final class PhoneRemote extends Screen {
         hold(vm, "VolumeDown");
         hold(vp, "VolumeUp");
         LinearLayout.LayoutParams mul = new LinearLayout.LayoutParams(Ui.dp(76), Ui.dp(40));
-        mul.rightMargin = Ui.dp(10);
+        mul.rightMargin = Ui.dp(12);
         vol.addView(mute, mul);
         vol.addView(vm, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout.LayoutParams vpl = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
-        vpl.leftMargin = Ui.dp(10);
+        vpl.leftMargin = Ui.dp(12);
         vol.addView(vp, vpl);
         LinearLayout.LayoutParams voll = new LinearLayout.LayoutParams(-1, -2);
         voll.topMargin = Ui.dp(12);

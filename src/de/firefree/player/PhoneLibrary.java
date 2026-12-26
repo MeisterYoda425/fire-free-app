@@ -118,7 +118,7 @@ final class PhoneLibrary extends Screen {
         });
         LinearLayout.LayoutParams fdl = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTRL));
         fdl.leftMargin = fdl.rightMargin = Ui.dp(P.EDGE);
-        fdl.topMargin = Ui.dp(10);
+        fdl.topMargin = Ui.dp(12);
         col.addView(fld, fdl);
 
         // ---- filter chips + sort
@@ -140,7 +140,7 @@ final class PhoneLibrary extends Screen {
         }
         hs.addView(row);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = Ui.dp(14);
+        hl.topMargin = Ui.dp(16);
         col.addView(hs, hl);
 
         sortBtn = Ui.text(a, "", P.T_META, 0xD9FFFFFF, Ui.MEDIUM);
@@ -414,7 +414,7 @@ final class PhoneLibrary extends Screen {
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tx.addView(name);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-            sl.topMargin = Ui.dp(3);
+            sl.topMargin = Ui.dp(4);
             tx.addView(sub, sl);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
             tl.leftMargin = Ui.dp(14);

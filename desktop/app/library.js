@@ -20,7 +20,7 @@ const trackActions = t => [t.Type === 'MusicVideo' && ['Video ansehen', () => { 
 async function itemMenu(i) {
   const edit = await Admin.allowed() && ['Bearbeiten', () => Admin.edit(i)];
   const u = i.UserData || {}, music = /^(MusicAlbum|MusicArtist|Playlist)$/.test(i.Type), all = f => async () => { const l = await tracksOf(i).catch(() => null); l ? f(l) : failed(); };
-  if (i.Type === 'Audio') return menu(i.Name, (i.Artists || []).join(', '), trackActions(i));
+  if (i.Type === 'Audio') return menu(i.Name, by(i), trackActions(i));
   if (music) return menu(i.Name, sub(i), [['Abspielen', all(l => Music.start(l, 0))], ['Zufällig abspielen', all(l => Music.start(l, 0, true))], ['Als Nächstes abspielen', all(l => Music.add(l, true))], ['Zur Warteschlange hinzufügen', all(l => Music.add(l))],
     favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Offline speichern', all(l => Offline.add(l))], ['Radio starten', () => radio(i)], i.Type !== 'Playlist' && edit,
     i.Type === 'Playlist' && edit && ['Bild ändern', () => Admin.pictures(i)],
@@ -70,7 +70,19 @@ const dur = l => { const m = Math.round(l.reduce((x, t) => x + (t.RunTimeTicks |
 let dragged = -1; // the row being dragged
 /** Makes a song row movable with the mouse; `move(from, to)` runs on the drop. */
 const dragRow = (e, i, move) => Object.assign(e, {draggable: true, ondragstart: x => { dragged = i; x.dataTransfer.effectAllowed = 'move'; }, ondragover: x => { x.preventDefault(); e.classList.add('over'); }, ondragleave: () => e.classList.remove('over'), ondrop: x => { x.preventDefault(); e.classList.remove('over'); if (dragged >= 0) move(dragged, i); dragged = -1; }});
-const trackList = (l, numbered, extra) => h('div', {className: 'tracks'}, ...l.map((t, k) => trackRow(t, () => Music.start(l, k), numbered ? t.IndexNumber || k + 1 : null, extra && extra(t))));
+const trackList = (l, numbered, extra, from) => h('div', {className: 'tracks'}, ...l.map((t, k) => trackRow(t, () => from ? Music.playFrom(from, l, k) : Music.start(l, k), numbered ? t.IndexNumber || k + 1 : null, extra && extra(t))));
+
+/** Remembers how a playlist is shuffled; its button on an open page follows. */
+const keepMode = (id, m) => { if (!id) return; S.mixOf = {...S.mixOf, [id]: m}; save(); dispatchEvent(new Event('ff-mode')); };
+/** Like Spotify's: in order, shuffled, Smart Shuffle. Applies at once when the playlist is playing. */
+function modeButton(id) {
+  const NAMES = ['Zufall aus', 'Zufall an', 'Smart Shuffle: passende Lieder kommen dazu'], now = () => (S.mixOf || {})[id] || 0;
+  const b = icon('shuffle', '', () => { const m = (now() + 1) % 3; keepMode(id, m); if (Music.source === id && Music.t) Music.setMode(m); toast(NAMES[m]); });
+  const draw = () => { setIcon(b, now() === 2 ? 'smart' : 'shuffle', NAMES[now()]); b.classList.toggle('on', now() > 0); };
+  const follow = () => b.isConnected ? draw() : removeEventListener('ff-mode', follow);
+  draw(); addEventListener('ff-mode', follow);
+  return b;
+}
 
 /** Sheet for the sound journey: mood, energy, decades, length. */
 function journeyPanel() {
@@ -224,7 +236,7 @@ const Songs = {
   },
 };
 async function songPage(scope) {
-  const PAGE = 200, where = () => Songs.lib && scope, genres = await api(`/MusicGenres?userId=${S.user}&${byName}`).then(r => r.Items, () => []);
+  const PAGE = 200, where = () => Songs.lib && scope, genres = await api(`/MusicGenres?userId=${S.user}&${byName}`).then(r => Logic.genreGroups(r.Items), () => []);
   const count = h('small', {}), body = h('div', {className: 'tracks cols'}), top = h('div', {className: 'cols-head'}), end = h('div');
   let l = [], total = 0, run = 0, busy = null;
   const more = () => busy = busy || (async () => {
@@ -238,8 +250,10 @@ async function songPage(scope) {
     end.before(...r.Items.map((t, k) => line(t, from + k)));
     if (!r.Items.length || l.length >= total) eye.disconnect(); else { eye.unobserve(end); eye.observe(end); } // asks again when the end is still in view
   })();
+  /** The rest of the list for the queue, after the first n songs. */
+  const onward = n => { const query = Songs.query(), lib = where(); return async () => { const r = await songs(`${query}&startIndex=${n}&limit=${PAGE}`, lib); n += r.length; return r; }; };
   const line = (t, k) => {
-    const row = trackRow(t, async () => { if (k > l.length - 50 && l.length < total) await more(); Music.start(l, k); });
+    const row = trackRow(t, async () => { if (k > l.length - 50 && l.length < total) await more(); Music.start(l, k); if (l.length < total) Music.feed = onward(l.length); });
     row.querySelector('.tt').after(h('span', {className: 'al'}, t.Album || ''), h('span', {className: 'yr'}, t.ProductionYear || ''), h('span', {className: 'pl'}, (t.UserData || {}).PlayCount || ''));
     return row;
   };
@@ -261,13 +275,13 @@ async function songPage(scope) {
     show();
     return b;
   };
-  const whole = mix => async () => { const a = await songs(Songs.query() + '&limit=1000', where()).catch(() => null); a && a.length ? Music.start(a, 0, mix) : toast(a ? 'Keine Lieder gefunden.' : 'Der Server antwortet nicht.'); };
+  const whole = mix => async () => { const a = await songs((mix ? Songs.query().replace(/sortBy=[^&]*/, 'sortBy=Random') : Songs.query()) + '&limit=1000', where()).catch(() => null); if (!a || !a.length) return toast(a ? 'Keine Lieder gefunden.' : 'Der Server antwortet nicht.'); Music.start(a, 0, mix); if (!mix && a.length === 1000) Music.feed = onward(1000); };
   const now = new Date().getFullYear(), tens = Array.from({length: Math.floor(now / 10) - 194}, (_, k) => String(Math.floor(now / 10) * 10 - k * 10));
   let wait = 0;
   hide();
   const find = h('input', {className: 'field', type: 'search', value: Songs.term, placeholder: 'In Liedern suchen', ariaLabel: 'In Liedern suchen', oninput: () => { clearTimeout(wait); wait = setTimeout(() => { Songs.term = find.value.trim(); start(); }, 300); }});
   start();
-  return [h('div', {className: 'head song-filter'}, pill('Abspielen', whole(false), true, 'play'), pill('Zufall', whole(true), null, 'shuffle'), find, count), h('div', {className: 'head'}, pick('genre', 'Genre', [['', 'Alle Genres'], ...genres.map(g => [g.Name, g.Name])]), pick('years', 'Jahrzehnt', [['', 'Alle Jahre'], ...tens.map(t => [t, t + 'er'])]),
+  return [h('div', {className: 'head song-filter'}, pill('Abspielen', whole(false), true, 'play'), pill('Zufall', whole(true), null, 'shuffle'), find, count), h('div', {className: 'head'}, pick('genre', 'Genre', [['', 'Alle Genres'], ...genres.map(g => [g.raw.join('|'), g.name])]), pick('years', 'Jahrzehnt', [['', 'Alle Jahre'], ...tens.map(t => [t, t + 'er'])]),
     pick('only', 'Auswahl', [['', 'Alle Lieder'], ['IsFavorite', 'Favoriten'], ['IsUnplayed', 'Noch nie gehört'], ['IsPlayed', 'Schon gehört']]), scope && pick('lib', 'Bibliothek', [['', 'Alle Lieder'], ['album', 'Nur Alben']]), pill('Zuletzt hinzugefügt', () => by('Neu', true)), pill('Nach Künstler', () => by('Künstler', false)), pill('Spalten', columns)), top, body];
 }
 

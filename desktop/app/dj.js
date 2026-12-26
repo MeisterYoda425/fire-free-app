@@ -48,6 +48,16 @@ const Voice = {
     }
     return null;
   },
+  /** A song by name, then its story where that is spoken already (`waitStory`: or will be); null = not even the name. `said`: what is heard. */
+  async song(intro, story, shown, wait, waitStory, wanted) {
+    const a = await this.own(intro, wait, wanted);
+    if (!a) return null;
+    const b = story && await this.own(story, waitStory, wanted);
+    if (!b) return {...a, said: intro};
+    const rate = a.buf.sampleRate, gap = Math.round(rate * .3), buf = this.audio().createBuffer(1, a.buf.length + gap + b.buf.length, rate), to = buf.getChannelData(0);
+    to.set(a.buf.getChannelData(0)); to.set(b.buf.getChannelData(0), a.buf.length + gap);
+    return {buf, ms: buf.duration * 1000, top: Math.max(a.top, b.top), said: intro + ' ' + shown};
+  },
   keep(id, clip) { this.made.set(id, clip); while (this.made.size > 16) this.made.delete(this.made.keys().next().value); return clip; },
   /**
    * Sentences as sound, all in one request, because only about ten a day and model are free; null for each without one (no key, quota,
@@ -128,10 +138,7 @@ const DjPage = {
   page() {
     if (!Dj.s) Dj.start();
     const title = h('small', {}), lit = h('span'), rest = h('span', {className: 'rest'}), said = h('p', {className: 'said', role: 'status', ariaLive: 'polite'}, lit, rest);
-    const light = loopCanvas(LoopLogic.BIG, LoopLogic.THINK, () => Voice.level());
-    const art = h('span', {className: 'cover'}), name = h('b', {}), artist = h('small', {});
-    const play = icon('pause', 'Pause', () => Music.toggle()), next = icon('next', 'Nächstes Lied', () => Music.next());
-    const song = h('div', {className: 'djsong'}, h('button', {className: 'song', title: 'Player öffnen', onclick: () => Music.open(true)}, art, h('span', {}, name, artist)), play, next);
+    const light = loopCanvas(LoopLogic.BIG, LoopLogic.THINK, () => Dj.speaking ? Voice.level() : Music.pulse());
     const wish = h('input', {className: 'field', maxLength: 200, placeholder: 'Sag mir etwas, z. B. Musik mit dem Klang von Chris Rea', ariaLabel: 'Wunsch an den DJ'});
     // Dictation: quieter music so that he is understood, and what was said goes off by itself after a pause
     let heard = 0, listening = false;
@@ -143,30 +150,23 @@ const DjPage = {
     wish.addEventListener('blur', deaf);
     const form = h('form', {onsubmit: e => { e.preventDefault(); const said = wish.value; wish.value = ''; if (listening) { deaf(); wish.blur(); } if (said.trim()) Dj.wish(said); }}, wish, shell && mic, h('button', {className: 'pill on'}, 'Senden'));
     const voice = pill('', () => { S.djSilent = !S.djSilent; save(); if (S.djSilent) Dj.hush(); sync(); });
-    const box = h('section', {className: 'dj'}, h('div', {className: 'djhead'}, h('h1', {}, 'DJ'), title), said, light, song,
-      form,
+    const box = h('section', {className: 'dj'}, h('div', {className: 'djhead'}, h('h1', {}, 'DJ'), title), said, light, form, // the song itself is in the bar below
       h('small', {className: 'mute'}, shell ? 'Das Mikrofon startet das Diktat von Windows.' : DEVICE === 'Windows' ? 'Sprechen statt tippen: ins Feld klicken und Windows-Taste + H drücken.' : 'Sprechen statt tippen: die Diktierfunktion deines Geräts benutzen.'),
       h('div', {className: 'head'}, pill('Mehr davon', () => Dj.again()), pill('Andere Richtung', () => Dj.other(false)), DUCKS && voice, pill('Beenden', () => Dj.stop())));
-    let shown = false, was = '', id = '', lastLit = -1;
+    let shown = false, was = '', lastLit = -1;
     const sync = () => {
       if (box.isConnected) shown = true; else if (shown) return clearInterval(timer); else return;
       const s = Dj.s;
       if (Dj.text && !Dj.speaking && !Dj.pending && Date.now() - Dj.at0 > Dj.OLD) { Dj.show(''); if (s) s.title = ''; } // "Die Nacht gehört uns" is not true any more in the morning
       if (!s) { clearInterval(timer); if (location.hash === '#/dj') location.hash = '#/music'; return; } // it closes when the DJ ends
-      const t = Music.t, ours = s.started && t, playing = !Music.a.paused;
       title.textContent = s.title || '';
       voice.textContent = S.djSilent ? 'Stimme aus' : 'Stimme an';
-      song.style.visibility = ours ? '' : 'hidden';
-      if (ours) {
-        if (t.Id !== id) { id = t.Id; name.textContent = t.Name; artist.textContent = by(t); art.replaceChildren(img(cover(t, 120))); }
-        if (play.dataset.on !== String(playing)) { play.dataset.on = playing; setIcon(play, playing ? 'pause' : 'play', playing ? 'Pause' : 'Abspielen'); }
-      }
       if (Dj.text !== was) { was = Dj.text; said.dataset.len = was.length < 90 ? 'short' : was.length < 190 ? 'mid' : 'long'; lastLit = -1; }
       const n = Logic.spoken(was, Dj.part());
       if (n !== lastLit) { lastLit = n; lit.textContent = was.slice(0, n); rest.textContent = was.slice(n); }
       const busy = Dj.pending && !Dj.speaking;
       light.set(busy ? LoopLogic.THINK : LoopLogic.ANSWER);
-      light.rest(!playing && !Dj.speaking && !busy);
+      light.rest(Music.a.paused && !Dj.speaking && !busy);
     };
     const timer = setInterval(sync, 80);
     return [box];

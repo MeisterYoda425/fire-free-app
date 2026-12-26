@@ -40,7 +40,7 @@ final class PhoneJourney {
         row.setBackground(g);
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.setPadding(0, Ui.dp(14), 0, Ui.dp(14));
+        tx.setPadding(0, Ui.dp(P.S2), 0, Ui.dp(P.S2));
         TextView k = Ui.text(a, "KLANG-REISE", 11, TEAL, Ui.BOLD);
         k.setLetterSpacing(.2f);
         tx.addView(k, new LinearLayout.LayoutParams(-2, -2));
@@ -117,7 +117,7 @@ final class PhoneJourney {
         go.setBackground(Ui.box(0xFFFFFFFF, 25, 0, 0));
         PhoneNowPlaying.tap(go, () -> start(sb.getProgress()));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, Ui.dp(50));
-        gl.topMargin = Ui.dp(22);
+        gl.topMargin = Ui.dp(24);
         parts.add(go);
 
         for (View v : parts) body.addView(v, v == go ? gl : new LinearLayout.LayoutParams(-1, -2));
@@ -137,7 +137,7 @@ final class PhoneJourney {
         TextView k = Ui.text(a, label, 11, Ui.INK3, Ui.BOLD);
         k.setLetterSpacing(.12f);
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
-        kl.topMargin = Ui.dp(18);
+        kl.topMargin = Ui.dp(16);
         kl.bottomMargin = Ui.dp(8);
         s.addView(k, kl);
         s.addView(content, new LinearLayout.LayoutParams(-1, -2));

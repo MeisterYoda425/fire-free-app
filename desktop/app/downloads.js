@@ -56,6 +56,7 @@ const Films = {
       try { await this.fetch(job); toast(`„${job.item.Name}“ ist gespeichert`); }
       catch (x) {
         await this.run('parts', 'readwrite', s => s.delete(this.range(job.pk))).catch(() => {});
+        if (!job.stop.signal.aborted && x instanceof TypeError && (job.tries = (job.tries || 0) + 1) <= 5) { await new Promise(ok => setTimeout(ok, 60000)); continue; } // the network is away: wait for it
         if (!job.stop.signal.aborted) { const full = x && x.name === 'QuotaExceededError'; toast(full ? 'Der Speicherplatz ist voll.' : `„${job.item.Name}“ ließ sich nicht herunterladen.`); if (full) this.jobs.clear(); }
       }
       if (this.jobs.get(id) === job) this.jobs.delete(id);
@@ -213,10 +214,11 @@ const Films = {
   /** The stored film, if the wanted sound and subtitles are in it. */
   async get(id, audio, sub) {
     const e = this.map.get(id);
-    if (!e || audio != null && audio !== e.audio) return null;
-    if (!Logic.needsServer(e.src.MediaStreams, e.sub, sub)) return e;
+    if (!e) return null;
+    const other = audio != null && audio !== e.audio;
+    if (!other && !Logic.needsServer(e.src.MediaStreams, e.sub, sub)) return e;
     if (await api('/System/Info/Public').then(() => true, () => false)) return null;
-    toast('Ohne Server lassen sich diese Untertitel nicht ändern.');
+    toast(other ? 'Ohne Server lässt sich die Tonspur nicht ändern.' : 'Ohne Server lassen sich diese Untertitel nicht ändern.');
     return e;
   },
   /** Video.play for a stored film: nothing is asked of the server. */

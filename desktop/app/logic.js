@@ -106,14 +106,14 @@ const Logic = (() => {
     const l = list.filter(i => new Date((i.UserData || {}).LastPlayedDate || 0).getFullYear() === y), n = i => Math.min(Math.max(1, i.UserData.PlayCount || 1), {Movie: 3, Episode: 2}[i.Type] || 200), min = i => (i.RunTimeTicks || 0) / 6e8 * n(i);
     const of = t => l.filter(i => i.Type === t), songs = of('Audio'), films = of('Movie'), eps = of('Episode'), sum = x => Math.round(x.reduce((a, i) => a + min(i), 0));
     const group = (x, id, name, item, count, unit) => { const m = new Map(); for (const i of x) { const k = name(i); if (!k) continue; const e = m.get(k) || {name: k, id: id(i), item: item(i), n: 0}; e.n += count(i); m.set(k, e); } return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 5).map(e => ({...e, note: unit(Math.round(e.n))})); };
-    const times = k => k === 1 ? '1-mal' : k + '-mal', artist = i => (i.ArtistItems || [])[0] || {};
+    const times = k => k === 1 ? '1-mal' : k + '-mal', artist = i => (i.ArtistItems || [])[0] || (i.AlbumArtists || [])[0] || {};
     const face = i => i.Type === 'Episode' ? {Id: i.SeriesId, Name: i.SeriesName, ImageTags: {Primary: i.SeriesPrimaryImageTag}} : i.Type === 'Audio' && i.AlbumId ? {Id: i.AlbumId, Name: i.Album, ImageTags: {Primary: i.AlbumPrimaryImageTag}} : i;
     const months = Array.from({length: 12}, () => new Map()), total = Array(12).fill(0);
     for (const i of l) { const m = new Date(i.UserData.LastPlayedDate).getMonth(), f = face(i), e = months[m].get(f.Id) || {item: f, min: 0}, t = Math.max(1, (i.RunTimeTicks || 0) / 6e8); e.min += t; total[m] += t; months[m].set(f.Id, e); }
     const dated = [...films, ...eps].filter(i => i.ProductionYear > 1900).sort((a, b) => a.ProductionYear - b.ProductionYear), old = dated[0], young = dated[dated.length - 1];
     return {months: months.map(m => ([...m.values()].sort((a, b) => b.min - a.min)[0] || {}).item), best: total.indexOf(Math.max(...total)), travel: old && young.ProductionYear - old.ProductionYear >= 10 ? [old, young].map(i => ({year: i.ProductionYear, item: face(i)})) : null,
       count: l.length, music: sum(songs), watch: sum(films) + sum(eps), songs: songs.length, films: films.length, episodes: eps.length,
-      topSongs: group(songs, i => i.AlbumId, i => i.Name + (i.Artists && i.Artists[0] ? ' – ' + i.Artists[0] : ''), i => i, n, times), topArtists: group(songs, i => artist(i).Id, i => artist(i).Name, i => i, min, k => k + ' Minuten'),
+      topSongs: group(songs, i => i.AlbumId, i => i.Name + (artistOf(i) && ' – ' + artistOf(i)), i => i, n, times), topArtists: group(songs, i => artist(i).Id, i => artist(i).Name, i => i, min, k => k + ' Minuten'),
       topSeries: group(eps, i => i.SeriesId, i => i.SeriesName, i => ({Id: i.SeriesId, ImageTags: {Primary: i.SeriesPrimaryImageTag}}), () => 1, k => k === 1 ? '1 Folge' : k + ' Folgen'), topFilms: group(films, i => i.Id, i => i.Name, i => i, n, times)};
   }
 
@@ -208,7 +208,7 @@ const Logic = (() => {
 
   /** Remembered scenes (seconds, in order); within 5 s of a mark the same click takes it away again. */
   // songs of the playlist store that the music library does not have already
-  const extra = (have, more) => { const k = i => ((i.Name || '') + '|' + ((i.Artists || [])[0] || '')).toLowerCase(), seen = new Set(have.filter(i => i.Type === 'Audio').map(k)); return more.filter(i => !seen.has(k(i)) && seen.add(k(i))); };
+  const extra = (have, more) => { const k = i => ((i.Name || '') + '|' + ((i.Artists || [])[0] || i.AlbumArtist || '')).toLowerCase(), seen = new Set(have.filter(i => i.Type === 'Audio').map(k)); return more.filter(i => !seen.has(k(i)) && seen.add(k(i))); };
   // without repeats of the chapter before (same name or same second); k = place in the server's list, its pictures need it
   const chapters = l => (l || []).reduce((o, c, k) => { const p = o.at(-1), s = x => Math.floor(x.StartPositionTicks / 1e7), n = c.Name || 'Kapitel ' + (k + 1);
     if (!p || p.Name !== n && s(p) !== s(c)) o.push({...c, Name: n, k}); return o; }, []);
@@ -478,8 +478,23 @@ const Logic = (() => {
     return [Math.round((t * 60 + 360) % 360), s < .08 ? Math.round(s * 100) : Math.max(45, Math.round(s * 100))];
   };
   // ------------------------------------------------------------------ DJ, mixes, automatic playlists (TasteLogic.java)
+  /** The server's genres as a person knows them: "Pop; Rock" counts for both, spellings are one, broken tags are left out. */
+  const genreGroups = list => {
+    const m = new Map();
+    for (const g of list) {
+      const raw = g.Name || '';
+      if (/[\p{C}\uFFFD]/u.test(raw)) continue;
+      for (const part of raw.split(/[;,]/).map(x => x.trim()).filter(Boolean)) {
+        const k = part.toLowerCase(), e = m.get(k) || {name: part, ids: [], raw: []};
+        if (part !== k) e.name = part;
+        if (!e.raw.includes(raw)) { e.raw.push(raw); e.ids.push(g.Id); }
+        m.set(k, e);
+      }
+    }
+    return [...m.values()].map(e => ({...e, name: e.name[0].toUpperCase() + e.name.slice(1)})).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  };
   /** One song once, also when two libraries have it (SearchIndex.Net.songKey). */
-  const once = list => { const seen = new Set(); return list.filter(i => { const k = ((i.Name || '') + '|' + ((i.Artists || [])[0] || '')).toLowerCase(); return !seen.has(k) && seen.add(k); }); };
+  const once = list => { const seen = new Set(); return list.filter(i => { const k = ((i.Name || '') + '|' + ((i.Artists || [])[0] || i.AlbumArtist || '')).toLowerCase(); return !seen.has(k) && seen.add(k); }); };
   // the history: {id: [skip, skipDay, plays per time of day x4, last day]}, the one touched last comes last
   const MAX_SONGS = 4000;
   const skipOf = (h, id, day) => { const x = h[id]; return !x || x[0] <= 0 ? 0 : x[0] * .5 ** (Math.max(0, day - x[1]) / 30); };
@@ -716,6 +731,6 @@ const Logic = (() => {
     return {sub: s.Index, audio: same ? same.Index : undefined};
   }
 
-  return {partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
+  return {partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, genreGroups, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

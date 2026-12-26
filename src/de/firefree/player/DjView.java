@@ -336,6 +336,7 @@ final class DjView extends Screen implements AudioPlayer.Listener {
     @Override void pause() {
         on = false;
         dj.page = null;
+        dj.still();
         ap.removeListener(this);
         light.rest(true);
     }

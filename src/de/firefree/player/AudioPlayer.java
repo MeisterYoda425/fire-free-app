@@ -575,6 +575,43 @@ final class AudioPlayer {
     /** Counts the queues put on by playList(): the DJ sees whether something else was chosen while he was thinking. */
     int lists;
 
+    /** The playlist that plays (null = something else), and how each one is shuffled: 0 in order, 1 shuffled, 2 Smart Shuffle. */
+    private String listId, nextListId;
+
+    int listMode(String id) { return prefInt("shuffle_of_" + id, 0); }
+
+    private int mode() { return smart ? 2 : q.shuffle ? 1 : 0; }
+
+    /** A playlist in its remembered mode; at = the chosen song (it comes first), -1 = none. */
+    void playFrom(String id, List<Track> tracks, int at, java.util.function.Consumer<String> say) {
+        int m = listMode(id);
+        nextListId = id;
+        playList(tracks, at < 0 && m == 0 ? 0 : at, m > 0);
+        if (m == 2) smartOn(say);
+    }
+
+    /** The shuffle button of a playlist's page; applies at once when that playlist plays. */
+    void cycleListMode(String id, java.util.function.Consumer<String> say) {
+        int m = (listMode(id) + 1) % 3;
+        jf.prefs.edit().putInt("shuffle_of_" + id, m).apply();
+        if (id.equals(listId) && q.current() != null) for (int i = 0; i < 3 && mode() != m; i++) stepShuffle(say);
+        else say.accept(m == 0 ? "Zufall aus" : m == 1 ? "Zufall an" : "Smart Shuffle: passende Lieder kommen dazu");
+    }
+
+    /** The DJ turns to other songs: what was played stays behind the "back" key. */
+    void turnTo(List<Track> l) {
+        if (q.current() == null || l.isEmpty()) return;
+        List<Integer> up = new ArrayList<>(q.upcoming());
+        java.util.Collections.sort(up, java.util.Collections.reverseOrder());
+        for (int i : up) q.remove(i);
+        for (Track t : l) q.append(t);
+        reportStop();
+        q.advance(false);
+        errors = 0;
+        loadCurrent(0, true);
+        fire(TRACK | QUEUE);
+    }
+
     void playJourney(List<Track> tracks, String name) { nextJourney = name; playList(tracks, 0, false); }
 
     void playList(List<Track> tracks, int start, boolean shuffle, long startMs) {
@@ -583,6 +620,8 @@ final class AudioPlayer {
         lists++;
         journey = nextJourney;
         nextJourney = null;
+        listId = nextListId;
+        nextListId = null;
         reportStop();
         Track first = tracks.get(Math.max(0, Math.min(start, tracks.size() - 1)));
         smart = false;
@@ -684,7 +723,8 @@ final class AudioPlayer {
         if (t.isRadio()) { switchStation(-1); return; }
         // chapters step back inside the file; at its very start "back" goes to the previous file, like without chapters
         if (t.chapMs.length > 0 && !(positionMs() <= 3000 && hasPrevious())) { seekTo(AudioLogic.chapterBack(t.chapMs, positionMs())); return; }
-        if (positionMs() > 3000 || !hasPrevious()) { seekTo(0); return; }
+        // a DJ session has no "song before the first": repeat-all would bring any other one
+        if (positionMs() > 3000 || !hasPrevious() || journey != null && indexInOrder() == 0) { seekTo(0); return; }
         reportStop();
         q.back();
         loadCurrent(0, true);
@@ -826,8 +866,17 @@ final class AudioPlayer {
 
     /** The shuffle button: off -> shuffle -> Smart Shuffle -> off. Says what it does now. */
     void cycleShuffle(java.util.function.Consumer<String> say) {
+        stepShuffle(say);
+        if (listId != null) jf.prefs.edit().putInt("shuffle_of_" + listId, mode()).apply();
+    }
+
+    private void stepShuffle(java.util.function.Consumer<String> say) {
         if (!q.shuffle) { setShuffle(true); say.accept("Zufall an"); return; }
         if (smart) { setShuffle(false); say.accept("Zufall aus"); return; }
+        smartOn(say);
+    }
+
+    private void smartOn(java.util.function.Consumer<String> say) {
         Track cur = q.current();
         if (cur == null || cur.isExternal()) { setShuffle(false); return; }
         smart = true;

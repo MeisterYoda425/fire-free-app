@@ -8,16 +8,39 @@ const chapterAt = (t, sec) => { const c = (t.Chapters || []).filter(x => x.Start
 const isBook = t => t.Type === 'AudioBook', isPod = t => t.Type === 'Podcast', live = t => !!t.url && !isPod(t), skips = t => isBook(t) || isPod(t), RATES = [.75, 1, 1.25, 1.5, 1.75, 2];
 
 const Music = {
-  els: [new Audio(), new Audio()], air: new Audio(), list: [], base: [], pos: -1, off: 0, duck: 1, // below 1 while the DJ talks
+  els: [new Audio(), new Audio()], air: new Audio(), list: [], base: [], pos: -1, off: 0, fails: 0, duck: 1, // below 1 while the DJ talks
 
   // ---- queue
   start(tracks, at, mix) {
     if (!tracks.length) return toast('Hier sind keine Lieder.');
     clipOff();
     if (!Dj.starting) Dj.end(); // other music: the DJ is over
-    this.base = [...tracks]; this.mixed = !!mix; this.smart = null; this.journey = false;
+    this.base = [...tracks]; this.mixed = !!mix; this.smart = null; this.journey = false; this.feed = this.source = null;
     this.list = mix ? Taste.order(Logic.shuffle(tracks, S.heard || [])) : [...tracks];
     this.go(mix ? 0 : at || 0);
+  },
+  /** 0 in order, 1 shuffled, 2 Smart Shuffle: every playlist remembers its own (S.mixOf). */
+  get mode() { return this.smart ? 2 : this.mixed ? 1 : 0; },
+  /** A playlist in its remembered mode; `at` = the song that was chosen, it comes first. */
+  playFrom(id, tracks, at) {
+    const mode = (S.mixOf || {})[id] || 0, first = tracks[at];
+    this.start(tracks, at || 0, mode > 0 && !first);
+    if (!tracks.length) return;
+    this.source = id;
+    if (mode && first) { this.mixed = true; this.list = [first, ...Taste.order(Logic.shuffle(tracks.filter(x => x !== first), S.heard || []))]; this.pos = 0; this.changed(); this.draw(); }
+    if (mode === 2) this.smartMix();
+  },
+  setMode(m) { for (let i = 0; i < 3 && this.mode !== m; i++) this.mix(); },
+  /** A long list comes in parts: `feed` (set after start) brings the next one before the queue runs out. */
+  async grow() {
+    const f = this.feed;
+    if (!f || f.busy || this.list.length - this.pos > 20) return;
+    f.busy = true;
+    const l = await f().catch(() => null);
+    f.busy = false;
+    if (this.feed !== f || !l) return; // another queue, or the server did not answer: the next song asks again
+    if (!l.length) { this.feed = null; return; }
+    this.list.push(...l); this.base.push(...l); this.changed();
   },
   /** Adds songs behind the playing one (`next`) or at the end. */
   add(tracks, next) {
@@ -28,14 +51,14 @@ const Music = {
   },
   remove(i) { const [t] = this.list.splice(i, 1); this.base = this.base.filter(x => x !== t); if (i < this.pos) this.pos--; this.changed(); },
   move(from, to) { Object.assign(this, Logic.move(this.list, this.pos, from, to)); this.changed(); },
-  clear() { this.list = [this.t]; this.base = [this.t]; this.pos = 0; this.changed(); },
+  clear() { this.feed = null; this.list = [this.t]; this.base = [this.t]; this.pos = 0; this.changed(); },
   changed() { this.keep(); this.drawNow(); },
   mix() { // the songs to come in another order, or back in their own
-    if (this.mixed && !this.smart && !this.t.url) return this.smartMix();
+    if (this.mixed && !this.smart && !this.t.url) { this.smartMix(); return keepMode(this.source, 2); }
     if (this.smart) { const x = this.smart; this.smart = null; this.list = this.list.filter(t => t === this.t || !x.has(t.Id)); }
     this.mixed = !this.mixed; toast(this.mixed ? 'Zufall an' : 'Zufall aus');
     if (this.mixed) { this.list = [this.t, ...Taste.order(Logic.shuffle(this.base.filter(x => x !== this.t), S.heard || []))]; this.pos = 0; } else { this.list = [...this.base]; this.pos = Math.max(0, this.list.indexOf(this.t)); }
-    this.draw(); this.keep();
+    this.draw(); this.keep(); keepMode(this.source, this.mode);
   },
   /** Smart Shuffle: a fitting song of the library after every third one. */
   async smartMix() {
@@ -65,9 +88,11 @@ const Music = {
     el.track = t; el.preload = 'auto';
     el.onerror = () => { // a format this machine does not know: let the server make an MP3 of it
       if (el.track !== t) return;
-      if (plain || t.url) { if (el !== this.a) { el.track = null; return; } toast(`„${t.Name}“ lässt sich nicht abspielen.`); return this.pos + 1 < this.list.length && this.go(this.pos + 1); }
-      plain = true; el.src = `${S.server}/Audio/${t.Id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`; if (el === this.a && !this.quiet) el.play().catch(() => {});
+      if (plain || t.url) { if (el !== this.a) { el.track = null; return; } toast(`„${t.Name}“ lässt sich nicht abspielen.`); return !this.quiet && ++this.fails <= 3 && this.pos + 1 < this.list.length && this.go(this.pos + 1); }
+      const heard = el.currentTime || at;
+      plain = true; el.src = `${S.server}/Audio/${t.Id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`; if (heard) el.currentTime = heard; if (el === this.a && !this.quiet) el.play().catch(() => {});
     };
+    el.onplaying = () => { if (el === this.a) this.fails = 0; };
     el.src = t.url || Offline.url(t.Id) || `${S.server}/Audio/${t.Id}/stream?static=true`;
     el.volume = this.volume(el); if (at) el.currentTime = at;
     el.defaultPlaybackRate = el.playbackRate = isPod(t) ? Podcasts.data.rate : t.url ? 1 : isBook(t) ? S.bookRate || 1 : S.rate || 1;
@@ -86,18 +111,20 @@ const Music = {
     if (t.url) { this.els.forEach(e => e.pause()); this.load(this.air, t); }
     else {
       const spare = this.els[1], ready = spare.track === t && !at;
+      if (ready && spare.currentTime) spare.currentTime = 0; // the song before, stopped near its end
       this.air.pause();
       if (ready || fade) { if (!ready) this.load(spare, t, at); this.els.reverse(); this.els[0].volume = this.volume(this.els[0]); } else { spare.pause(); spare.track = null; this.load(this.els[0], t, at); }
       if (fade && old !== this.a) this.blend(old, this.a, fade); else if (old !== this.a) old.pause();
     }
     const a = this.a;
     if (!quiet) { if (this.ctx) this.ctx.resume(); a.play().catch(() => {}); this.report(''); }
-    this.draw(); this.keep();
+    this.draw(); this.keep(); this.grow();
     if (!t.url && !isBook(t)) this.lyrics(t); else this.lines = [];
     Dj.song();
     if (navigator.mediaSession) {
-      navigator.mediaSession.metadata = new MediaMetadata({title: t.Name, artist: (t.Artists || []).join(', '), album: t.Album || '', artwork: cover(t) ? [{src: cover(t, 512), sizes: '512x512'}] : []});
-      for (const [k, f] of Object.entries({play: () => this.toggle(), pause: () => this.pause(), nexttrack: () => this.next(), previoustrack: () => this.back()})) navigator.mediaSession.setActionHandler(k, f);
+      navigator.mediaSession.metadata = new MediaMetadata({title: t.Name, artist: by(t), album: t.Album || '', artwork: cover(t) ? [{src: cover(t, 512), sizes: '512x512'}] : []});
+      for (const [k, f] of Object.entries({play: () => Video.v ? Video.v.play() : this.toggle(), pause: () => Video.v ? Video.v.pause() : this.pause(),
+        nexttrack: () => Video.v ? Video.playNext() : this.next(), previoustrack: () => Video.v ? void (Video.v.currentTime -= 10) : this.back()})) navigator.mediaSession.setActionHandler(k, f);
     }
   },
   blend(from, to, sec) {
@@ -125,7 +152,7 @@ const Music = {
     this.go(this.pos + 1);
   },
   back() { if (skips(this.t)) this.a.currentTime -= 30; else this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
-  pause() { Dj.hush(); clearInterval(this.ramp); this.els[1].pause(); this.a.pause(); },
+  pause() { Dj.hush(); clearInterval(this.ramp); this.level(); this.els[1].pause(); this.a.pause(); },
   toggle() { if (!this.a.paused) return this.pause(); if (this.ctx) this.ctx.resume(); if (this.quiet) { this.quiet = false; this.report(''); } clipOff(); this.a.play().catch(() => {}); },
   report(kind) { if (this.t && !this.t.url && !(this.quiet && kind)) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: 'DirectPlay', CanSeek: true, VolumeLevel: Math.round((S.volume ?? 1) * 100), IsMuted: this.a.muted}); },
   rate(v) { if (isPod(this.t)) Podcasts.data.rate = v; else if (isBook(this.t)) S.bookRate = v; else S.rate = v; save(); for (const e of isPod(this.t) ? [this.air] : this.els) if (e.track) e.playbackRate = e.defaultPlaybackRate = v; },
@@ -133,7 +160,7 @@ const Music = {
   /** The queue survives closing the app; at most 500 songs, only what the lists show. */
   keep() {
     if (!this.t || this.t.url) return;
-    const from = Math.max(0, this.pos - 100), slim = this.list.slice(from, from + 500).map(({Id, Type, Name, Artists, AlbumArtist, ArtistItems, Album, AlbumId, AlbumPrimaryImageTag, ImageTags, RunTimeTicks, NormalizationGain, AlbumNormalizationGain, UserData}) => ({Id, Type, Name, Artists, AlbumArtist, ArtistItems, Album, AlbumId, AlbumPrimaryImageTag, ImageTags, RunTimeTicks, NormalizationGain, AlbumNormalizationGain, UserData: {IsFavorite: !!(UserData || {}).IsFavorite}}));
+    const from = Math.max(0, this.pos - 100), slim = this.list.slice(from, from + 500).map(({Id, Type, Name, Artists, AlbumArtist, ArtistItems, Album, AlbumId, AlbumPrimaryImageTag, ImageTags, RunTimeTicks, NormalizationGain, AlbumNormalizationGain, Chapters, UserData}) => ({Id, Type, Name, Artists, AlbumArtist, ArtistItems, Album, AlbumId, AlbumPrimaryImageTag, ImageTags, RunTimeTicks, NormalizationGain, AlbumNormalizationGain, Chapters, UserData: {IsFavorite: !!(UserData || {}).IsFavorite}}));
     try { localStorage.setItem('firefree-queue', JSON.stringify({user: S.user, list: slim, pos: this.pos - from, at: this.a.currentTime || 0})); } catch { localStorage.removeItem('firefree-queue'); }
   },
   restore() {
@@ -162,6 +189,17 @@ const Music = {
     [pre, ...this.bands, this.eye, c.destination].reduce((x, y) => (x.connect(y), y));
     for (const e of [...this.els, Karaoke.a]) c.createMediaElementSource(e).connect(pre);
     Out.apply(c);
+  },
+  /** 0..1: how strongly the music moves the DJ's light, gently: its bass, and less than a voice does. */
+  pulse() {
+    if (!this.t || this.t.url || this.a.paused) return 0;
+    this.graph(); if (this.ctx.state === 'suspended') this.ctx.resume();
+    const d = this.low = this.low || new Float32Array(this.eye.frequencyBinCount), to = Math.max(4, Math.round(160 / (this.ctx.sampleRate / this.eye.fftSize)));
+    this.eye.getFloatFrequencyData(d);
+    let top = -99;
+    for (let i = 1; i < to; i++) top = Math.max(top, d[i]);
+    this.high = Math.max(top, (this.high ?? top) - .02); // loud and quiet songs count the same
+    return .55 * Math.max(0, Math.min(1, 1 + (top - this.high) / 18));
   },
   eq(g) {
     S.eq = g.some(Boolean) ? g : null; save();
@@ -218,7 +256,7 @@ const Music = {
   menu() {
     const t = this.t, synced = this.lines && this.lines.some(l => l.at != null);
     if (t.url) return menu(t.Name, '', [isPod(t) && ['Tempo', () => this.tempo()], ['Einschlaftimer', () => sleepMenu()]]);
-    menu(t.Name, (t.Artists || []).join(', '), [Dj.s && ['DJ', () => Dj.open()], ...(isBook(t) ? [] : trackActions(t)),
+    menu(t.Name, by(t), [Dj.s && ['DJ', () => Dj.open()], ...(isBook(t) ? [] : trackActions(t)),
       this.lines && this.lines.length > 0 && [this.first ? 'Originaltext zeigen' : 'Liedtext übersetzen', () => this.translate()],
       synced && ['Liedtext-Versatz', () => { const d = panel('Liedtext-Versatz', h('p', {}, 'Passt den Text an, wenn er zu früh oder zu spät kommt. Gilt nur für dieses Lied.'), h('div', {className: 'head'}, pill('Text später', () => this.shift(-100)), pill('Text früher', () => this.shift(100)), pill('Zurücksetzen', () => this.shift(0)), pill('Fertig', () => d.close(), true))); }],
       ['Tempo', () => this.tempo()],
@@ -258,7 +296,7 @@ const Music = {
     this.time();
   },
   queued(t, i) {
-    const e = trackRow(this.smart && this.smart.has(t.Id) ? {...t, Artists: ['Vorschlag', ...(t.Artists || [])]} : t, () => this.go(i), null, [['Nach vorn holen', () => this.move(i, this.pos + 1)], ['Aus der Warteschlange entfernen', () => this.remove(i), 'bad']]);
+    const e = trackRow(this.smart && this.smart.has(t.Id) ? {...t, Artists: ['Vorschlag', by(t)].filter(Boolean)} : t, () => this.go(i), null, [['Nach vorn holen', () => this.move(i, this.pos + 1)], ['Aus der Warteschlange entfernen', () => this.remove(i), 'bad']]);
     return dragRow(e, i, (from, to) => this.move(from, to));
   },
 

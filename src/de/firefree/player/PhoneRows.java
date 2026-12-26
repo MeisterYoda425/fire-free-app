@@ -161,7 +161,7 @@ final class PhoneRows {
         handle.setBackground(Ui.box(0x33FFFFFF, 2, 0, 0));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(4));
         hl.gravity = Gravity.CENTER_HORIZONTAL;
-        hl.topMargin = Ui.dp(10);
+        hl.topMargin = Ui.dp(12);
         panel.addView(handle, hl);
         if (title != null) {
             TextView t = Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD);
@@ -337,7 +337,7 @@ final class PhoneRows {
             btns.setOrientation(LinearLayout.HORIZONTAL);
             btns.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-            bp.topMargin = Ui.dp(18);
+            bp.topMargin = Ui.dp(16);
             htxt.addView(btns, bp);
 
             LinearLayout pill = new LinearLayout(act);
@@ -385,6 +385,7 @@ final class PhoneRows {
             if (PhoneYear.season()) { // "Dein Jahr" only around the turn of the year (always reachable in Bibliothek)
                 LinearLayout.LayoutParams yl = new LinearLayout.LayoutParams(-1, -2);
                 yl.leftMargin = yl.rightMargin = Ui.dp(P.EDGE);
+                yl.topMargin = Ui.dp(P.S3);
                 tail.addView(PhoneYear.card(a, true), yl);
                 PhoneYear.secure(a);
             }
@@ -726,7 +727,7 @@ final class PhoneRows {
                 r.items = new LinearLayout(a);
                 r.items.setOrientation(LinearLayout.HORIZONTAL);
                 r.items.setClipChildren(false);
-                r.items.setPadding(Ui.dp(P.EDGE), Ui.dp(16), Ui.dp(P.EDGE - P.GAP), Ui.dp(28));
+                r.items.setPadding(Ui.dp(P.EDGE), Ui.dp(P.BLOCK), Ui.dp(P.EDGE - P.GAP), Ui.dp(P.S3 - 6));
                 r.scroller.addView(r.items, new FrameLayout.LayoutParams(-2, -2));
                 sec.addView(r.scroller, new LinearLayout.LayoutParams(-1, -2));
                 r.section = sec;

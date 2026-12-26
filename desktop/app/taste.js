@@ -56,7 +56,7 @@ const Taste = {
   },
   async editRule(old) {
     const r = {id: Date.now().toString(36), name: '', genre: '', decade: 0, favorite: false, old: false, count: 50, ...old};
-    const genres = await api(`/MusicGenres?userId=${S.user}&${byName}${await musicScope()}`).then(x => x.Items.map(g => g.Name), () => null);
+    const genres = await api(`/MusicGenres?userId=${S.user}&${byName}`).then(x => x.Items.map(g => g.Name), () => null);
     if (!genres) return failed();
     const name = h('input', {className: 'field', value: r.name, maxLength: 60, placeholder: 'Name der Playlist', ariaLabel: 'Name der Playlist'});
     const check = k => h('input', {type: 'checkbox', className: 'switch', checked: r[k], onchange() { r[k] = this.checked; }});
@@ -91,7 +91,12 @@ const Dj = {
   of: DjLogic.bag(),
   session(more) { return this.s = {w: null, last: null, wish: '', step: 0, used: -1, fresh: false, replied: false, talked: [], n: 0, played: new Set(), started: false, loading: true, next: null, notes: new Map(), ...more}; },
   show(t, pending) { this.text = t; this.at0 = Date.now(); this.pending = !!pending; }, // pending: he is still looking
-  play(tracks) { this.starting = true; try { Music.start(tracks, 0); } finally { this.starting = false; } },
+  play(tracks) {
+    if (this.s && this.s.started && Music.t && !Music.t.url) { // turning to other songs: what was played stays behind the "back" key
+      Music.list.splice(Music.pos + 1, Infinity, ...tracks); Music.base.push(...tracks);
+      return Music.go(Music.pos + 1);
+    }
+    this.starting = true; try { Music.start(tracks, 0); } finally { this.starting = false; } },
 
   async start() {
     const s = this.session();
@@ -131,7 +136,7 @@ const Dj = {
     if (!lib) { this.show('Ich erreiche den Server gerade nicht.'); if (!s.started) { this.end(); toast('Ich erreiche den Server gerade nicht.'); } return; }
     const local = DjLogic.follow(text, s.last, here, ...lib), exact = local.named; // "Queen": nothing for Gemini to add
     await this.kin(local, lib[1]);
-    const sure = DjLogic.clear(local, text) && await this.finds(local);
+    const sure = DjLogic.clear(local, text) && !(S.gemini && DjLogic.has(local)) && await this.finds(local); // "wie X": the server's similar artists go by genre alone, Gemini knows better
     if (a !== this.asking || s !== this.s) return;
     const ask = S.gemini && !(sure && exact) ? this.askWish(text, s, here, lib) : null;
     if (sure || !ask) this.land(a, s, text, await this.settle(null, local, text, lib));
@@ -158,10 +163,10 @@ const Dj = {
       if (!r.music) { r.wish = DjLogic.wish(); return r; }
       if (!DjLogic.has(local)) local.heard = true; // Gemini knew nobody similar here
     }
-    const x = {reply: r ? r.reply : '', action: '', music: false, any: false, none: true, wish: DjLogic.wish()}, asks = !r && DjLogic.asks(text);
+    const x = {reply: '', action: '', music: false, any: false, none: true, wish: DjLogic.wish()}, asks = !r && DjLogic.asks(text);
     if (!asks && !DjLogic.empty(local) && await this.finds(local)) return {...x, none: false, music: true, wish: local};
     if (!asks && !r && DjLogic.anything(text)) return {...x, none: false, music: true, any: true};
-    x.reply = (x.reply + ' ' + DjLogic.sorry(asks ? DjLogic.wish() : r ? r.wish : local, !!S.gemini, this.of)).trim();
+    x.reply = DjLogic.sorry(asks ? DjLogic.wish() : r ? r.wish : local, !!S.gemini, this.of); // Gemini's own sentence promised music
     return x;
   },
   /** Carries out an answer. */
@@ -216,10 +221,10 @@ const Dj = {
     const id = Music.t.Id, up = Music.list.slice(Music.pos + 1), note = s.notes.get(id);
     if (id !== s.at) { if (s.at && this.speaking) this.hush(); s.at = id; if (note) s.notes.delete(id); } // the words belonged to the song before
     else if (!Music.ended && !(s.next && s.next.id === id)) return this.fill(s, up);
-    if (s.next && id === s.next.id && !Music.ended) { const b = s.next; s.next = null; b.used = true; s.title = b.title; this.quick = 0; if (Date.now() - b.made > this.OLD) this.say(DjLogic.note(b.song, null, Taste.day(), this.of), undefined, null, undefined, b.tracks); else this.say(b.line, b.clip, null, b.round, b.tracks); }
+    if (s.next && id === s.next.id && !Music.ended) { const b = s.next; s.next = null; b.used = true; s.title = b.title; this.quick = 0; if (Date.now() - b.made > this.OLD) this.say(DjLogic.note(b.song, null, Taste.day(), this.of), undefined, null, undefined, b.tracks); else this.say(b.line, b.clip, null, b.round, b.tracks, 'weiter', b.sound); }
     else {
       if (s.next && !up.some(t => t.Id === s.next.id)) s.next = null; // taken out of the queue or skipped past
-      if (note && !Music.ended && !this.pending) { if (Date.now() - note.made > this.OLD) note.text = DjLogic.note(note.song, null, Taste.day(), this.of), note.clip = null; this.say(note.text, note.clip, note, note.round); }
+      if (note && !Music.ended && !this.pending) { if (Date.now() - note.made > this.OLD) note.text = DjLogic.note(note.song, null, Taste.day(), this.of), note.clip = null; this.say(note.text, note.clip, note, note.round, undefined, 'weiter', note.sound); }
     }
     this.fill(s, up);
   },
@@ -271,7 +276,7 @@ const Dj = {
   // ---- choosing
   async library() {
     if (this.lib && this.lib.user === S.user) return this.lib.l;
-    const scope = await musicScope(), [g, a] = await Promise.all([api(`/MusicGenres?userId=${S.user}&recursive=true${scope}`), api(`/Artists?userId=${S.user}&enableImages=false&limit=8000${scope}`)]);
+    const [g, a] = await Promise.all([api(`/MusicGenres?userId=${S.user}&recursive=true`), api(`/Artists?userId=${S.user}&enableImages=false&limit=8000`)]); // no musicScope: most artists have songs only for the playlists
     const l = [g.Items.map(x => x.Name), a.Items.map(x => x.Name)];
     this.lib = {user: S.user, l, ids: new Map(a.Items.map(x => [x.Name, x.Id]))};
     return l;
@@ -370,7 +375,7 @@ const Dj = {
     for (const x of l) {
       const t = told[x.song.id] && DjLogic.speakable(told[x.song.id]);
       if (!t || x.used || s !== this.s || x.text.includes(t)) continue;
-      const text = DjLogic.framed(t, x.song, Taste.day(), this.of), clip = x.round.by === 3 ? await Voice.own(told[x.song.id], true, () => this.coming(s, x)) : null;
+      const text = DjLogic.framed(t, x.song, Taste.day(), this.of), clip = x.round.by === 3 ? await Voice.song(DjLogic.intro(x.song), told[x.song.id], t, true, true, () => this.coming(s, x)) : null;
       if (!x.used && (clip || S.djSilent)) { x.text = text; x.clip = clip; x.sound = told[x.song.id]; }
     }
   },
@@ -383,9 +388,9 @@ const Dj = {
     if (round.by === 3 || !round.by && await Voice.offered()) {
       round.by = 3; // nobody else speaks beside it, what it has not spoken in time gets a fixed sentence of its own (say)
       for (const x of l) {
-        const text = x.sound || x.line || x.text, on = () => this.coming(s, x);
-        x.clip = await Voice.own(text, false, on);
-        if (!x.clip) Voice.own(text, true, on).then(c => { if (on()) x.clip = c; });
+        const on = () => this.coming(s, x), make = wait => Voice.song(DjLogic.intro(x.song), x.sound || '', DjLogic.speakable(x.sound || ''), wait, wait, on);
+        x.clip = await make(false);
+        if (!x.clip) make(true).then(c => { if (on()) x.clip = c; });
       }
     }
     if (!S.gemini || round.by > 1 || s !== this.s || this.hurried()) return;
@@ -404,18 +409,25 @@ const Dj = {
   // ---- voice: the own service's or Gemini's with the user's key (dj.js), else a German voice of the device itself (online voices would send the text away)
   voice: () => DUCKS && speech && speech.getVoices().find(v => v.localService && /^de/i.test(v.lang)),
   /** `clip`: made ahead, null = there is none; undefined = still to be made. `note`: a word to a song, which is not talked into later. */
-  async say(text, clip, note, round = {by: 0}, tracks, cue = note || tracks ? 'weiter' : '') {
+  async say(text, clip, note, round = {by: 0}, tracks, cue = note || tracks ? 'weiter' : '', story = '') {
     if (note) note.used = true;
     this.hush();
-    this.show(text);
-    if (S.djSilent || Music.a.muted || sleep.back) return this.unspoken(text);
+    this.lateRun = null;
+    const about = note ? note.song : tracks ? DjLogic.song(tracks[0]) : null;
+    if (S.djSilent || Music.a.muted || sleep.back) { this.show(text); return this.unspoken(text); }
     // the voice may be slow: its sentence is shown meanwhile, after 13 s the device's voice has to do (TOO_LATE_MS in Dj.java)
     const n = this.said, song = Music.t && Music.t.Id;
     let late = false;
-    if (!clip && DUCKS && (round.by === 3 || !round.by && await Voice.offered())) { // the name is on the screen, and the same voice says something it has ready
+    const mine = DUCKS && (round.by === 3 || !round.by && await Voice.offered());
+    if (n !== this.said) return;
+    this.show(clip && clip.said || (mine && about ? DjLogic.intro(about) : text)); // with the own voice the screen shows what is heard; an answer has no song and stays as it is
+    if (!clip && mine) { // the same voice says something it has ready, and the rest as soon as it can
       round.by = 3;
+      this.late(about, text, story, song);
       const f = n === this.said && Voice.fixed(cue, this.of);
       if (f) clip = await Voice.own(f, false, () => n === this.said);
+      if (!clip) return;
+      if (about && n === this.said) this.show(f);
     } else if (!clip && !note && round.by !== 2 && DUCKS) clip = await Promise.race([this.now(text, tracks, round, () => !late && n === this.said), new Promise(ok => setTimeout(() => { late = true; ok(null); }, 13000))]);
     if (n !== this.said) return; // something newer is being said, or nothing any more
     if (song !== (Music.t && Music.t.Id)) return this.unspoken(text); // its song is over
@@ -433,6 +445,17 @@ const Dj = {
     u.onend = u.onerror = e => { if (e && e.error) console.warn('DJ voice', e.error); if (n === this.said) this.loud(); }; // a cancelled sentence must not turn the music up under a newer one
     this.duck(5000 + text.length * 120);
     speech.speak(u);
+  },
+  /** The voice was not ready when the song began: it speaks as soon as it is, while the song still has some time to go. */
+  async late(about, text, story, song) {
+    const run = this.lateRun = {}, on = () => run === this.lateRun && !!this.s && !!Music.t && Music.t.Id === song;
+    const clip = about ? await Voice.song(DjLogic.intro(about), story, DjLogic.speakable(story), true, false, on) : await Voice.own(text, true, on);
+    for (let i = 0; i < 20 && on() && this.speaking; i++) await new Promise(ok => setTimeout(ok, 1000)); // after what is being said
+    if (!clip || !on() || this.speaking || Music.a.paused || Music.a.muted || S.djSilent || (Music.a.duration - Music.a.currentTime) * 1000 < clip.ms + 12000) return;
+    if (clip.said) this.show(clip.said);
+    const n = ++this.said;
+    this.duck(clip.ms + 3000);
+    Voice.play(clip, () => { if (n === this.said) this.loud(); });
   },
   /** Without a voice the sentence is only shown; a short note when the DJ's page is not there. */
   unspoken(text) { if (location.hash !== '#/dj') toast(text); },

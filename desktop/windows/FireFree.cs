@@ -147,7 +147,7 @@ sealed class Window : Form {
         else if (a[0] == "get" && a.Length == 3) Get(a[1], a[2]);
         else if (what == "mini") Mini(true);
         else if (what == "unmini") Mini(false);
-        else if (what == "show") { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; }
+        else if (what == "show") { if (!Visible) Back(); else if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; }
         else if (what == "disk") Say("disk\n" + new DriveInfo(Path.GetPathRoot(Data)).AvailableFreeSpace);
         else if (what == "dictate" && ContainsFocus) { // the web view has no speech recognition: Windows' own dictation (Windows key + H) types into the field
             web.Focus();

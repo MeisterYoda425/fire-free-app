@@ -92,7 +92,7 @@ final class PhoneGrid extends Screen {
             seg.add(s);
         }
         LinearLayout.LayoutParams sgl = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTRL));
-        sgl.topMargin = Ui.dp(14);
+        sgl.topMargin = Ui.dp(16);
         head.addView(sg, sgl);
         paintSeg();
 
@@ -398,7 +398,7 @@ final class PhoneGrid extends Screen {
             g.setSingleLine(true);
             g.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
-            gl.topMargin = Ui.dp(3);
+            gl.topMargin = Ui.dp(4);
             col.addView(g, gl);
         }
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);

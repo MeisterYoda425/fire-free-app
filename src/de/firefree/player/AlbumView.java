@@ -140,7 +140,11 @@ final class AlbumView extends FrameLayout {
         Press.click(play, Focus.SCALE, .94f, () -> playAll(false));
         btns.addView(play, new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTA)));
         Ico sh = MusicUi.round(a, Ico.SHUFFLE, Dim.CTRL, Dim.ICON, false);
-        Press.click(sh, Focus.SCALE, .94f, () -> playAll(true));
+        if (listId() == null) Press.click(sh, Focus.SCALE, .94f, () -> playAll(true));
+        else {
+            MusicUi.shuffleLook(sh, ap.listMode(listId()));
+            Press.click(sh, Focus.SCALE, .94f, () -> { ap.cycleListMode(listId(), s -> say(a, s)); MusicUi.shuffleLook(sh, ap.listMode(listId())); });
+        }
         plus = MusicUi.round(a, Ico.PLUS, Dim.CTRL, Dim.ICON, false);
         Press.click(plus, Focus.SCALE, .94f, this::queueAll);
         for (View v : new View[] {sh, plus}) {
@@ -307,7 +311,7 @@ final class AlbumView extends FrameLayout {
         final boolean nums = all;
         lazy = new Dpad.Lazy(act, page, tracks.size(), 1, Ui.dp(Dim.S4 + Dim.S1), 0, Ui.dp(Dim.EDGE), Ui.dp(Dim.HEADER + Dim.S3), Ui.dp(Dim.MINI_H + Dim.S3), i -> {
             TrackRow r = new TrackRow(act, tracks.get(i), i, nums, showAlbum);
-            Press.click(r, 1f, .97f, () -> ap.playList(new ArrayList<>(tracks), i, false));
+            Press.click(r, 1f, .97f, () -> { if (listId() != null) ap.playFrom(listId(), new ArrayList<>(tracks), i, s -> say(act, s)); else ap.playList(new ArrayList<>(tracks), i, false); });
             r.setOnLongClickListener(v -> { trackMenu(act, jf, host, tracks.get(i), listRows(i), null); return true; }); // OK held
             return new Dpad.Cell(r, r);
         });
@@ -339,9 +343,13 @@ final class AlbumView extends FrameLayout {
     }
 
     // ------------------------------------------------------------------ actions
+    /** Playlists and the liked songs remember how they are shuffled; null = an album, an artist, a mix. */
+    private String listId() { return kind == LIKED ? "liked" : kind == PLAYLIST ? item.optString("Id") : null; }
+
     private void playAll(boolean shuffle) {
         if (tracks.isEmpty()) return;
-        ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
+        if (listId() != null) ap.playFrom(listId(), new ArrayList<>(tracks), -1, s -> say(act, s));
+        else ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
     }
 
     // ------------------------------------------------------------------ playlists: move and remove songs

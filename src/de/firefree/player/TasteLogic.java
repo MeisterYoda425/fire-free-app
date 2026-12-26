@@ -1069,6 +1069,13 @@ final class TasteLogic {
     private static String capital(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
 
     /** What the service has to tell about a song, with other words around it every time: its name before, or something personal after. */
+    /** Every song is announced by name, also for somebody who does not look at the screen. Always the same words: spoken once, kept for good. */
+    static String intro(DjSong x) {
+        String t = x.title.replaceAll("(?i)\\s*[(\\[][^)\\]]*(remaster|version|edit|deluxe|feat\\.?|ft\\.)[^)\\]]*[)\\]]", "").replaceAll("(?i)\\s+-\\s+[^-]*(remaster|version|edit|deluxe)\\b.*$", "").trim();
+        if (t.isEmpty()) t = x.title;
+        return speakable("Das ist " + t + (x.artist.isEmpty() ? "" : " von " + x.artist) + ".");
+    }
+
     static String framed(String story, DjSong x, long today, Bag bag) {
         String last = lastHeard(x.last, today), by = x.artist.isEmpty() ? "" : x.artist + ", ";
         switch (bag.of("frame", "plain", "name", "call", "own")) {
@@ -1460,6 +1467,8 @@ final class TasteLogic {
                 && voiceRank(300, false, "de-de-x-deb#female_1") > voiceRank(300, false, "de-de-x-deb#male_1");
 
         // a word to every song
+        assert intro(new DjSong("1", "Chris Rea", new ArrayList<>(), "On the Beach - Summer '88; 2019 Remaster", "", 0, 0, 0, 0, false, false)).equals("Das ist On the Beach von Chris Rea.");
+        assert intro(new DjSong("1", "", new ArrayList<>(), "Tar Baby (2024 Remaster)", "", 0, 0, 0, 0, false, false)).equals("Das ist Tar Baby.");
         assert told(0, 6, new Random(1)).equals(Arrays.asList(1, 2, 3, 4, 5)) && told(1, 7, new Random(1)).size() == 2 && told(1, 1, new Random(1)).isEmpty() && told(2, 6, new Random(1)).isEmpty();
         DjSong old = new DjSong("o", "Queen", Arrays.asList("Rock"), "Lied (Remastered 2011)", "Album", 2011, 25, 0, 0, true, false), young = new DjSong("y", "Sade", Arrays.asList("Soul"), "Anderes", "Platte", 1984, 0, 0, 0, false, false);
         assert !dated(old) && dated(young) && !line(old, 6).contains("2011 (") && line(young, 6).contains("1984");

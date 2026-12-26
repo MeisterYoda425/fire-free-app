@@ -91,6 +91,14 @@ final class MusicUi {
         return v;
     }
 
+    /** How a playlist is shuffled, on its button: off like the others, white = shuffled, with a spark = Smart Shuffle. */
+    static void shuffleLook(Ico v, int mode) {
+        v.setKind(mode == 2 ? Ico.SMART : Ico.SHUFFLE);
+        v.setBackground(mode > 0 ? Ui.oval(0xFFFFFFFF, 0, 0) : Glass.circle());
+        v.setColor(mode > 0 ? 0xFF000000 : 0xFFF0F0F2);
+        v.setContentDescription(mode == 2 ? "Smart Shuffle an" : mode == 1 ? "Zufall an" : "Zufall aus");
+    }
+
     /** Pill with text (and optionally a trailing icon view added by the caller). */
     static TextView pill(Context c, String s, boolean on) {
         TextView t = Ui.text(c, s, Dim.T_META, on ? 0xFF000000 : 0xD9FFFFFF, Ui.BOLD);

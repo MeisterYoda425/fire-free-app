@@ -13,7 +13,7 @@ const Offline = {
     if (this.busy) return toast('Es wird gerade schon etwas gespeichert.');
     this.busy = true;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    let n = 0, bad = 0;
+    let n = 0, bad = 0, full = false;
     for (const t of list) {
       toast(`Wird gespeichert: ${++n} von ${list.length}`);
       try {
@@ -22,10 +22,10 @@ const Offline = {
         const {Id, Type, Name, Artists, AlbumArtist, ArtistItems, Album, AlbumId, AlbumPrimaryImageTag, ImageTags, RunTimeTicks, NormalizationGain, AlbumNormalizationGain, IndexNumber} = t;
         const e = {id: t.Id, server: S.server, blob: await r.blob(), t: {Id, Type, Name, Artists, AlbumArtist, ArtistItems, Album, AlbumId, AlbumPrimaryImageTag, ImageTags, RunTimeTicks, NormalizationGain, AlbumNormalizationGain, IndexNumber}};
         await this.run('readwrite', s => s.put(e)); this.put(e);
-      } catch (x) { bad++; if (x && x.name === 'QuotaExceededError') { toast('Der Speicherplatz ist voll.'); break; } }
+      } catch (x) { bad++; if (x && x.name === 'QuotaExceededError') { full = true; break; } }
     }
     this.busy = false;
-    toast(bad ? `${bad} von ${list.length} Liedern ließen sich nicht speichern.` : list.length === 1 ? 'Lied gespeichert' : `${list.length} Lieder gespeichert`);
+    toast(full ? 'Der Speicherplatz ist voll.' : bad ? `${bad} von ${list.length} Liedern ließen sich nicht speichern.` : list.length === 1 ? 'Lied gespeichert' : `${list.length} Lieder gespeichert`);
   },
   async remove(ids) {
     try { await this.run('readwrite', s => { for (const id of ids) s.delete(id); }); } catch { return failed(); }
@@ -47,7 +47,7 @@ const Alarm = {
     const day = now.toDateString();
     if (!Logic.alarm(opt('alarm'), opt('alarmDays'), now) || S.rang === day + opt('alarm')) return;
     S.rang = day + opt('alarm'); save();
-    const id = opt('alarmList'), l = await (id ? tracksOf({Id: id, Type: 'Playlist'}) : songs('sortBy=Random&limit=100', await musicScope())).catch(() => []), list = l.length ? l : [...Offline.map.values()].map(e => e.t);
+    const id = opt('alarmList'), l = await (id ? tracksOf({Id: id, Type: 'Playlist'}) : Taste.songs('sortBy=Random&limit=100')).catch(() => []), list = l.length ? l : [...Offline.map.values()].map(e => e.t);
     if (!list.length) return;
     if (Video.v) await Video.close();
     Music.start(list, 0, true); toast('Guten Morgen!');

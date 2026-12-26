@@ -148,7 +148,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         if (kind == MIX) kindLabel.setText("MIX FÜR DICH");
         kindLabel.setLetterSpacing(.08f);
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
-        kl.topMargin = Ui.dp(20);
+        kl.topMargin = Ui.dp(24);
         hd.addView(kindLabel, kl);
         TextView title = Ui.text(a, it.name, P.T_PAGE - 4, Ui.TEXT, Ui.BOLD);
         title.setGravity(Gravity.CENTER);
@@ -185,7 +185,12 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         btns.addView(play, new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f));
         Ico sh = round(Ico.SHUFFLE);
         sh.setContentDescription("Zufallswiedergabe");
-        PhoneNowPlaying.tap(sh, () -> playAll(true));
+        if (listId() == null) PhoneNowPlaying.tap(sh, () -> playAll(true));
+        else {
+            shuffle = sh;
+            MusicUi.shuffleLook(sh, ap.listMode(listId()));
+            PhoneNowPlaying.tap(sh, () -> { ap.cycleListMode(listId(), s -> PhoneTrackMenu.say(a, s)); MusicUi.shuffleLook(sh, ap.listMode(listId())); });
+        }
         plus = round(Ico.PLUS);
         plus.setContentDescription("Zur Warteschlange hinzufügen");
         PhoneNowPlaying.tap(plus, this::queueAll);
@@ -210,11 +215,11 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         }
         for (View v : extra) {
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));
-            rp.leftMargin = Ui.dp(10);
+            rp.leftMargin = Ui.dp(12);
             btns.addView(v, rp);
         }
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-        bp.topMargin = Ui.dp(20);
+        bp.topMargin = Ui.dp(24);
         hd.addView(btns, bp);
 
         albumsSec = new LinearLayout(a);
@@ -235,7 +240,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         albumsSec.addView(hs, hl);
         albumsRow.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
         LinearLayout.LayoutParams asl = new LinearLayout.LayoutParams(-1, -2);
-        asl.topMargin = Ui.dp(28);
+        asl.topMargin = Ui.dp(24);
         hd.addView(albumsSec, asl);
 
         tracksLabel = Ui.text(a, kind == ARTIST ? "Titel" : "", P.T_ROW, Ui.TEXT, Ui.BOLD);
@@ -290,6 +295,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     @Override void resume() { adapter.notifyDataSetChanged(); }
 
     @Override public void changed(int what) {
+        if (shuffle != null) MusicUi.shuffleLook(shuffle, ap.listMode(listId())); // changed in the player
         if (!destroyed && (what & (AudioPlayer.TRACK | AudioPlayer.STATE)) != 0) adapter.notifyDataSetChanged();
     }
 
@@ -406,9 +412,15 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     // ------------------------------------------------------------------ actions
     private int wish = -1; // Abspielen (0) / Zufall (1) tapped before the tracks arrived: runs when they are there
 
+    /** Playlists and the liked songs remember how they are shuffled; null = an album, an artist, a mix. */
+    private String listId() { return kind == LIKED ? "liked" : kind == PLAYLIST ? item.optString("Id") : null; }
+
+    private Ico shuffle; // playlists only
+
     private void playAll(boolean shuffle) {
         if (tracks.isEmpty()) { wish = shuffle ? 1 : 0; PhoneTrackMenu.say(a, "Lädt noch …"); return; }
-        ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
+        if (listId() != null) ap.playFrom(listId(), new ArrayList<>(tracks), -1, s -> PhoneTrackMenu.say(a, s));
+        else ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
     }
 
     /** The tracks of this page as download entries (empty until the list is loaded). */
@@ -562,7 +574,8 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
                 if (pick.active()) { pick.toggle(index); return; }
                 AudioPlayer.Track cur = ap.current();
                 if (cur != null && cur.id().equals(tracks.get(index).id())) { ap.toggle(); return; } // the playing row: pause / resume
-                ap.playList(new ArrayList<>(tracks), index, ap.shuffle()); // keeps shuffle as it is
+                if (listId() != null) ap.playFrom(listId(), new ArrayList<>(tracks), index, s -> PhoneTrackMenu.say(a, s));
+                else ap.playList(new ArrayList<>(tracks), index, ap.shuffle()); // keeps shuffle as it is
             });
             PhoneSwipe.queue(this, () -> { // swipe right = into the queue; with nothing playing it just plays
                 AudioPlayer.Track t = tracks.get(index);

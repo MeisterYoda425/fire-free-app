@@ -23,7 +23,7 @@ const Podcasts = {
     return r.map(o => ({f: Logic.webUrl(o.feedUrl), t: String(o.collectionName || o.trackName || ''), a: String(o.artistName || ''), i: Logic.webUrl(o.artworkUrl600 || o.artworkUrl100)})).filter(s => s.f);
   },
   async feed(url) {
-    if (!this.cache.has(url)) { const f = Logic.feed(await this.get(url)); if (!f.episodes.length) throw new Error('empty'); this.cache.set(url, f); }
+    if (!this.cache.has(url) || Date.now() - this.cache.get(url).at > 36e5) { const f = Logic.feed(await this.get(url)); if (!f.episodes.length) throw new Error('empty'); this.cache.set(url, Object.assign(f, {at: Date.now()})); }
     return this.cache.get(url);
   },
 

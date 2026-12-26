@@ -134,7 +134,7 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         PhoneNowPlaying.tap(tile, () -> a.push(new PhoneDownloads(a, null)));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, Ui.dp(60));
         tl.leftMargin = tl.rightMargin = Ui.dp(P.EDGE);
-        tl.topMargin = Ui.dp(26);
+        tl.topMargin = Ui.dp(24);
         col.addView(tile, tl);
     }
 
@@ -210,7 +210,7 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         btn.addView(Ui.text(a, resume ? "Fortsetzen" : "Abspielen", 15, 0xFF000000, Ui.BOLD), ptl);
         PhoneNowPlaying.tap(btn, play);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA));
-        bp.topMargin = Ui.dp(14);
+        bp.topMargin = Ui.dp(16);
         card.addView(btn, bp);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -255,7 +255,7 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         TextView lab = Ui.text(a, label, P.T_ROW, Ui.TEXT, Ui.BOLD);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
         ll.leftMargin = Ui.dp(P.EDGE);
-        ll.topMargin = Ui.dp(22);
+        ll.topMargin = Ui.dp(24);
         col.addView(lab, ll);
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);

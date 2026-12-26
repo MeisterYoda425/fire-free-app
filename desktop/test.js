@@ -164,6 +164,11 @@ console.log('logic ok');
   assert.equal(L.pick(c.slice(0, 20), () => 1, 5, 2).length, 5);
   const aff = L.affinity(c.slice(0, 3));
   assert(L.tasteOf(aff, c[0]) === 3 && L.tasteOf(aff, c[25]) === 0);
+  const DL = require('./app/djlogic.js');
+  assert.equal(DL.intro({title: "On the Beach - Summer '88; 2019 Remaster", artist: 'Chris Rea'}), 'Das ist On the Beach von Chris Rea.');
+  assert.equal(DL.intro({title: 'Tar Baby (2024 Remaster)', artist: ''}), 'Das ist Tar Baby.');
+  const gg = L.genreGroups([{Id: '1', Name: 'Pop; Indie Rock'}, {Id: '2', Name: 'pop'}, {Id: '3', Name: 'x\u0019y'}, {Id: '4', Name: 'R&B/Soul'}, {Id: '5', Name: 'classic rock'}]);
+  assert.deepEqual(gg.map(g => [g.name, g.ids.join()]), [['Classic rock', '5'], ['Indie Rock', '1'], ['Pop', '1,2'], ['R&B/Soul', '4']]);
   assert.equal(L.once([{Name: 'A', Artists: ['q']}, {Name: 'a', Artists: ['Q']}, {Name: 'a', Artists: ['z']}]).length, 2);
 
   const q = L.ruleQuery({genre: 'R&B', decade: 1990, favorite: true, old: false, count: 25});
