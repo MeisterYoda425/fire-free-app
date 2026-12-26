@@ -85,7 +85,7 @@ final class PhoneCommon {
                 List<JSONObject> lists = MusicApi.parse(dc.get(api.key("m", "m_lists")) == null ? "" : dc.get(api.key("m", "m_lists")));
                 if (lists.isEmpty()) lists = api.playlists(PhoneMusic.LISTS_MAX);
                 List<JSONObject> cand = new ArrayList<>();
-                List<JSONObject> albums = MusicApi.parse(dc.get(api.key("m", "m_albums")) == null ? "" : dc.get(api.key("m", "m_albums")));
+                List<JSONObject> albums = MusicApi.parse(dc.get(api.key("m", "m_albums2")) == null ? "" : dc.get(api.key("m", "m_albums2")));
                 for (JSONObject o : lists) { try { o.put("FfKind", PhoneAlbum.PLAYLIST); } catch (Exception ignored) {} cand.add(o); }
                 for (JSONObject o : albums) { try { o.put("FfKind", PhoneAlbum.ALBUM); } catch (Exception ignored) {} if (PhoneMusic.played(a.jf, o) > 0) cand.add(o); } // an unplayed album is no candidate
                 Collections.sort(cand, (x, y) -> Long.compare(PhoneMusic.recency(a.jf, y), PhoneMusic.recency(a.jf, x)));

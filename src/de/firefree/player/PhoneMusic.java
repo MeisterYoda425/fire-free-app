@@ -38,7 +38,7 @@ import org.json.JSONObject;
  * so thousands of albums stay cheap.
  */
 final class PhoneMusic extends Screen {
-    static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_LISTS = 3, SUB_VIDEOS = 4, SUB_BOOKS = 5, SUB_RADIO = 6, SUB_PODCASTS = 7;
+    static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_SONGS = 3, SUB_LISTS = 4, SUB_VIDEOS = 5, SUB_BOOKS = 6, SUB_RADIO = 7, SUB_PODCASTS = 8;
     private static final int GAP = 12;
 
     final PhoneActivity a;
@@ -53,7 +53,7 @@ final class PhoneMusic extends Screen {
     private final FrameLayout content;
     private final TextView msg;
     private final List<TextView> pills = new ArrayList<>();
-    private final View[] views = new View[8];
+    private final View[] views = new View[9];
     private final float density;
     private final int headPx; // floating header (title row + sub tab pills): pages start below it and scroll under it
     private final int screenDp;
@@ -156,13 +156,18 @@ final class PhoneMusic extends Screen {
     }
 
     // ------------------------------------------------------------------ Screen
-    @Override boolean handleKey(KeyEvent e) { return false; }
+    @Override boolean handleKey(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK || sub != SUB_SONGS || !((PhoneSongs) views[sub]).pick.active()) return false;
+        ((PhoneSongs) views[sub]).pick.end(); // Back ends the marking first
+        return true;
+    }
 
     /** Re-tap of the active tab: the visible page back to its top. */
     void scrollTop() {
         View v = sub >= 0 ? views[sub] : null;
         if (v instanceof ScrollView) ((ScrollView) v).smoothScrollTo(0, 0);
         else if (v instanceof GridPane) PhoneCommon.scrollTop(((GridPane) v).lv);
+        else if (v instanceof PhoneSongs) ((PhoneSongs) v).scrollTop();
         else if (sub == SUB_BOOKS && bookList != null) PhoneCommon.scrollTop(bookList);
         else if (v instanceof RadioView) ((RadioView) v).scrollTop();
         else if (v instanceof PodcastView) ((PodcastView) v).scrollTop();
@@ -316,7 +321,7 @@ final class PhoneMusic extends Screen {
     }
 
     private void loadAlbums() {
-        load("m_albums", api::allAlbumsJson, l -> { boolean same = sameIds(albums, l); albums = l; albumsLoaded = true; if (same) return; if (albumGrid != null) refreshAlbums(); if (sub == SUB_RECENT) fillRecent(); },
+        load("m_albums2", api::allAlbumsJson, l -> { boolean same = sameIds(albums, l); albums = l; albumsLoaded = true; if (same) return; if (albumGrid != null) refreshAlbums(); if (sub == SUB_RECENT) fillRecent(); },
                 () -> { offline = true; albumsLoaded = true; if (albumGrid != null) refreshAlbums(); });
     }
 
@@ -417,6 +422,7 @@ final class PhoneMusic extends Screen {
             case SUB_ARTISTS: loadArtists(); lazyMsg(i, () -> !artistsLoaded); break;
             case SUB_LISTS: if (listsLoaded) refreshLists(); else { lazyMsg(i, () -> !listsLoaded); loadLists(true); } break;
             case SUB_VIDEOS: loadVideos(); lazyMsg(i, () -> !videosLoaded); break;
+            case SUB_SONGS: break; // loads itself
             case SUB_RADIO: ((RadioView) views[i]).activate(); break;
             case SUB_PODCASTS: ((PodcastView) views[i]).activate(); break;
             default: loadBooks(); lazyMsg(i, () -> !booksLoaded);
@@ -436,7 +442,7 @@ final class PhoneMusic extends Screen {
                 return sv;
             }
             case SUB_ALBUMS:
-                albumGrid = new GridPane(new String[] {"Name A–Z", "Interpret", "Jahr"}, albumSort, k -> { albumSort = k; refreshAlbums(); }, true, false, 1f, (c, o) -> bindAlbum(c, o, false), o -> openAlbum(o));
+                albumGrid = new GridPane(new String[] {"Name A–Z", "Interpret", "Jahr", "Neu"}, albumSort, k -> { albumSort = k; refreshAlbums(); }, true, false, 1f, (c, o) -> bindAlbum(c, o, false), o -> openAlbum(o));
                 return albumGrid;
             case SUB_ARTISTS:
                 artistGrid = new GridPane(null, 0, null, true, true, 1f, (c, o) -> bindAlbum(c, o, true), o -> a.push(new PhoneAlbum(a, PhoneAlbum.ARTIST, o)));
@@ -465,6 +471,8 @@ final class PhoneMusic extends Screen {
                 mh.addView(mix, new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA)));
                 videoGrid.lv.addHeaderView(mh, null, false);
                 return videoGrid;
+            case SUB_SONGS:
+                return new PhoneSongs(a, headPx);
             case SUB_RADIO:
                 { RadioView rv = new RadioView(a, false, ap); rv.flowUnder(headPx); return rv; }
             case SUB_PODCASTS:
@@ -990,9 +998,10 @@ final class PhoneMusic extends Screen {
         Collections.sort(list, (x, y) -> {
             if (albumSort == 1) { int c = x.optString("AlbumArtist").compareToIgnoreCase(y.optString("AlbumArtist")); if (c != 0) return c; }
             else if (albumSort == 2) { int c = y.optInt("ProductionYear") - x.optInt("ProductionYear"); if (c != 0) return c; }
+            else if (albumSort == 3) { int c = y.optString("DateCreated").compareTo(x.optString("DateCreated")); if (c != 0) return c; }
             return x.optString("Name").compareToIgnoreCase(y.optString("Name"));
         });
-        albumGrid.set(list, albumSort == 2 ? null : albumSort == 1 ? "AlbumArtist" : "Name");
+        albumGrid.set(list, albumSort >= 2 ? null : albumSort == 1 ? "AlbumArtist" : "Name");
         if (sub == SUB_ALBUMS) showMsg(list.isEmpty() ? (!albumsLoaded ? "Lädt …" : offline ? "Keine Verbindung zum Server." : "Keine Alben gefunden.") : "");
     }
 

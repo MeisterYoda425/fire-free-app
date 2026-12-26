@@ -171,6 +171,7 @@ const Video = {
     const run = this.run = {}; // a newer play() makes this one stop
     clipOff(); if (!this.list.includes(item)) this.list = [];
     if (sub == null || !this.item || this.item.Id !== item.Id) this.german = false; // a fresh start shows the file's own
+    if (!this.item || this.item.Id !== item.Id) this.was = null;
     await this.end();
     if (this.run !== run) return;
     Music.pause(); Theme.stop();
@@ -185,6 +186,7 @@ const Video = {
       };
       const kept = !plain && await Films.get(item.Id, audio, sub);
       if (this.run !== run) return;
+      this.kept = !!kept;
       if (kept) await Films.play(run, kept, at, sub, failed);
       else {
       const ask = () => api(`/Items/${item.Id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile(plain), StartTimeTicks: Math.round(at * TICKS), MaxStreamingBitrate: maxRate(),
@@ -227,7 +229,7 @@ const Video = {
     this.parts = seg && seg.Items || (Films.map.get(it.Id) || {}).skips || [];
     this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0), 4000, this.frames); // the film itself first
     this.epsB.hidden = !it.SeriesId && !this.beside(1); setIcon(this.epsB, 'list', it.SeriesId ? 'Folgen' : 'Warteschlange'); this.prevB.hidden = !this.beside(-1);
-    this.chapB.hidden = false;
+    this.chapB.hidden = false; this.drawMarks();
     if (it.SeriesId && this.v.currentTime < 60 && !at(it)) { // back after weeks: what happened in the episode before
       const l = (await api(`/Shows/${it.SeriesId}/Episodes?userId=${S.user}&isMissing=false&adjacentTo=${it.Id}&fields=Overview`).catch(() => ({Items: []}))).Items, e = l[l.findIndex(x => x.Id === it.Id) - 1];
       if (this.run !== run || !Logic.recapDue(e, Date.now())) return;
@@ -238,17 +240,76 @@ const Video = {
 
   tracks() {
     const n = t => this.src.MediaStreams.filter(s => s.Type === t).length;
-    this.audioB.hidden = !n('Audio'); this.subB.hidden = !n('Subtitle');
+    this.audioB.hidden = !n('Audio'); this.subB.hidden = !n('Subtitle') && this.kept; // without any, the menu still searches the net
+  },
+  /** Fine lines on the timeline where a chapter begins. */
+  drawMarks() {
+    const d = (this.full && this.full.RunTimeTicks || this.item.RunTimeTicks || 0) / TICKS, l = Logic.chapters(this.full && this.full.Chapters);
+    this.marks.replaceChildren(...(d && l.length > 1 ? l : []).map(c => c.StartPositionTicks / TICKS / d).filter(f => f > 0 && f < 1).map(f => { const e = h('i'); e.style.setProperty('--f', f); return e; }));
+  },
+  /** Another track, or none (-1): text changes at once, a track inside the picture needs the film again. */
+  pickSub(i, german, off = 0) {
+    const text = i => i === -1 || (this.src.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === i) || {}).DeliveryMethod === 'External', cur = this.sub;
+    this.german = german;
+    if (i === cur || text(i) && text(cur)) { this.sub = i; this.subtitle(off); } else this.play(this.item, this.v.currentTime, this.audio, i);
+  },
+  /** Key C: subtitles off, and back to what was there. */
+  toggleSubs() {
+    if (!this.src) return;
+    if (this.sub !== -1) { this.was = [this.sub, this.german, this.off]; this.pickSub(-1, false); return toast('Untertitel aus'); }
+    const l = this.src.MediaStreams.filter(s => s.Type === 'Subtitle');
+    if (!l.length) return toast('Keine Untertitel');
+    const w = this.was && l.some(s => s.Index === this.was[0]) ? this.was : null, best = Logic.tracks(this.src.MediaStreams, {audio: '', subs: 'always', subLang: opt('subLang') || 'de'}, this.audio, -1).sub;
+    this.pickSub(w ? w[0] : best >= 0 ? best : l[0].Index, !!w && w[1], w ? w[2] : 0);
+    toast('Untertitel an');
+  },
+  /** The server's subtitle providers, German first, then English; a result is loaded into the library and shown. */
+  async findSubs() {
+    const v = this.v, id = this.item.Id; toast('Untertitel werden gesucht …');
+    let l;
+    try { l = (await Promise.all(['ger', 'eng'].map(g => api(`/Items/${id}/RemoteSearch/Subtitles/${g}`).then(r => r.map(x => ({...x, lang: g})))))).flat(); }
+    catch (e) { return toast(e.status === 403 ? 'Dein Konto darf keine Untertitel laden.' : 'Kein Untertitel-Anbieter auf dem Server eingerichtet.'); }
+    if (this.v !== v) return;
+    if (!l.length) return toast('Keine Untertitel gefunden.');
+    menu('Untertitel im Netz', '', l.slice(0, 30).map(r => [`${r.lang === 'ger' ? 'DE' : 'EN'} · ${r.Name || r.ProviderName}`, () => this.loadSub(r.Id)]));
+  },
+  async loadSub(sid) {
+    const run = this.run, id = this.item.Id, before = this.src.MediaStreams, audio = this.audio; toast('Untertitel werden geladen …');
+    try {
+      await api(`/Items/${id}/RemoteSearch/Subtitles/${encodeURIComponent(sid)}`, {method: 'POST'});
+      for (let n = 0; n < 10; n++) { // the server needs a moment until it lists the new file
+        const info = await api(`/Items/${id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile()}});
+        if (this.run !== run) return;
+        const found = Logic.newSub(before, info.MediaSources[0].MediaStreams, audio);
+        if (found) { this.german = false; return this.play(this.item, this.v.currentTime, found.audio, found.sub); }
+        await new Promise(ok => setTimeout(ok, 1500));
+        if (this.run !== run) return;
+      }
+      toast('Geladen. Er erscheint beim nächsten Start des Films.');
+    } catch (e) { toast(e.status === 403 ? 'Dein Konto darf keine Untertitel laden.' : 'Untertitel konnten nicht geladen werden.'); }
+  },
+  /** Held down (space bar or finger): double speed until it is let go. */
+  holdStart() {
+    if (this.holding) return;
+    this.held = false;
+    this.holding = setTimeout(() => {
+      const v = this.v; if (!v || v.paused) return;
+      this.held = true; this.slow = v.playbackRate; v.playbackRate = 2; this.faster(0); toast('2×');
+    }, 400);
+  },
+  holdEnd() {
+    clearTimeout(this.holding); this.holding = 0;
+    if (this.held && this.v && this.slow) { this.v.playbackRate = this.slow; this.faster(0); }
+    this.slow = 0;
   },
   /** Choose the sound track or the subtitles; the film goes on where it is. */
   streams(type) {
     const au = type === 'Audio', cur = au ? this.audio : this.sub, at = () => this.v.currentTime;
-    const text = i => i === -1 || (this.src.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === i) || {}).DeliveryMethod === 'External'; // not part of the picture: changes at once
-    const set = (i, german) => { this.german = german; if (i === cur || text(i) && text(cur)) { this.sub = i; this.subtitle(); } else this.play(this.item, at(), this.audio, i); };
+    const set = (i, german) => this.pickSub(i, german);
     const row = (i, t) => [t + (i === cur && (au || !this.german) ? '  (jetzt)' : ''), () => { if (au) { if (i !== cur) this.play(this.item, at(), i, this.sub); } else if (i !== cur || this.german) set(i, false); }];
     const from = !au && S.gemini && Logic.sourceSub(this.src.MediaStreams);
     const translated = from && ['Deutsch (übersetzt)' + (this.german ? '  (jetzt)' : ''), () => { if (!this.german) set(from.Index, true); }];
-    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type)), translated, au && ['Nachtmodus: ' + (S.night ? 'An' : 'Aus'), () => { S.night = !S.night; save(); this.play(this.item, at(), this.audio, this.sub); }], !au && this.track && ['Versatz: ' + this.late(), () => this.shift()]].filter(Boolean));
+    menu(au ? 'Tonspur' : 'Untertitel', '', [!au && row(-1, 'Aus'), ...this.src.MediaStreams.filter(s => s.Type === type).map(s => row(s.Index, s.DisplayTitle || s.Language || type)), translated, au && ['Nachtmodus: ' + (S.night ? 'An' : 'Aus'), () => { S.night = !S.night; save(); this.play(this.item, at(), this.audio, this.sub); }], !au && this.track && ['Versatz: ' + this.late(), () => this.shift()], !au && !this.kept && ['Im Netz suchen …', () => this.findSubs()]].filter(Boolean));
   },
 
   /** Night mode: loud parts softer, voices louder. The limit follows the volume, which acts before the sound gets here. */
@@ -256,7 +317,7 @@ const Video = {
     v.crossOrigin = 'anonymous'; // else a direct stream stays silent in the audio graph
     const c = this.ac ??= new AudioContext(), k = c.createDynamicsCompressor(), g = c.createGain(), limit = () => { k.threshold.value = Math.max(-100, -42 + 20 * Math.log10(Math.max(.001, v.volume))); };
     k.ratio.value = 8; k.knee.value = 20; k.attack.value = .005; k.release.value = .3; g.gain.value = 2;
-    c.createMediaElementSource(v).connect(k).connect(g).connect(c.destination); limit(); v.addEventListener('volumechange', limit); c.resume();
+    c.createMediaElementSource(v).connect(k).connect(g).connect(c.destination); Out.apply(c); limit(); v.addEventListener('volumechange', limit); c.resume();
   },
 
   /** Subtitles too early or too late: moves every line of this file. */
@@ -268,6 +329,12 @@ const Video = {
   timing() {
     const l = this.track && this.track.track.cues; if (!l) return;
     for (const c of [...l]) { c.was ??= [c.startTime, c.endTime]; c.startTime = Math.max(0, c.was[0] + this.off); c.endTime = Math.max(0, c.was[1] + this.off); }
+    this.place(l);
+  },
+  /** Where the lines stand; a file that places a line itself keeps its place. */
+  place(cues) {
+    const pos = opt('subPos');
+    for (const c of [...cues || []]) { c.spot ??= c.line; if (c.spot === 'auto') c.line = pos === 'top' ? 0 : pos === 'high' ? -4 : 'auto'; }
   },
 
   /** 10 seconds back; without subtitles the part heard twice shows them: "Was hat er gesagt?" */
@@ -276,7 +343,7 @@ const Video = {
     const s = this.src && this.sub === -1 && opt('echo') && Logic.echo(this.src.MediaStreams, this.audio); if (!s) return;
     this.echoTo = Math.max(this.echoTo, t);
     if (this.echo) { this.echo.track.mode = 'showing'; return; }
-    try { const e = await this.vttOf(s); if (this.v !== v || this.echo) return URL.revokeObjectURL(e.src); this.echo = e; e.onload = () => URL.revokeObjectURL(e.src); v.append(e); e.track.mode = this.sub === -1 && v.currentTime < this.echoTo ? 'showing' : 'hidden'; } catch {} // only a help
+    try { const e = await this.vttOf(s); if (this.v !== v || this.echo) return URL.revokeObjectURL(e.src); this.echo = e; e.onload = () => URL.revokeObjectURL(e.src); e.addEventListener('load', () => this.place(e.track.cues)); v.append(e); e.track.mode = this.sub === -1 && v.currentTime < this.echoTo ? 'showing' : 'hidden'; } catch {} // only a help
   },
 
   async vttText(s) {
@@ -289,9 +356,9 @@ const Video = {
     return h('track', {kind: 'subtitles', src: URL.createObjectURL(new Blob([x], {type: 'text/vtt'}))});
   },
 
-  async subtitle() {
+  async subtitle(off = 0) {
     if (this.track) { this.track.track.mode = 'disabled'; this.track.remove(); this.track = null; URL.revokeObjectURL(this.vtt); this.vtt = null; }
-    this.off = 0; this.xlat = null;
+    this.off = off; this.xlat = null;
     const s = this.src.MediaStreams.find(x => x.Type === 'Subtitle' && x.Index === this.sub), v = this.v;
     if (!s || s.DeliveryMethod !== 'External' || !s.DeliveryUrl) return; // none, or already in the picture
     try {
@@ -299,7 +366,7 @@ const Video = {
       if (this.v !== v || this.sub !== s.Index) return URL.revokeObjectURL(t.src); // closed or changed meanwhile
       this.vtt = t.src; this.track = t;
       if (this.german && S.gemini) { const id = [this.item.Id, this.src.Id, s.Index].join(); t.onload = () => Subs.translate(this, t, id); }
-      v.append(t); t.track.mode = 'showing';
+      t.addEventListener('load', () => this.timing()); v.append(t); t.track.mode = 'showing';
     } catch { toast('Untertitel konnten nicht geladen werden.'); }
   },
 
@@ -312,23 +379,25 @@ const Video = {
     this.shot = h('div', {className: 'shot', hidden: true}, h('canvas', {width: 256, height: 144}), h('span'));
     this.epsB = icon('list', 'Folgen', () => this.episodes()); this.epsB.hidden = true; this.chapB = icon('marks', 'Kapitel und Szenen', () => this.chapters()); this.chapB.hidden = true;
     this.rateB = h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.speed()}, '1×');
-    this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, '');
+    this.now = h('span', {className: 'time'}, '0:00'); this.len = h('span', {className: 'time'}, ''); this.ends = h('span', {className: 'time ends'}); this.marks = h('div', {className: 'marks', ariaHidden: 'true'});
     this.audioB = icon('audio', 'Tonspur', () => this.streams('Audio')); this.subB = icon('subs', 'Untertitel', () => this.streams('Subtitle')); this.audioB.hidden = this.subB.hidden = true;
     this.askB = icon('ask', 'Fragen zum Film', () => Ai.ask()); this.askB.hidden = true;
     const vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: v.volume, ariaLabel: 'Lautstärke', oninput: () => { v.volume = +vol.value; S.volume = v.volume; save(); }});
     this.skip = h('button', {className: 'pill skip', hidden: true});
     this.osd = h('div', {className: 'osd'},
       h('div', {className: 'osd-top'}, icon('back', 'Zurück', () => this.close()), h('b', {}, title)),
-      h('div', {className: 'osd-bottom'}, this.shot, h('div', {className: 'line'}, this.now, this.bar, this.len),
+      h('div', {className: 'osd-bottom'}, this.shot, h('div', {className: 'line'}, this.now, h('div', {className: 'seek'}, this.bar, this.marks), this.len, this.ends),
         h('div', {className: 'line'}, this.prevB, this.playB, icon('back10', '10 Sekunden zurück', () => this.back()), icon('fwd10', '10 Sekunden vor', () => { v.currentTime += 10; }), this.nextB, vol,
           h('span', {className: 'grow'}), this.epsB, this.chapB, this.rateB, this.audioB, this.subB, this.askB, icon('info', 'Darsteller und Technik', () => this.about()), document.pictureInPictureEnabled && icon('pip', 'Bild im Bild', () => this.pip()), document.fullscreenEnabled && icon('full', 'Vollbild', full))));
     this.wait = h('div', {className: 'spin'});
     this.who = h('div', {className: 'whois', hidden: true, ariaLabel: 'Darsteller'}); this.osd.querySelector('.osd-bottom').prepend(this.who);
     this.box.replaceChildren(v, this.wait, this.osd, this.skip);
     this.echo = null; this.echoTo = 0; if (S.night) this.quiet(v);
-    this.box.hidden = false; this.box.dataset.subs = opt('subSize');
+    this.box.hidden = false; Object.assign(this.box.dataset, {subs: opt('subSize'), subcolor: opt('subColor'), subback: opt('subBack')});
     document.body.classList.add('playing');
-    v.onclick = e => e.pointerType === 'touch' ? this.tap(e) : this.toggle(); v.ondblclick = () => { if (!touched()) full(); };
+    v.onclick = e => { if (e.pointerType !== 'touch') return this.toggle(); if (!this.held) this.tap(e); this.held = false; };
+    v.onpointerdown = e => { if (e.pointerType === 'touch') this.holdStart(); }; v.onpointerup = v.onpointercancel = e => { if (e.pointerType === 'touch') this.holdEnd(); }; v.oncontextmenu = e => e.preventDefault();
+    v.onratechange = () => this.clock(); v.ondblclick = () => { if (!touched()) full(); };
     this.box.onpointerdown = () => { this.dim = this.box.classList.contains('idle'); };
     v.onplay = v.onpause = () => { setIcon(this.playB, v.paused ? 'play' : 'pause', v.paused ? 'Abspielen' : 'Pause'); this.wake(); this.whois(); if (this.timer) post('/Sessions/Playing/Progress', this.state()); };
     v.onwaiting = v.onseeking = () => { this.wait.hidden = false; }; v.onplaying = v.onseeked = v.oncanplay = () => { this.wait.hidden = true; };
@@ -342,13 +411,19 @@ const Video = {
     const v = this.v, t = v.currentTime, d = isFinite(v.duration) ? v.duration : (this.item.RunTimeTicks || 0) / TICKS;
     if (this.echo && this.echo.track.mode === 'showing' && (t >= this.echoTo || this.sub !== -1)) { this.echo.track.mode = 'hidden'; this.echoTo = 0; }
     this.bar.max = d || 1; this.bar.value = t; fillBar(this.bar);
-    this.now.textContent = Logic.time(t); this.len.textContent = '-' + Logic.time(d - t);
+    this.now.textContent = Logic.time(t); this.len.textContent = '-' + Logic.time(d - t); this.clock();
     const p = (this.parts || []).find(s => t >= s.StartTicks / TICKS && t < s.EndTicks / TICKS - 1), b = this.skip;
-    const next = this.following && !this.list.length && (p ? p.Type === 'Outro' : d > 300 && d - t < 40);
-    const intro = p && (p.Type === 'Intro' || p.Type === 'Recap') && opt('intro');
-    if (intro === 'auto' && this.skipped !== p) { this.skipped = p; v.currentTime = p.EndTicks / TICKS; } // once: whoever goes back wants to see it
-    b.hidden = !next && (!intro || intro === 'off');
-    if (!b.hidden) { b.textContent = next ? 'Nächste Folge' + (opt('autoplay') && d - t < 15 ? ' in ' + Math.ceil(d - t) : '') : p.Type === 'Recap' ? 'Rückblick überspringen' : 'Intro überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
+    const following = !!this.following && !this.list.length, mode = p && (p.Type === 'Intro' ? opt('intro') : p.Type === 'Recap' ? opt('recap') || opt('intro') : opt('outro'));
+    const act = p && Logic.partAction(p.Type, mode, p.EndTicks / TICKS, d, following), next = act ? act.do === 'next' : following && d > 300 && d - t < 40;
+    if (act && act.go && this.skipped !== p && !(act.do === 'next' && (sleep.end || !opt('autoplay')))) { this.skipped = p; if (next) return this.auto(); v.currentTime = p.EndTicks / TICKS; } // once: whoever goes back wants to see it
+    b.hidden = !next && !act;
+    if (!b.hidden) { b.textContent = next ? 'Nächste Folge' + (opt('autoplay') && d - t < 15 ? ' in ' + Math.ceil(d - t) : '') : {Intro: 'Intro', Recap: 'Rückblick', Outro: 'Abspann'}[p.Type] + ' überspringen'; b.onclick = () => next ? this.playNext() : (v.currentTime = p.EndTicks / TICKS); }
+  },
+  /** "Endet um 22:41" beside the time that is left. */
+  clock() {
+    const v = this.v; if (!v) return;
+    const d = isFinite(v.duration) ? v.duration : (this.item.RunTimeTicks || 0) / TICKS;
+    this.ends.textContent = d ? 'Endet um ' + Logic.endsAt(Date.now(), d - v.currentTime, v.playbackRate) : '';
   },
 
   /** "Wer ist das?" while the film stands, as with X-Ray: the actors; picking one shows what else there is with them. Only Jellyfin's data. */
@@ -384,13 +459,13 @@ const Video = {
     this.tapped = setTimeout(() => this.v && this.box.classList.add('idle'), 350);
   },
   toggle() { this.v.paused ? this.v.play().catch(() => {}) : this.v.pause(); },
-  wake() { this.box.classList.remove('idle'); clearTimeout(this.idle); this.idle = setTimeout(() => { if (this.v && !this.v.paused) this.box.classList.add('idle'); }, 3000); },
+  wake() { this.clock(); this.box.classList.remove('idle'); clearTimeout(this.idle); this.idle = setTimeout(() => { if (this.v && !this.v.paused) this.box.classList.add('idle'); }, 3000); },
   playNext() { if (this.following) this.play(this.following, 0); },
   /** The next episode by itself; after four without a hand on the mouse it asks first. */
   auto() {
     this.alone = (this.alone || 0) + 1;
     if (!opt('still') || this.alone < 4) return this.playNext();
-    this.alone = 0; if (document.fullscreenElement) document.exitFullscreen();
+    this.alone = 0; this.v.pause(); if (document.fullscreenElement) document.exitFullscreen();
     ask('Schaust du noch?', 'Als Nächstes: ' + this.following.Name, 'Weiter schauen', () => this.playNext());
   },
   faster(by) { const l = [.5, .75, 1, 1.25, 1.5, 1.75, 2], v = this.v; v.playbackRate = l[Math.min(l.length - 1, Math.max(0, l.indexOf(v.playbackRate) + by))]; this.rateB.textContent = String(v.playbackRate).replace('.', ',') + '×'; },
@@ -443,6 +518,7 @@ const Video = {
   /** Stops the stream and tells the server where it ended. */
   async end() {
     clearInterval(this.timer); this.timer = 0;
+    this.holdEnd();
     if (!this.v) return;
     const s = this.src && this.session && this.state(), v = this.v, id = this.item.Id, stood = v.currentTime;
     this.v = null; this.src = null; this.session = null; this.xlat = null; if (this.frames) this.frames.close(); this.frames = null; if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
@@ -465,4 +541,4 @@ const Video = {
   },
 };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
-const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Pfeiltasten', 'Durch Karten, Listen und Knöpfe bewegen'], ['Enter', 'Öffnen oder abspielen'], ['Esc', 'Zurück'], ['Leertaste', 'Abspielen oder Pause'], ['← → im Video', '10 Sekunden zurück oder vor'], ['↓ im Video', 'Zu den Knöpfen'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['+ und −', 'Musik lauter oder leiser'], ['S und R', 'Zufall und Wiederholen'], ['Strg oder Umschalt + Klick', 'Mehrere Lieder markieren'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));
+const keys = () => panel('Tastenkürzel', h('div', {className: 'rows'}, ...[['Pfeiltasten', 'Durch Karten, Listen und Knöpfe bewegen'], ['Enter', 'Öffnen oder abspielen'], ['Esc', 'Zurück'], ['Leertaste', 'Abspielen oder Pause'], ['Leertaste halten im Video', 'Doppeltes Tempo'], ['C', 'Untertitel an oder aus'], ['← → im Video', '10 Sekunden zurück oder vor'], ['↓ im Video', 'Zu den Knöpfen'], ['Strg + ← →', 'Voriges oder nächstes Lied'], ['+ und −', 'Musik lauter oder leiser'], ['S und R', 'Zufall und Wiederholen'], ['Strg oder Umschalt + Klick', 'Mehrere Lieder markieren'], ['F', 'Vollbild'], ['M', 'Ton aus'], ['N', 'Nächste Folge'], ['< >', 'Langsamer oder schneller'], ['P', 'Bild im Bild'], ['I', 'Technische Daten'], ['Strg + F', 'Suche'], ['Strg + / −', 'Größer oder kleiner'], ['Esc', 'Schließen']].map(([k, t]) => h('div', {className: 'set'}, h('span', {}, t), h('span', {className: 'val'}, k)))));

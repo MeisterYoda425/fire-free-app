@@ -79,6 +79,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     private final LinearLayout albumsRow;
     private final List<AudioPlayer.Track> tracks = new ArrayList<>();
     private final Adapter adapter = new Adapter();
+    private PhonePick pick;
     private boolean destroyed, shownOnce, coverSet;
 
     PhoneAlbum(PhoneActivity a, int kind, JSONObject item) {
@@ -104,6 +105,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         list.setOverScrollMode(OVER_SCROLL_NEVER);
         list.setClipToPadding(false);
         list.setPadding(0, 0, 0, P.pageEnd());
+        pick = new PhonePick(a, this, list, tracks, adapter::notifyDataSetChanged);
         list.setCacheColorHint(0);
         addView(list, new LayoutParams(-1, -1));
 
@@ -272,7 +274,11 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         return v;
     }
 
-    @Override boolean handleKey(KeyEvent e) { return false; }
+    @Override boolean handleKey(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK || !pick.active()) return false;
+        pick.end(); // Back ends the marking first
+        return true;
+    }
 
     @Override void destroy() {
         destroyed = true;
@@ -336,6 +342,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
 
     private void show(List<JSONObject> t, List<JSONObject> albums) {
         shownOnce = true;
+        pick.end();
         tracks.clear();
         long ms = 0;
         for (JSONObject o : t) { AudioPlayer.Track tr = AudioPlayer.Track.of(o); tracks.add(tr); ms += tr.runMs; }
@@ -438,7 +445,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     private boolean sort(ListView l, android.view.MotionEvent e) {
         switch (e.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN: {
-                if (kind != PLAYLIST || e.getX() < l.getWidth() - Ui.dp(P.EDGE + 36)) return false;
+                if (kind != PLAYLIST || pick.active() || e.getX() < l.getWidth() - Ui.dp(P.EDGE + 36)) return false;
                 int i = l.pointToPosition(l.getWidth() / 2, (int) e.getY()) - l.getHeaderViewsCount();
                 if (i < 0 || i >= tracks.size() || entryOf(tracks.get(i)).isEmpty()) return false;
                 dragFrom = dragAt = i;
@@ -552,6 +559,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             }
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Ui.dp(56)));
             PhoneNowPlaying.tap(this, () -> {
+                if (pick.active()) { pick.toggle(index); return; }
                 AudioPlayer.Track cur = ap.current();
                 if (cur != null && cur.id().equals(tracks.get(index).id())) { ap.toggle(); return; } // the playing row: pause / resume
                 ap.playList(new ArrayList<>(tracks), index, ap.shuffle()); // keeps shuffle as it is
@@ -562,20 +570,26 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             });
             setOnLongClickListener(v -> { // long press = the track menu (Als Nächstes, Warteschlange, Album, Künstler, Favorit, Radio)
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                if (pick.active()) { pick.toggle(index); return true; }
+                final int at = index;
                 AudioPlayer.Track t = tracks.get(index);
                 String entry = kind != PLAYLIST || t.raw == null ? "" : t.raw.optString("PlaylistItemId");
-                PhoneTrackMenu.show(a, t, true, null, entry.isEmpty() ? null : s -> s.row(PhoneNowIcon.CLOSE, "Aus dieser Playlist entfernen", null, () -> MusicApi.EDITS.execute(() -> {
+                PhoneTrackMenu.show(a, t, true, null, s -> {
+                    s.row(PhoneNowIcon.QUEUE, "Auswählen", null, () -> pick.toggle(at));
+                    if (!entry.isEmpty()) s.row(PhoneNowIcon.CLOSE, "Aus dieser Playlist entfernen", null, () -> MusicApi.EDITS.execute(() -> {
                     try {
                         a.jf.http("DELETE", "/Playlists/" + item.optString("Id") + "/Items?entryIds=" + java.net.URLEncoder.encode(entry, "UTF-8"), null);
                         api.dc().remove(api.pageKey(kind, item.optString("Id")));
                         ui.post(() -> { edits++; dragFrom = dragAt = -1; if (tracks.remove(t)) adapter.notifyDataSetChanged(); PhoneTrackMenu.say(a, "Aus der Playlist entfernt"); });
                     } catch (Exception e) { ui.post(() -> PhoneTrackMenu.say(a, "Das darfst du hier nicht oder der Server antwortet nicht.")); }
-                })));
+                }));
+                });
                 return true;
             });
         }
 
         void bind(AudioPlayer.Track t, int i) {
+            pick.paint(this, i);
             index = i;
             setBackgroundColor(i == dragAt ? 0x26FFFFFF : 0);
             if (kind == ALBUM) num.setText(String.valueOf(t.it.episode > 0 ? t.it.episode : i + 1));

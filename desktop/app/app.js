@@ -31,13 +31,13 @@ function toast(s, sign) { const t = document.getElementById('toast'); t.replaceC
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.5.4', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.5.5', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
-const DEFAULTS = {updates: true, djVoice: 'own', quality: 0, audio: '', subs: '', subLang: '', subSize: '', echo: true, autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: '', djTells: 0};
+const DEFAULTS = {updates: true, djVoice: 'own', quality: 0, audio: '', subs: '', subLang: '', subSize: '', subColor: '', subBack: '', subPos: '', outro: 'button', tray: false, echo: true, autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: '', djTells: 0};
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
-const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); };
+const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); if (k === 'tray') Tray.send(); };
 
 async function api(path, {method = 'GET', body, server = S.server, text, raw, who = auth(), signal} = {}) {
   const r = await fetch(server + path, {method, signal, headers: {Authorization: who, ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body)});
@@ -338,6 +338,7 @@ const pages = {
     const admin = await Admin.allowed();
     const choice = (k, title, list, note) => line(title, note, select(opt(k), list, v => put(k, typeof DEFAULTS[k] === 'number' ? +v : v)));
     const toggle = (k, title, note) => { const c = h('input', {type: 'checkbox', className: 'switch', checked: opt(k), onchange: () => put(k, c.checked)}); return line(title, note, c); };
+    const SKIP = [['button', 'Knopf zeigen'], ['auto', 'Automatisch'], ['off', 'Aus']];
     const langs = first => [['', first], ['de', 'Deutsch'], ['en', 'Englisch'], ['ja', 'Japanisch'], ['fr', 'Französisch'], ['es', 'Spanisch'], ['it', 'Italienisch'], ['tr', 'Türkisch'], ['ar', 'Arabisch']];
     return [h('div', {className: 'settings'}, h('h1', {}, 'Einstellungen'),
       part('Video', choice('quality', 'Qualität', [[0, 'Original'], [1080, 'Bis 1080p'], [720, 'Bis 720p'], [480, 'Bis 480p']], 'Kleiner hilft bei langsamer Verbindung, der Server rechnet dann um'),
@@ -345,15 +346,21 @@ const pages = {
         choice('subs', 'Untertitel', [['', 'Wie am Server eingestellt'], ['forced', 'Nur erzwungene'], ['always', 'Immer'], ['off', 'Aus']]),
         choice('subLang', 'Untertitelsprache', langs('Egal'), 'Gilt für „Nur erzwungene“ und „Immer“'),
         choice('subSize', 'Größe der Untertitel', [['s', 'Klein'], ['', 'Normal'], ['l', 'Groß'], ['xl', 'Sehr groß']]),
+        choice('subColor', 'Farbe der Untertitel', [['', 'Weiß'], ['yellow', 'Gelb']]),
+        choice('subBack', 'Hintergrund der Untertitel', [['', 'Abgedunkelt'], ['none', 'Keiner'], ['solid', 'Schwarz']]),
+        choice('subPos', 'Position der Untertitel', [['', 'Unten'], ['high', 'Etwas höher'], ['top', 'Oben']]),
         toggle('echo', 'Untertitel beim Zurückspringen', '10 Sekunden zurück zeigt für diese Stelle, was gesagt wurde'),
         toggle('autoplay', 'Nächste Folge automatisch', 'Am Ende einer Folge startet die nächste von allein'),
         toggle('still', '„Schaust du noch?“', 'Fragt nach vier Folgen ohne Tastendruck nach'),
-        choice('intro', 'Intro überspringen', [['button', 'Knopf zeigen'], ['auto', 'Automatisch'], ['off', 'Aus']])),
+        choice('intro', 'Intro überspringen', SKIP),
+        line('Rückblick überspringen', null, select(opt('recap') || opt('intro'), SKIP, v => put('recap', v))),
+        choice('outro', 'Abspann überspringen', SKIP)),
       part('Musik', h('button', {className: 'set', onclick: () => Dj.open()}, h('span', {}, 'DJ', h('small', {}, 'Spielt aus deiner Sammlung und erzählt')), svg('fwd')), choice('fade', 'Überblenden', [[0, 'Aus'], [3, '3 Sekunden'], [6, '6 Sekunden'], [9, '9 Sekunden'], [12, '12 Sekunden']], 'Nie innerhalb eines Albums, dort geht es immer lückenlos weiter'),
         !!S.djOwnSeen && choice('djVoice', 'Stimme des DJs', [['own', 'Eigene Stimme (kostenlos)'], ['gemini', 'Google Gemini']], 'Die eigene Stimme kommt von deinem Server und spricht dann allein; hat er keine, übernimmt Gemini oder dein Gerät'),
         choice('djTells', 'DJ erzählt', DjLogic.TELLS.map((t, i) => [i, t]), 'Etwas über das Lied, während es beginnt. Dafür gehen Titel und Künstler an Wikipedia, mit Gemini-Schlüssel auch kurze Auszüge der Artikel an Google'),
         choice('gain', 'Gleiche Lautstärke', [['', 'Aus'], ['track', 'Jedes Lied'], ['album', 'Ganzes Album']], 'Laute Lieder werden leiser'),
         h('button', {className: 'set', onclick: soundPanel}, h('span', {}, 'Klang', h('small', {}, 'Equalizer mit fünf Reglern')), svg('fwd')),
+        Out.can() && h('button', {className: 'set', onclick: () => Out.panel()}, h('span', {}, 'Ausgabegerät', h('small', {}, 'Lautsprecher oder Kopfhörer für den Ton von Fire Free')), svg('fwd')),
         toggle('similar', 'Danach ähnliche Titel', 'Nach der Warteschlange läuft ein passender Mix weiter'),
         h('button', {className: 'set', onclick: () => enter('Gemini-Schlüssel', {note: 'Damit übersetzt Google Gemini Liedtexte und Untertitel, berät bei der Filmwahl, beantwortet Fragen zum Film macht den DJ gesprächiger und gibt ihm eine natürliche Stimme. Den kostenlosen Schlüssel gibt es bei aistudio.google.com. Gesendet werden je nach Funktion Liedzeilen, Untertitel, Titel, Künstler, Darsteller, Genres und dein Wunsch oder deine Frage; beim DJ, was du ihm sagst, die Genres und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, seine Sätze. Nie Serveradresse oder Anmeldung. Leer lassen schaltet es aus.', type: 'password', max: 200, empty: true}, k => { S.gemini = k.trim(); save(); route(); })}, h('span', {}, 'Gemini', h('small', {}, S.gemini ? 'An' : 'Aus, Liedtexte übersetzt Google')), svg('fwd')),
         line('Einschlaftimer', 'Hält Musik und Video nach dieser Zeit an', select(sleep.min, [[0, 'Aus'], [15, '15 Minuten'], [30, '30 Minuten'], [45, '45 Minuten'], [60, '1 Stunde'], [90, '1½ Stunden']], v => sleep(+v))),
@@ -369,7 +376,7 @@ const pages = {
         h('button', {className: 'set', onclick: quick}, h('span', {}, 'Quick Connect', h('small', {}, 'Ein anderes Gerät mit seinem Code anmelden')), svg('fwd')),
         admin && h('a', {className: 'set', href: '#/admin'}, h('span', {}, 'Server verwalten', h('small', {}, 'Bibliotheken, Benutzer, Plugins, Aufgaben')), svg('fwd'))),
       part('Zusatzdienst', h('button', {className: 'set', onclick: () => Ext.settings()}, h('span', {}, 'Adresse', h('small', {}, (S.ext || {})[S.server] || 'Automatisch: ' + Ext.base)), svg('fwd'))),
-      part('App', toggle('updates', 'Automatisch nach Updates suchen', 'Einmal am Tag bei GitHub'), h('button', {className: 'set', onclick: () => Update.check(true)}, h('span', {}, 'Jetzt nach Updates suchen', h('small', {}, 'Fire Free für ' + DEVICE + ' · Version ' + VERSION)), svg('fwd'))))];
+      part('App', Tray.can() && toggle('tray', 'Beim Schließen weiterlaufen', 'Die Musik spielt weiter, Fire Free sitzt neben der Uhr'), toggle('updates', 'Automatisch nach Updates suchen', 'Einmal am Tag bei GitHub'), h('button', {className: 'set', onclick: () => Update.check(true)}, h('span', {}, 'Jetzt nach Updates suchen', h('small', {}, 'Fire Free für ' + DEVICE + ' · Version ' + VERSION)), svg('fwd'))))];
   },
 
   async item(id) {
@@ -561,7 +568,19 @@ const Update = {
     this.bar.value = +m; if (+m >= 100) this.note.textContent = 'Wird installiert, Fire Free startet gleich neu …';
   },
 };
-if (shell) shell.addEventListener('message', e => { const m = String(e.data); if (!Connect.message(m)) Update.say(m); });
+/** Windows: closing the window only puts it away, the music goes on and a symbol sits beside the clock. */
+const Tray = {
+  can: () => !!shell && DEVICE === 'Windows',
+  send() { if (this.can()) shell.postMessage('tray\n' + (opt('tray') ? 1 : 0)); },
+  message(m) {
+    if (m === 'hidden') { if (Video.v) Video.v.pause(); Theme.stop(); }
+    else if (m === 'toggle') { if (Music.t) Music.toggle(); }
+    else if (m === 'next') { if (Music.t) Music.next(); }
+    else return false;
+    return true;
+  },
+};
+if (shell) shell.addEventListener('message', e => { const m = String(e.data); if (!Tray.message(m) && !Connect.message(m)) Update.say(m); });
 let turn = 0;
 async function route() {
   if (S.token && Films.user !== S.user) await Films.use();
@@ -634,13 +653,22 @@ addEventListener('keydown', e => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return;
   const v = Video.v, m = v || Music.a;
   if (e.ctrlKey && e.key === 'f' || e.key === '/') { e.preventDefault(); location.hash = '#/search'; return; }
-  if (e.key === ' ' && e.target.tagName !== 'BUTTON') { if (v) Video.toggle(); else if (Music.t) Music.toggle(); else return; }
+  if (e.key === ' ' && e.target.tagName !== 'BUTTON') { if (v) { if (!e.repeat) Video.holdStart(); } else if (Music.t) Music.toggle(); else return; }
   else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowRight') Music.next(); else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowLeft') Music.back();
   else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') Video.back(); else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
   else if (e.key === '?') keys(); else if (v && e.key === 'n') Video.playNext(); else if (v && (e.key === '<' || e.key === '>')) Video.faster(e.key === '>' ? 1 : -1); else if (v && e.key === 'p') Video.pip(); else if (v && e.key === 'i') Video.stats();
+  else if (v && e.key === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) Video.toggleSubs();
   else if (v && e.key === 'f') full(); else if (e.key === 'm') { const q = !m.muted; for (const x of [...Music.els, Music.air, Karaoke.a, v]) if (x) x.muted = q; }
   else if (!v && Music.t && !e.ctrlKey && (e.key === '+' || e.key === '-')) Music.nudge(e.key === '+' ? .05 : -.05); else if (!v && Music.t && !e.ctrlKey && e.key === 's') Music.mix(); else if (!v && Music.t && !e.ctrlKey && e.key === 'r') Music.repeat();
   else if (e.key === 'Escape') { if (v) { if (!document.fullscreenElement) Video.close(); } else if (!document.getElementById('now').hidden) Music.open(false); else if (arrowed && location.hash.length > 2 && location.hash !== '#/home') history.back(); else return; } else return;
   if (v) Video.wake();
   e.preventDefault();
 });
+// short press of the space bar: pause; held: double speed
+addEventListener('keyup', e => {
+  if (e.key !== ' ' || !Video.holding) return;
+  const tap = !Video.held;
+  Video.holdEnd(); Video.held = false;
+  if (tap && Video.v) Video.toggle();
+});
+addEventListener('blur', () => Video.holdEnd());

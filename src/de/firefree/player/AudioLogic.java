@@ -718,7 +718,48 @@ final class AudioLogic {
         }
     }
 
+    // ------------------------------------------------------------------ "Lieder": all songs, sorted and filtered
+    static final String[] SONG_SORTS = {"Titel", "Künstler", "Album", "Jahr", "Gehört", "Dauer", "Zuletzt hinzugefügt"};
+    private static final String[] SONG_BY = {"SortName", "AlbumArtist,Album,ParentIndexNumber,IndexNumber", "Album,ParentIndexNumber,IndexNumber",
+            "ProductionYear", "PlayCount", "Runtime", "DateCreated"};
+    static final String[] SONG_ONLY = {"Alle Lieder", "Favoriten", "Noch nie gehört", "Schon gehört"};
+    private static final String[] ONLY_FILTER = {"", "IsFavorite", "IsUnplayed", "IsPlayed"};
+
+    /** Direction a sort starts with: newest and most played first. */
+    static boolean songDown(int sort) { return sort == 3 || sort == 4 || sort == 6; }
+
+    /** Sort and filter part of the query; decade is its first year (0 = all), genre "" = all. */
+    static String songQuery(int sort, boolean down, int only, int decade, String genre, boolean random) {
+        StringBuilder q = new StringBuilder("&SortBy=").append(random ? "Random" : SONG_BY[sort] + (sort == 0 ? "" : ",SortName"))
+                .append("&SortOrder=").append(down ? "Descending" : "Ascending");
+        if (only > 0) q.append("&Filters=").append(ONLY_FILTER[only]);
+        if (!genre.isEmpty()) try { q.append("&Genres=").append(java.net.URLEncoder.encode(genre, "UTF-8").replace("+", "%20")); }
+        catch (java.io.UnsupportedEncodingException e) { throw new AssertionError(e); }
+        for (int i = 0; decade > 0 && i < 10; i++) q.append(i == 0 ? "&Years=" : ",").append(decade + i);
+        return q.toString();
+    }
+
+    /** The ids that are not in `have`, in their order (adding to a playlist). */
+    static List<String> notIn(List<String> ids, java.util.Collection<String> have) {
+        java.util.Set<String> set = new java.util.HashSet<>(have);
+        List<String> out = new ArrayList<>();
+        for (String id : ids) if (!set.contains(id)) out.add(id);
+        return out;
+    }
+
+    /** Heading of the question when songs are already in the playlist. */
+    static String dupLine(int dup, int total) {
+        return total == 1 ? "Das Lied ist schon drin" : dup == total ? "Alle " + total + " Lieder sind schon drin"
+                : dup + " von " + total + " Liedern " + (dup == 1 ? "ist" : "sind") + " schon drin";
+    }
+
     public static void main(String[] x) {
+        assert dupLine(1, 1).equals("Das Lied ist schon drin") && dupLine(3, 3).startsWith("Alle 3") && dupLine(1, 5).equals("1 von 5 Liedern ist schon drin");
+        assert songQuery(0, false, 0, 0, "", false).equals("&SortBy=SortName&SortOrder=Ascending");
+        assert songQuery(3, true, 1, 1990, "R&B Soul", false).equals("&SortBy=ProductionYear,SortName&SortOrder=Descending&Filters=IsFavorite&Genres=R%26B%20Soul&Years=1990,1991,1992,1993,1994,1995,1996,1997,1998,1999");
+        assert songQuery(6, true, 0, 0, "", true).startsWith("&SortBy=Random&") && songDown(6) && !songDown(0);
+        assert SONG_SORTS.length == SONG_BY.length && SONG_ONLY.length == ONLY_FILTER.length;
+        assert notIn(java.util.Arrays.asList("a", "b", "c", "b"), java.util.Arrays.asList("b", "x")).equals(java.util.Arrays.asList("a", "c"));
         float[] sm = new float[9];
         smooth(new float[] {2, 2, 2}, 4, sm);
         for (float v : sm) assert Math.abs(v - 2) < 1e-5; // weights add up to 1

@@ -142,18 +142,39 @@ final class PhoneTrackMenu {
                 for (org.json.JSONObject o : list) {
                     final String id = o.optString("Id"), name = o.optString("Name");
                     int n = o.optInt("ChildCount");
-                    s.row(PhoneNowIcon.QUEUE, name, n + " Titel", () -> IO.execute(() -> {
-                        try {
-                            MusicApi api = new MusicApi(a.jf);
-                            api.addToPlaylist(id, ids);
-                            api.dc().remove(api.pageKey(PhoneAlbum.PLAYLIST, id)); // the playlist page shows the new track at once
-                            a.runOnUiThread(() -> say(a, "Zu \u201e" + name + "\u201c hinzugefügt")); }
-                        catch (Exception e) { a.runOnUiThread(() -> say(a, "Hinzufügen hat nicht geklappt.")); }
-                    }));
+                    s.row(PhoneNowIcon.QUEUE, name, n + " Titel", () -> addTo(a, id, name, ids));
                 }
                 s.show();
             });
         });
+    }
+
+    /** Adds to a playlist; asks first when songs are already in it. */
+    private static void addTo(PhoneActivity a, String id, String name, java.util.List<String> ids) {
+        IO.execute(() -> {
+            try {
+                java.util.List<String> fresh = AudioLogic.notIn(ids, new MusicApi(a.jf).playlistIds(id));
+                int dup = ids.size() - fresh.size();
+                if (dup == 0) { add(a, id, name, ids); return; }
+                a.runOnUiThread(() -> {
+                    PhoneSheet s = PhoneSheet.of(a).header(null, AudioLogic.dupLine(dup, ids.size()), name);
+                    if (!fresh.isEmpty()) s.row(PhoneNowIcon.PLUS, "Überspringen", null, () -> IO.execute(() -> add(a, id, name, fresh)));
+                    s.row(PhoneNowIcon.QUEUE, "Trotzdem hinzufügen", null, () -> IO.execute(() -> add(a, id, name, ids)));
+                    s.row(PhoneNowIcon.CLOSE, "Abbrechen", null, () -> {});
+                    s.show();
+                });
+            } catch (Exception e) { a.runOnUiThread(() -> say(a, "Hinzufügen hat nicht geklappt.")); }
+        });
+    }
+
+    /** Off the main thread. */
+    private static void add(PhoneActivity a, String id, String name, java.util.List<String> ids) {
+        try {
+            MusicApi api = new MusicApi(a.jf);
+            api.addToPlaylist(id, ids);
+            api.dc().remove(api.pageKey(PhoneAlbum.PLAYLIST, id)); // the playlist page shows the new track at once
+            a.runOnUiThread(() -> say(a, "Zu \u201e" + name + "\u201c hinzugefügt"));
+        } catch (Exception e) { a.runOnUiThread(() -> say(a, "Hinzufügen hat nicht geklappt.")); }
     }
 
     private static void showRadioSongs(PhoneActivity a, Runnable beforeNav) {

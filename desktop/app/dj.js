@@ -3,7 +3,7 @@
 const Voice = {
   NAME: 'Laomedeia', STYLE: 'confident, charismatic radio host, clear full voice, slightly low pitch, lively and upbeat pace, a little playful', MODELS: ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'],
   made: new Map(), uncut: 0, line: Promise.resolve(), ctx: null, source: null,
-  audio() { if (!this.ctx) { this.ctx = new AudioContext(); this.ear = this.ctx.createAnalyser(); this.ear.fftSize = 1024; this.ear.connect(this.ctx.destination); } this.ctx.resume(); return this.ctx; },
+  audio() { if (!this.ctx) { this.ctx = new AudioContext(); this.ear = this.ctx.createAnalyser(); this.ear.fftSize = 1024; this.ear.connect(this.ctx.destination); Out.apply(this.ctx); } this.ctx.resume(); return this.ctx; },
   // which model may not be asked before when, kept over a restart: a used up day must not be tried again
   mark: () => [...S.gemini].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 7), // tells one key from another, says nothing about it
   holds() { const h = Taste.read('voice-holds', {}), key = this.mark(); return h.key === key ? h : {key}; },

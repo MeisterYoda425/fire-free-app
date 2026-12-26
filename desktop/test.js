@@ -375,3 +375,16 @@ console.log('logic ok');
   const c = new AbortController(); setTimeout(() => c.abort(), 5); await assert.rejects(L.firstGood([after(100, 'e')], 1, c.signal), /stopped/);
   console.log('quick gemini ok');
 })().catch(e => { console.error(e); process.exit(1); });
+
+// video: intro, recap and end credits; "ends at"; the file that a subtitle download brought
+assert.deepStrictEqual(L.partAction('Intro', 'button', 90, 3000, false), {do: 'skip', go: false});
+assert.deepStrictEqual(L.partAction('Recap', 'auto', 90, 3000, false), {do: 'skip', go: true});
+assert.deepStrictEqual(L.partAction('Outro', 'auto', 3000, 3000, true), {do: 'next', go: true});
+assert.deepStrictEqual(L.partAction('Outro', 'auto', 2800, 3000, true), {do: 'skip', go: true}); // a scene after the credits
+assert.strictEqual(L.partAction('Outro', 'button', 3000, 3000, false), null);
+assert.strictEqual(L.partAction('Outro', 'off', 3000, 3000, true), null);
+assert.strictEqual(L.endsAt(new Date(2026, 0, 1, 22, 0).getTime(), 3600, 1.5), '22:40');
+const stm = (Type, Index, o) => ({Type, Index, ...o}), old = [stm('Audio', 1, {DisplayTitle: 'DE'}), stm('Subtitle', 2, {IsExternal: true, Path: '/a.srt'})];
+assert.deepStrictEqual(L.newSub(old, [stm('Subtitle', 0, {IsExternal: true, Path: '/b.srt'}), stm('Subtitle', 3, {IsExternal: true, Path: '/a.srt'}), stm('Audio', 2, {DisplayTitle: 'DE'})], 1), {sub: 0, audio: 2});
+assert.strictEqual(L.newSub(old, old, 1), null);
+console.log('video parts ok');

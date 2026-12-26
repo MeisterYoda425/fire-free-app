@@ -36,10 +36,14 @@ static class Setup {
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, int message, IntPtr a, IntPtr b);
+
     /** The installed app locks its files while it runs. */
     static void Close() {
         foreach (var p in Process.GetProcessesByName("FireFree")) try {
             if (!string.Equals(p.MainModule.FileName, Exe, StringComparison.OrdinalIgnoreCase)) continue;
+            PostMessage((IntPtr)0xFFFF, RegisterWindowMessage("FireFree.Quit"), IntPtr.Zero, IntPtr.Zero); // also ends one that sits beside the clock
             p.CloseMainWindow();
             if (!p.WaitForExit(5000)) throw new IOException("Fire Free läuft noch. Bitte schließe es und versuche es noch einmal.");
         } catch (InvalidOperationException) { /* just ended */ } catch (System.ComponentModel.Win32Exception) { /* another user's */ }

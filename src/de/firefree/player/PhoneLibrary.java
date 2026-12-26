@@ -225,7 +225,7 @@ final class PhoneLibrary extends Screen {
 
     /** Stored answer first (same keys as the Musik tab), then the server when it is not fresh. */
     private void loadMusic(final int kind) {
-        final String key = kind == PhoneAlbum.PLAYLIST ? "m_lists" : kind == PhoneAlbum.ALBUM ? "m_albums" : "m_artists";
+        final String key = kind == PhoneAlbum.PLAYLIST ? "m_lists" : kind == PhoneAlbum.ALBUM ? "m_albums2" : "m_artists";
         final DataCache.Fetch f = kind == PhoneAlbum.PLAYLIST ? () -> PhoneMusic.pack(PhoneMusic.withCovers(api, api.playlists(PhoneMusic.LISTS_MAX)))
                 : kind == PhoneAlbum.ALBUM ? api::allAlbumsJson : api::allArtistsJson;
         io.execute(() -> api.dc().swr(api.key("m", key), key, kind == PhoneAlbum.PLAYLIST ? 2 * 60_000 : 10 * 60_000, f, new DataCache.Sink() {

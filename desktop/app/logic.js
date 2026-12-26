@@ -696,6 +696,26 @@ const Logic = (() => {
     next();
   });
 
-  return {bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
+  /** What to offer inside a skippable part: 'skip' (to its end), 'next' (the next episode) or null; `go` = do it unasked. `end`, `d`: seconds. */
+  function partAction(type, mode, end, d, next) {
+    if (mode === 'off') return null;
+    const go = mode === 'auto';
+    if (type === 'Intro' || type === 'Recap') return {do: 'skip', go};
+    if (type !== 'Outro') return null;
+    if (d - end > 10) return {do: 'skip', go}; // a scene after the credits
+    return next ? {do: 'next', go} : null;
+  }
+  /** "22:41": when the rest (seconds) is over at this speed. */
+  const endsAt = (now, left, rate) => { const t = new Date(now + Math.max(0, left) / (rate || 1) * 1000); return [t.getHours(), t.getMinutes()].map(n => String(n).padStart(2, '0')).join(':'); };
+  /** After a subtitle download: index of the new file and of the same sound track in the fresh list; null while it is not there. */
+  function newSub(before, after, audio) {
+    const key = s => s.Path || [s.DisplayTitle, s.Codec].join(), had = before.filter(s => s.Type === 'Subtitle' && s.IsExternal).map(key);
+    const s = after.filter(s => s.Type === 'Subtitle' && s.IsExternal).find(s => { const k = had.indexOf(key(s)); if (k < 0) return true; had.splice(k, 1); });
+    if (!s) return null;
+    const a = before.find(x => x.Type === 'Audio' && x.Index === audio), same = a && after.find(x => x.Type === 'Audio' && x.DisplayTitle === a.DisplayTitle && x.Language === a.Language);
+    return {sub: s.Index, audio: same ? same.Index : undefined};
+  }
+
+  return {partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

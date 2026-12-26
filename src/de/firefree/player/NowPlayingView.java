@@ -320,6 +320,11 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         final int pos = ap.q.upcoming().indexOf(itemIdx);
         if (!current && pos > 0) ex.add(new Overlays.Row("An den Anfang der Warteschlange", null, () -> ap.move(pos, 0)));
         if (!current && pos >= 0) ex.add(new Overlays.Row("Aus Warteschlange entfernen", null, () -> ap.remove(itemIdx)));
+        if (ap.q.inOrder().stream().anyMatch(x -> !x.isExternal())) ex.add(new Overlays.Row("Warteschlange als Playlist speichern", null, () -> {
+            List<String> ids = new ArrayList<>();
+            for (AudioPlayer.Track x : ap.q.inOrder()) if (!x.isExternal()) ids.add(x.id());
+            AlbumView.pickPlaylist(act, jf, host.nav(), ids);
+        }));
         AlbumView.trackMenu(act, jf, host, t, ex, onClose);
     }
 

@@ -449,7 +449,7 @@ final class AlbumView extends FrameLayout {
         if (albumId != null && !albumId.isEmpty()) rows.add(new Overlays.Row("Zum Album", null, () -> open(act, jf, host, ALBUM, albumId, beforeNav)));
         if (artistId != null) rows.add(new Overlays.Row("Zum Künstler", null, () -> open(act, jf, host, ARTIST, artistId, beforeNav)));
         rows.add(new Overlays.Row(PhoneFav.is(t) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> PhoneFav.toggle(act, jf, t)));
-        rows.add(new Overlays.Row("Zur Playlist hinzufügen", null, () -> pickPlaylist(act, jf, nav, t)));
+        rows.add(new Overlays.Row("Zur Playlist hinzufügen", null, () -> pickPlaylist(act, jf, nav, java.util.Collections.singletonList(t.id()))));
         rows.add(new Overlays.Row("Radio starten", null, () -> radio(act, jf, ap, t)));
         nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
     }
@@ -478,7 +478,7 @@ final class AlbumView extends FrameLayout {
         }, "ff-menu").start();
     }
 
-    private static void pickPlaylist(Activity act, Jf jf, Nav nav, AudioPlayer.Track t) {
+    static void pickPlaylist(Activity act, Jf jf, Nav nav, List<String> ids) {
         new Thread(() -> {
             List<JSONObject> pl;
             try { pl = new MusicApi(jf).playlists(300); } catch (Exception e) { act.runOnUiThread(() -> say(act, "Keine Verbindung zum Server.")); return; }
@@ -486,22 +486,45 @@ final class AlbumView extends FrameLayout {
                 if (act.isDestroyed()) return;
                 List<Overlays.Row> rows = new ArrayList<>();
                 rows.add(Overlays.Row.head("Zur Playlist hinzufügen"));
-                rows.add(new Overlays.Row("Neue Playlist", "+", () -> newPlaylist(act, jf, java.util.Collections.singletonList(t.id()), null)));
+                rows.add(new Overlays.Row("Neue Playlist", "+", () -> newPlaylist(act, jf, ids, null)));
                 if (pl.isEmpty()) rows.add(new Overlays.Row("Keine Playlist vorhanden", null, null));
                 for (JSONObject o : pl) {
                     final String id = o.optString("Id"), name = o.optString("Name");
-                    rows.add(new Overlays.Row(name, o.optInt("ChildCount") + "", () -> new Thread(() -> {
-                        try {
-                            MusicApi api = new MusicApi(jf);
-                            api.addToPlaylist(id, java.util.Collections.singletonList(t.id()));
-                            api.dc().remove(api.pageKey(PLAYLIST, id));
-                            act.runOnUiThread(() -> say(act, "Zu \u201e" + name + "\u201c hinzugefügt"));
-                        } catch (Exception e) { act.runOnUiThread(() -> say(act, "Hinzufügen hat nicht geklappt.")); }
-                    }, "ff-menu").start()));
+                    rows.add(new Overlays.Row(name, o.optInt("ChildCount") + "", () -> addTo(act, jf, nav, id, name, ids)));
                 }
                 nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
             });
         }, "ff-menu").start();
+    }
+
+    /** Adds to a playlist; asks first when songs are already in it. */
+    private static void addTo(Activity act, Jf jf, Nav nav, String id, String name, List<String> ids) {
+        new Thread(() -> {
+            try {
+                List<String> fresh = AudioLogic.notIn(ids, new MusicApi(jf).playlistIds(id));
+                int dup = ids.size() - fresh.size();
+                if (dup == 0) { add(act, jf, id, name, ids); return; }
+                act.runOnUiThread(() -> {
+                    if (act.isDestroyed()) return;
+                    List<Overlays.Row> rows = new ArrayList<>();
+                    rows.add(Overlays.Row.head(AudioLogic.dupLine(dup, ids.size())));
+                    if (!fresh.isEmpty()) rows.add(new Overlays.Row("Überspringen", null, () -> new Thread(() -> add(act, jf, id, name, fresh), "ff-menu").start()));
+                    rows.add(new Overlays.Row("Trotzdem hinzufügen", null, () -> new Thread(() -> add(act, jf, id, name, ids), "ff-menu").start()));
+                    rows.add(new Overlays.Row("Abbrechen", null, () -> {}));
+                    nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, Dim.EDGE, Dim.U88, Dim.MENU_MAX_H));
+                });
+            } catch (Exception e) { act.runOnUiThread(() -> say(act, "Hinzufügen hat nicht geklappt.")); }
+        }, "ff-menu").start();
+    }
+
+    /** Off the main thread. */
+    private static void add(Activity act, Jf jf, String id, String name, List<String> ids) {
+        try {
+            MusicApi api = new MusicApi(jf);
+            api.addToPlaylist(id, ids);
+            api.dc().remove(api.pageKey(PLAYLIST, id));
+            act.runOnUiThread(() -> say(act, "Zu \u201e" + name + "\u201c hinzugefügt"));
+        } catch (Exception e) { act.runOnUiThread(() -> say(act, "Hinzufügen hat nicht geklappt.")); }
     }
 
     /** Asks for a name and creates a playlist with the tracks (ids may be empty); `done` runs on the main thread afterwards. */

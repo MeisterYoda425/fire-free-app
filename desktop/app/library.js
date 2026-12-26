@@ -217,6 +217,7 @@ const Remote = {
 const Songs = {
   COLS: {Titel: ['tt', 'SortName'], Künstler: ['al', 'AlbumArtist,Album,ParentIndexNumber,IndexNumber'], Album: ['al', 'Album,ParentIndexNumber,IndexNumber'], Jahr: ['yr', 'ProductionYear'], Gehört: ['pl', 'PlayCount'], Dauer: ['time', 'Runtime'], Neu: ['', 'DateCreated']},
   term: '', genre: '', only: '', years: '', lib: '', sort: 'Titel', down: false, // kept while the app runs
+  CHOICE: ['Album', 'Jahr', 'Gehört', 'Dauer'], // the columns that can be put away
   query() {
     const y = +this.years, order = this.COLS[this.sort][1] + (this.sort === 'Titel' ? '' : ',SortName');
     return `sortBy=${order}&sortOrder=${this.down ? 'Descending' : 'Ascending'}` + (this.term && '&searchTerm=' + q(this.term)) + (this.genre && '&genres=' + q(this.genre)) + (this.only && '&filters=' + this.only) + (y ? '&years=' + Array.from({length: 10}, (_, k) => y + k) : '');
@@ -243,6 +244,11 @@ async function songPage(scope) {
     return row;
   };
   const eye = new IntersectionObserver(e => e.some(x => x.isIntersecting) && more(), {rootMargin: '800px'});
+  const hide = () => { for (const e of [top, body]) for (const c of Songs.CHOICE) e.classList.toggle('no-' + Songs.COLS[c][0], (S.colsOff || []).includes(c)); };
+  const columns = () => panel('Spalten', h('div', {className: 'rows'}, ...Songs.CHOICE.map(c => {
+    const box = h('input', {type: 'checkbox', className: 'switch', checked: !(S.colsOff || []).includes(c), onchange: () => { S.colsOff = Songs.CHOICE.filter(x => x === c ? !box.checked : (S.colsOff || []).includes(x)); save(); hide(); if (!box.checked && Songs.sort === c) by('Titel', false); }});
+    return h('label', {className: 'set'}, h('span', {}, c), box); // `line` is a song row here
+  })));
   const start = () => {
     run++; busy = null; l = []; count.textContent = ''; eye.disconnect();
     top.replaceChildren(...['Titel', 'Album', 'Jahr', 'Gehört', 'Dauer'].map(c => h('button', {className: Songs.COLS[c][0], ariaPressed: String(Songs.sort === c), onclick: () => by(c, Songs.sort === c ? !Songs.down : c === 'Jahr' || c === 'Gehört')}, c, Songs.sort === c && (Songs.down ? ' ↓' : ' ↑'))));
@@ -258,10 +264,11 @@ async function songPage(scope) {
   const whole = mix => async () => { const a = await songs(Songs.query() + '&limit=1000', where()).catch(() => null); a && a.length ? Music.start(a, 0, mix) : toast(a ? 'Keine Lieder gefunden.' : 'Der Server antwortet nicht.'); };
   const now = new Date().getFullYear(), tens = Array.from({length: Math.floor(now / 10) - 194}, (_, k) => String(Math.floor(now / 10) * 10 - k * 10));
   let wait = 0;
+  hide();
   const find = h('input', {className: 'field', type: 'search', value: Songs.term, placeholder: 'In Liedern suchen', ariaLabel: 'In Liedern suchen', oninput: () => { clearTimeout(wait); wait = setTimeout(() => { Songs.term = find.value.trim(); start(); }, 300); }});
   start();
   return [h('div', {className: 'head song-filter'}, pill('Abspielen', whole(false), true, 'play'), pill('Zufall', whole(true), null, 'shuffle'), find, count), h('div', {className: 'head'}, pick('genre', 'Genre', [['', 'Alle Genres'], ...genres.map(g => [g.Name, g.Name])]), pick('years', 'Jahrzehnt', [['', 'Alle Jahre'], ...tens.map(t => [t, t + 'er'])]),
-    pick('only', 'Auswahl', [['', 'Alle Lieder'], ['IsFavorite', 'Favoriten'], ['IsUnplayed', 'Noch nie gehört'], ['IsPlayed', 'Schon gehört']]), scope && pick('lib', 'Bibliothek', [['', 'Alle Lieder'], ['album', 'Nur Alben']]), pill('Zuletzt hinzugefügt', () => by('Neu', true)), pill('Nach Künstler', () => by('Künstler', false))), top, body];
+    pick('only', 'Auswahl', [['', 'Alle Lieder'], ['IsFavorite', 'Favoriten'], ['IsUnplayed', 'Noch nie gehört'], ['IsPlayed', 'Schon gehört']]), scope && pick('lib', 'Bibliothek', [['', 'Alle Lieder'], ['album', 'Nur Alben']]), pill('Zuletzt hinzugefügt', () => by('Neu', true)), pill('Nach Künstler', () => by('Künstler', false)), pill('Spalten', columns)), top, body];
 }
 
 // ------------------------------------------------------------------ several songs at once: Ctrl or Shift and a click

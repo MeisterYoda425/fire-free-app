@@ -161,6 +161,7 @@ const Music = {
     this.eye = c.createAnalyser(); this.eye.fftSize = 2048; this.eye.smoothingTimeConstant = 0;
     [pre, ...this.bands, this.eye, c.destination].reduce((x, y) => (x.connect(y), y));
     for (const e of [...this.els, Karaoke.a]) c.createMediaElementSource(e).connect(pre);
+    Out.apply(c);
   },
   eq(g) {
     S.eq = g.some(Boolean) ? g : null; save();
@@ -352,12 +353,32 @@ function visual() {
   return c;
 }
 function soundPanel() {
-  const g = [...(S.eq || EQ.Aus)], names = Object.keys(EQ), now = () => names.find(n => EQ[n].every((x, k) => x === g[k])) || 'Eigener';
-  const pick = select(now(), [...names, 'Eigener'].map(n => [n, n]), n => { if (EQ[n]) { EQ[n].forEach((x, k) => { g[k] = x; bars[k].value = x; fillBar(bars[k]); }); Music.eq([...g]); } });
-  const bars = g.map((x, k) => h('input', {type: 'range', min: -9, max: 9, step: 1, value: x, ariaLabel: BANDS[k] + ' Hertz', oninput: () => { g[k] = +bars[k].value; fillBar(bars[k]); pick.value = now(); Music.eq([...g]); }}));
+  const g = [...(S.eq || EQ.Aus)], own = S.eqOwn || [], all = [...own, ...Object.entries(EQ)], now = () => (all.find(([, v]) => v.every((x, k) => x === g[k])) || ['Eigener'])[0]; // own ones: [name, bands]
+  const pick = select(now(), [...Object.keys(EQ), ...own.map(x => x[0]), 'Eigener'].map(n => [n, n]), n => { const v = (all.find(x => x[0] === n) || [])[1]; if (v) { v.forEach((x, k) => { g[k] = x; bars[k].value = x; fillBar(bars[k]); }); Music.eq([...g]); } mine(); });
+  const bars = g.map((x, k) => h('input', {type: 'range', min: -9, max: 9, step: 1, value: x, ariaLabel: BANDS[k] + ' Hertz', oninput: () => { g[k] = +bars[k].value; fillBar(bars[k]); pick.value = now(); mine(); Music.eq([...g]); }}));
   bars.forEach(fillBar);
-  panel('Klang', h('div', {className: 'rows'}, line('Voreinstellung', '', pick), ...bars.map((b, k) => line(BANDS[k] < 1000 ? BANDS[k] + ' Hz' : BANDS[k] / 1000 + ' kHz', '', b))));
+  const keep = l => { S.eqOwn = l; save(); d.close(); soundPanel(); }, others = n => (S.eqOwn || []).filter(x => x[0] !== n);
+  const save_ = pill('Speichern', () => enter('Name der Vorgabe', {max: 30, check: n => Object.hasOwn(EQ, n) || n === 'Eigener' ? 'Den Namen gibt es schon.' : ''}, n => keep([...others(n), [n, [...g]]])));
+  const drop = pill('Löschen', () => keep(others(pick.value))), mine = () => { drop.hidden = !own.some(x => x[0] === pick.value); };
+  mine();
+  const d = panel('Klang', h('div', {className: 'rows'}, line('Voreinstellung', '', pick), ...bars.map((b, k) => line(BANDS[k] < 1000 ? BANDS[k] + ' Hz' : BANDS[k] / 1000 + ' kHz', '', b))), h('div', {className: 'head'}, drop, save_));
 }
+
+// ------------------------------------------------------------------ output device; '' = the computer's standard one. Needs a secure context (the shell marks the app as one)
+const Out = {
+  can: () => !!navigator.mediaDevices && 'setSinkId' in HTMLMediaElement.prototype,
+  apply(x) { const id = S.out || ''; if (x && x.setSinkId && (x.sinkId || '') !== id) x.setSinkId(id).catch(() => {}); }, // a device that is gone: stays on the standard one
+  set(id) { S.out = id; save(); for (const x of [...Music.els, Music.air, Karaoke.a, Music.ctx, Voice.ctx, Video.ac, Video.v]) this.apply(x); },
+  async panel() {
+    try { (await navigator.mediaDevices.getUserMedia({audio: true})).getTracks().forEach(t => t.stop()); } catch {} // the devices have names only with this permission
+    const l = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'audiooutput' && x.deviceId && x.label && !['default', 'communications'].includes(x.deviceId));
+    if (!l.length) return toast('Die Geräte lassen sich nicht auflisten.');
+    menu('Ausgabegerät', '', [['', 'Standard des Computers'], ...l.map(x => [x.deviceId, x.label])].map(([id, t]) => [t, () => this.set(id), id === (S.out || '') && 'ok']));
+  },
+};
+// every other sound (title music, trailers, the DJ's clips) takes the same way out
+const playSound = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function () { Out.apply(this); return playSound.call(this); };
 
 // ------------------------------------------------------------------ translation: the user's own Gemini key first, else Google; the lines of the song leave the device, for Gemini also title and artist
 async function translate(lines, song) {

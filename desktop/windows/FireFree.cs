@@ -30,8 +30,14 @@ static class Program {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, int message, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+    public static readonly int Show = RegisterWindowMessage("FireFree.Show"), Quit = RegisterWindowMessage("FireFree.Quit");
 
     static void Front() {
+        AllowSetForegroundWindow(-1);
+        PostMessage((IntPtr)0xFFFF, Show, IntPtr.Zero, IntPtr.Zero); // a window that is put away beside the clock has no handle to be found by
         Process me = Process.GetCurrentProcess();
         foreach (Process p in Process.GetProcessesByName(me.ProcessName)) {
             if (p.Id == me.Id || p.SessionId != me.SessionId || p.MainWindowHandle == IntPtr.Zero) continue;
@@ -47,6 +53,44 @@ sealed class Window : Form {
     readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
     FormWindowState before;
     bool Full { get { return FormBorderStyle == FormBorderStyle.None; } }
+    bool keep, quit; // setting "keep running when closed"; a real end was asked for
+    NotifyIcon tray;
+
+    void Away() {
+        if (tray == null) {
+            var m = new ContextMenuStrip();
+            m.Items.Add("Öffnen", null, (s, e) => Back());
+            m.Items.Add("Abspielen oder Pause", null, (s, e) => Tell("toggle"));
+            m.Items.Add("Nächstes Lied", null, (s, e) => Tell("next"));
+            m.Items.Add("Beenden", null, (s, e) => { quit = true; Close(); });
+            tray = new NotifyIcon { Icon = Icon, Text = "Fire Free", ContextMenuStrip = m };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Back(); };
+        }
+        tray.Visible = true;
+        Hide();
+        Tell("hidden");
+    }
+
+    void Back() {
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        if (tray != null) tray.Visible = false;
+        web.Focus();
+    }
+
+    void Tell(string what) { if (web.CoreWebView2 != null) web.CoreWebView2.PostWebMessageAsString(what); }
+
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+        // only the user's own close; Windows shutting down, the update and the installer end the app
+        if (keep && !quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Away(); }
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) {
+        if (tray != null) tray.Dispose();
+        base.OnFormClosed(e);
+    }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr w, int attribute, ref int value, int size);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -86,6 +130,8 @@ sealed class Window : Form {
 
     /** No title bar: the picture reaches the top edge. The other three borders stay, for resizing and the shadow. */
     protected override void WndProc(ref Message m) {
+        if (m.Msg == Program.Show) Back();
+        if (m.Msg == Program.Quit) { quit = true; Close(); return; }
         if (m.Msg != 0x83 || m.WParam == IntPtr.Zero || Full) { base.WndProc(ref m); return; } // WM_NCCALCSIZE
         int top = Marshal.ReadInt32(m.LParam, 4);
         base.WndProc(ref m);
@@ -107,6 +153,7 @@ sealed class Window : Form {
             web.Focus();
             foreach (int k in new[] {0x5B, 0x48, -0x48, -0x5B}) keybd_event((byte)Math.Abs(k), 0, (Math.Abs(k) == 0x5B ? 1 : 0) | (k < 0 ? 2 : 0), IntPtr.Zero);
         }
+        else if (a[0] == "tray" && a.Length == 2) keep = a[1] == "1";
         else if (what == "close") Close();
         else if (what == "update") Renew();
         else if (what == "min") WindowState = FormWindowState.Minimized;
@@ -256,7 +303,7 @@ sealed class Window : Form {
             using (var sha = SHA256.Create()) using (var f = File.OpenRead(file)) hash = BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "");
             if (!Regex.IsMatch(sums, "^" + hash + @"\s+\*?" + Regex.Escape(name) + @"\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline)) throw new Exception("Die Prüfsumme stimmt nicht.");
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/S /open") {UseShellExecute = false, WorkingDirectory = Path.GetTempPath()});
-            Close();
+            quit = true; Close();
         } catch (Exception x) { renewing = false; web.CoreWebView2.PostWebMessageAsString("!" + x.Message); }
     }
     bool renewing;
@@ -266,7 +313,8 @@ sealed class Window : Form {
     async System.Threading.Tasks.Task Start() {
         // the sign-in lives here, never next to the exe (that folder may be synced or shared)
         // a command from the phone may start sound before anyone has clicked
-        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+        // the app counts as a secure page although it is plain http: only then can the output device be chosen
+        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --unsafely-treat-insecure-origin-as-secure=http://" + Host);
         await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Data, options));
         CoreWebView2 c = web.CoreWebView2;
         c.SetVirtualHostNameToFolderMapping(Host, Path.Combine(Application.StartupPath, "app"), CoreWebView2HostResourceAccessKind.DenyCors);
@@ -277,6 +325,9 @@ sealed class Window : Form {
         c.Settings.IsPinchZoomEnabled = false;
         c.Settings.IsSwipeNavigationEnabled = false; // a swipe on the music bar or in the player means something else
         c.NavigationStarting += (s, e) => { if (new Uri(e.Uri).Host != Host) e.Cancel = true; }; // this window only ever shows the app
+        c.PermissionRequested += (s, e) => { // the names of the output devices come with the microphone permission; only for the app's own page
+            if (e.PermissionKind == CoreWebView2PermissionKind.Microphone && new Uri(e.Uri).Host == Host) e.State = CoreWebView2PermissionState.Allow;
+        };
         c.ContentLoading += (s, e) => { Unlink(); Mini(false); }; // a reloaded page asks again; not raised for #-changes
         c.WebMessageReceived += (s, e) => { if (new Uri(e.Source).Host != Host) return; string what = e.TryGetWebMessageAsString(); BeginInvoke((Action)(() => Page(what))); };
         c.NewWindowRequested += (s, e) => { // links to the outside (Jellyfin's own web page) belong in the normal browser

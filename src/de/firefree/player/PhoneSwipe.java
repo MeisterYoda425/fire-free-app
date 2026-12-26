@@ -32,7 +32,7 @@ final class PhoneSwipe {
         row.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    st[0] = e.getRawX(); st[1] = e.getRawY(); st[2] = edge(v, st[0]) ? -1 : 0; // -1: starts at the screen edge (system back gesture)
+                    st[0] = e.getRawX(); st[1] = e.getRawY(); st[2] = edge(v, st[0]) || row.isActivated() ? -1 : 0; // -1: starts at the screen edge (system back gesture)
                     v.animate().scaleX(.97f).scaleY(.97f).setDuration(80).start();
                     return false;
                 case MotionEvent.ACTION_MOVE: {

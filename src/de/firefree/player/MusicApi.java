@@ -79,7 +79,22 @@ final class MusicApi {
 
     /** All albums by name, fetched in pages of 200 and joined into one {"Items":[..]} document (the caller caches that raw JSON). */
     String allAlbumsJson() throws Exception {
-        return pages("/Items?" + u() + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName" + jf.musicScope() + LEAN);
+        return pages("/Items?" + u() + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName&Fields=DateCreated" + jf.musicScope() + LEAN);
+    }
+
+    /** One page of the "Lieder" list: {"Items":[..],"TotalRecordCount":n}. Without albumsOnly the playlist libraries count too. */
+    JSONObject songs(String query, boolean albumsOnly, int start, int limit) throws Exception {
+        return new JSONObject(jf.http("GET", "/Items?" + u() + "&IncludeItemTypes=Audio&Recursive=true" + TRACKS + query
+                + (albumsOnly ? jf.musicScope() : "") + "&StartIndex=" + start + "&Limit=" + limit, null));
+    }
+
+    List<JSONObject> genres() throws Exception { return list("/MusicGenres?" + u() + "&SortBy=SortName"); }
+
+    /** Item ids of everything in a playlist. */
+    List<String> playlistIds(String id) throws Exception {
+        List<String> ids = new ArrayList<>();
+        for (JSONObject o : list("/Playlists/" + id + "/Items?" + u() + "&EnableImages=false&EnableUserData=false")) ids.add(o.optString("Id"));
+        return ids;
     }
 
     String allArtistsJson() throws Exception {
