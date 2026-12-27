@@ -5,5 +5,6 @@ Promise.all([Offline.load(), Films.load()]).then(() => {
   swipe(document.getElementById('mini'), {left: () => Music.next(), right: () => Music.back(), up: () => Music.open(true)});
   swipe(document.getElementById('now'), {left: () => Music.next(), right: () => Music.back(), down: () => Music.open(false)});
   route();
+  setTimeout(() => Line.measure(), 3000); // known before the first film
   setTimeout(() => Update.check(), 5000);
 });

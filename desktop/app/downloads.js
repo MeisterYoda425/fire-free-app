@@ -70,7 +70,7 @@ const Films = {
   async fetch(job) {
     const {stop: {signal}, server, user} = job, id = job.item.Id, call = (path, o) => api(path, {...o, server, who: job.auth, signal}), item = await call(`/Items/${id}?userId=${user}`);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    const ask = (audio, sub) => call(`/Items/${id}/PlaybackInfo?userId=${user}`, {method: 'POST', body: {UserId: user, DeviceProfile: deviceProfile(), MaxStreamingBitrate: maxRate(), AudioStreamIndex: audio, SubtitleStreamIndex: sub,
+    const ask = (audio, sub) => call(`/Items/${id}/PlaybackInfo?userId=${user}`, {method: 'POST', body: {UserId: user, DeviceProfile: deviceProfile(false, true), MaxStreamingBitrate: maxRate(true), AudioStreamIndex: audio, SubtitleStreamIndex: sub,
       EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true}});
     let info = await ask(), src = info.MediaSources[0];
     const w = Logic.tracks(src.MediaStreams, {audio: opt('audio'), subs: opt('subs'), subLang: opt('subLang')}, src.DefaultAudioStreamIndex, src.DefaultSubtitleStreamIndex ?? -1);

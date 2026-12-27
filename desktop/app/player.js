@@ -2,6 +2,13 @@
 const TICKS = 1e7, MSE = window.MediaSource || window.ManagedMediaSource;
 const canMse = c => !!MSE && MSE.isTypeSupported(`video/mp4; codecs="${c}"`);
 
+/** Seconds buffered from the playhead on; -1 when the playhead itself has nothing. */
+function ahead(v) {
+  const b = v.buffered, t = v.currentTime;
+  for (let i = 0; i < b.length; i++) if (t >= b.start(i) - .3 && t < b.end(i)) return b.end(i) - t;
+  return -1;
+}
+
 // ------------------------------------------------------------------ HLS (fMP4) through Media Source: the token stays in the header
 class Hls {
   constructor(video, onError) { this.most = 40; this.v = video; this.onError = onError; this.stop = new AbortController(); this.next = 0; this.busy = false; }
@@ -42,12 +49,7 @@ class Hls {
 
   seek(t) { const i = this.segs.findIndex(s => t < s.end); this.next = i < 0 ? this.segs.length : i; this.fresh = true; }
 
-  /** Seconds buffered from the playhead on; -1 when the playhead itself has nothing. */
-  ahead() {
-    const b = this.v.buffered, t = this.v.currentTime;
-    for (let i = 0; i < b.length; i++) if (t >= b.start(i) - .3 && t < b.end(i)) return b.end(i) - t;
-    return -1;
-  }
+  ahead() { return ahead(this.v); }
 
   write(fn) {
     return new Promise((ok, no) => {
@@ -94,16 +96,40 @@ class Hls {
 
 // ------------------------------------------------------------------ what this machine can play
 const broken = new Set(); // codecs this machine claims to know but shows no picture for
-const maxRate = () => ({1080: 12e6, 720: 5e6, 480: 2e6}[opt('quality')] || 120e6);
-function deviceProfile(plain) {
+/** "Automatisch": how much the line to this server carries, measured like Jellyfin's own page does. No limit at home. */
+const Line = {
+  rate: 0, at: 0, of: '',
+  measure() {
+    if (opt('quality') !== -1 || !S.token) return Promise.resolve();
+    if (this.of !== S.server || Date.now() - this.at > 36e5) { this.of = S.server; this.at = Date.now(); this.rate = 0; this.job = this.test(S.server); }
+    return this.job;
+  },
+  async test(server) {
+    let best = 0;
+    try {
+      if ((await api('/System/Endpoint')).IsInNetwork) return;
+      for (const [size, enough] of [[5e5, 5e5], [1e6, 2e7], [3e6, 5e7]]) {
+        const t = performance.now(), n = (await (await fetch(`${server}/Playback/BitrateTest?Size=${size}`, {headers: {Authorization: auth()}, cache: 'no-store', signal: AbortSignal.timeout(5000)})).arrayBuffer()).byteLength;
+        const now = n * 8000 / (performance.now() - t); best = Math.max(best, now);
+        if (now < enough) break;
+      }
+    } catch {} // what was measured so far counts
+    if (best && this.of === server) this.rate = Math.max(5e5, Math.round(best * .7));
+  },
+};
+const maxRate = file => ({1080: 12e6, 720: 5e6, 480: 2e6}[opt('quality')] || !file && Line.rate || 120e6);
+/** `file`: for a download, which is kept as MP4. */
+function deviceProfile(plain, file) {
   const video = ['h264'];
   if (!plain && !broken.has('hevc') && canMse('hvc1.2.4.L153.B0')) video.push('hevc');
   if (!plain && !broken.has('av1') && canMse('av01.0.12M.10')) video.push('av1');
-  const wide = {1080: 1920, 720: 1280, 480: 854}[opt('quality')], rate = maxRate();
+  const wide = {1080: 1920, 720: 1280, 480: 854}[opt('quality')], rate = maxRate(file), can = t => !plain && !!document.createElement('video').canPlayType(t);
+  // MKV straight from the file: otherwise the server repacks it at every start and every jump
+  const mkv = !file && can('video/x-matroska'), sound = ['aac', 'mp3', 'opus', 'flac', ...(mkv ? [['ac3', 'ac-3'], ['eac3', 'ec-3']].filter(([n, c]) => !broken.has(n) && can(`video/mp4; codecs="${c}"`)).map(x => x[0]) : [])];
   const no = (Property, Value) => ({Condition: 'EqualsAny', Property, Value, IsRequired: false});
   return {
     MaxStreamingBitrate: rate, MaxStaticBitrate: rate,
-    DirectPlayProfiles: [{Type: 'Video', Container: 'mp4,m4v', VideoCodec: video.join(','), AudioCodec: 'aac,mp3,opus,flac'}],
+    DirectPlayProfiles: [{Type: 'Video', Container: mkv ? 'mp4,m4v,mkv' : 'mp4,m4v', VideoCodec: video.join(','), AudioCodec: sound.join(',')}],
     TranscodingProfiles: [{Type: 'Video', Protocol: 'hls', Container: 'mp4', Context: 'Streaming', VideoCodec: video.join(','), AudioCodec: 'aac', MaxAudioChannels: '6', MinSegments: 1, BreakOnNonKeyFrames: false}],
     CodecProfiles: [
       ...(wide ? [{Type: 'Video', Conditions: [{Condition: 'LessThanEqual', Property: 'Width', Value: String(wide), IsRequired: false}]}] : []),
@@ -146,11 +172,11 @@ function frames(id, trick) {
     draw(cv, m, k) { const c = k % per, sw = m.width / i.TileWidth, sh = sw * i.Height / i.Width; cv.height = Math.round(cv.width * i.Height / i.Width); cv.getContext('2d').drawImage(m, c % i.TileWidth * sw, Math.floor(c / i.TileWidth) * sh, sw, sh, 0, 0, cv.width, cv.height); cv.hidden = false; },
     /** One picture for a list, apart from the scrubbing. */
     async still(cv, t) { const k = Math.min(i.ThumbnailCount - 1, Math.floor(t * 1000 / i.Interval)), m = await sheet(Math.floor(k / per)); if (m && !closed) this.draw(cv, m, k); },
-    /** All sheets, from the current place outwards, one after the other. */
-    async all(from) {
+    /** All sheets, from the current place outwards, one after the other; only while the film has enough in reserve, they are up to 100 MB. */
+    async all(from, spare) {
       if (closed) return;
       const at = Math.floor(from() * 1000 / i.Interval / per);
-      for (const n of [...Array(Math.ceil(i.ThumbnailCount / per)).keys()].sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) { if (closed) return; await sheet(n); }
+      for (const n of [...Array(Math.ceil(i.ThumbnailCount / per)).keys()].sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) { while (!closed && !spare()) await new Promise(ok => setTimeout(ok, 2000)); if (closed) return; await sheet(n); }
     },
     /** Nobody is dragging any more: a sheet that comes later draws nothing. */
     rest() { clearTimeout(wait); want = -1; },
@@ -191,6 +217,8 @@ const Video = {
       this.kept = !!kept;
       if (kept) await Films.play(run, kept, at, sub, failed);
       else {
+      await Promise.race([Line.measure(), new Promise(ok => setTimeout(ok, 1500))]);
+      if (this.run !== run) return;
       const ask = () => api(`/Items/${item.Id}/PlaybackInfo?userId=${S.user}`, {method: 'POST', body: {UserId: S.user, DeviceProfile: deviceProfile(plain), StartTimeTicks: Math.round(at * TICKS), MaxStreamingBitrate: maxRate(),
         AudioStreamIndex: audio, SubtitleStreamIndex: sub, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true}});
       let info = await ask(), src = info.MediaSources && info.MediaSources[0];
@@ -198,12 +226,21 @@ const Video = {
       if (!src) throw new Error(info.ErrorCode || 'Keine Quelle');
       if (audio == null && sub == null) { // the languages from the settings
         const w = Logic.tracks(src.MediaStreams, {audio: opt('audio'), subs: opt('subs'), subLang: opt('subLang')}, src.DefaultAudioStreamIndex, src.DefaultSubtitleStreamIndex ?? -1);
-        if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) { audio = w.audio; sub = w.sub; info = await ask(); if (this.run !== run) return; src = info.MediaSources[0]; }
+        if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) {
+          audio = w.audio; sub = w.sub;
+          const text = sub < 0 || (src.MediaStreams.find(s => s.Index === sub) || {}).IsTextSubtitleStream;
+          if (src.TranscodingUrl || audio !== src.DefaultAudioStreamIndex || !text) { info = await ask(); if (this.run !== run) return; src = info.MediaSources[0]; } // the file as it is needs no second answer
+        }
       }
       this.src = src; this.session = info.PlaySessionId; this.audio = audio ?? src.DefaultAudioStreamIndex; this.sub = sub ?? src.DefaultSubtitleStreamIndex ?? -1;
       this.method = src.TranscodingUrl ? 'Transcode' : 'DirectPlay';
       this.tracks();
       v.onloadeddata = () => { if (v.videoWidth) return; broken.add((src.MediaStreams.find(s => s.Type === 'Video') || {}).Codec); failed(); }; // sound without a picture
+      const voice = src.MediaStreams.find(s => s.Index === this.audio);
+      if (!src.TranscodingUrl && voice && /^e?ac3$/.test(voice.Codec)) v.addEventListener('timeupdate', function heard() { // Dolby this machine only claims to know: a picture without sound
+        if (v.currentTime < at + 3) return;
+        v.removeEventListener('timeupdate', heard); if (v.webkitAudioDecodedByteCount === 0) { broken.add(voice.Codec); failed(); }
+      });
       if (src.TranscodingUrl) { this.hls = new Hls(v, failed); await this.hls.open(Logic.noKey(S.server + src.TranscodingUrl), at); }
       else { v.src = `${S.server}/Videos/${item.Id}/stream?static=true&mediaSourceId=${src.Id}`; v.onerror = () => failed(v.error); v.currentTime = at; }
       }
@@ -229,7 +266,8 @@ const Video = {
     if (this.run !== run) return;
     this.following = eps && eps.Items[1] || this.beside(1) || !eps && Films.after(it) || null;
     this.parts = seg && seg.Items || (Films.map.get(it.Id) || {}).skips || [];
-    this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0), 4000, this.frames); // the film itself first
+    // a file that plays directly reports its buffer only roughly; the browser stops loading when it has enough
+    this.nextB.hidden = !this.following; this.full = full; this.frames = frames(it.Id, full && full.Trickplay); if (this.frames) setTimeout(f => f.all(() => this.v ? this.v.currentTime : 0, () => { const v = this.v; if (!v) return false; if (!this.hls) return v.networkState === 1 && v.readyState === 4; const a = ahead(v); return a > 25 || a >= 0 && v.currentTime + a > v.duration - 1; }), 4000, this.frames); // the film itself first
     this.epsB.hidden = !it.SeriesId && !this.beside(1); setIcon(this.epsB, 'list', it.SeriesId ? 'Folgen' : 'Warteschlange'); this.prevB.hidden = !this.beside(-1);
     this.chapB.hidden = false; this.drawMarks();
     if (it.SeriesId && this.v.currentTime < 60 && !at(it)) { // back after weeks: what happened in the episode before

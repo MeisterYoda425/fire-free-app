@@ -288,7 +288,7 @@ console.log('logic ok');
   for (let kind = 0; kind < 6; kind++) for (let i = 0; i < 8; i++) assert(!/undefined|null/.test(D.announce(kind, [here, old], 2, day, of)));
   assert.deepEqual([D.told(0, 4), D.told(1, 7, 0), D.told(1, 7, .9), D.told(2, 6)], [[1, 2, 3], [3, 6], [2, 5], []]);
   const around = new Set();
-  for (let i = 0; i < 40; i++) { const t = D.framed('Es erschien 1984.', i % 2 ? here : old, day, of); assert(t.includes('Es erschien 1984.') && !/undefined|null/.test(t) && D.speakable(t) === t, t); around.add(t); }
+  for (let i = 0; i < 200; i++) { const t = D.framed('Es erschien 1984.', i % 2 ? here : old, day, of); assert(t.includes('Es erschien 1984.') && !/undefined|null/.test(t) && D.speakable(t) === t, t); around.add(t); }
   assert(around.size > 8);
   // how much the DJ asks: six an hour, forty a day, never more by pressing again
   let asks = [], sent = 0;
