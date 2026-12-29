@@ -212,6 +212,23 @@ final class MusicApi {
         return list("/Items?" + u() + "&AlbumArtistIds=" + artistId + "&IncludeItemTypes=MusicAlbum&Recursive=true" + jf.musicScope() + "&SortBy=ProductionYear,SortName&SortOrder=Descending,Ascending&Fields=ChildCount" + ART);
     }
 
+    /** The albums of others an artist can be heard on, from the artist's songs: the server's own answer to that has gaps. */
+    static List<JSONObject> guestAlbums(String artist, List<JSONObject> songs, List<JSONObject> own) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (JSONObject o : own) seen.add(o.optString("Id"));
+        List<JSONObject> out = new ArrayList<>();
+        for (JSONObject t : songs) {
+            String id = t.optString("AlbumId"), pic = t.optString("AlbumPrimaryImageTag");
+            if (id.isEmpty() || artist.equalsIgnoreCase(t.optString("AlbumArtist")) || !seen.add(id)) continue; // own ones missing from `own` come from a playlist store
+            try {
+                JSONObject al = new JSONObject().put("Id", id).put("Type", "MusicAlbum").put("Name", t.optString("Album")).put("AlbumArtist", t.optString("AlbumArtist"));
+                if (!pic.isEmpty()) al.put("ImageTags", new JSONObject().put("Primary", pic));
+                out.add(al);
+            } catch (org.json.JSONException ignored) {} // only thrown for a null key
+        }
+        return out;
+    }
+
     /** All tracks of an artist, page by page (no cut at a fixed count). */
     List<JSONObject> artistTracks(String artistId) throws Exception {
         return parse(pages("/Items?" + u() + "&ArtistIds=" + artistId + "&IncludeItemTypes=Audio&Recursive=true&SortBy=Album,ParentIndexNumber,IndexNumber,SortName" + TRACKS));

@@ -88,12 +88,12 @@ public final class AutoService extends MediaBrowserService {
                 boolean on = online(jf); // 2.5 s at most, the answer is kept for 15 s
                 if (ROOT.equals(parent)) {
                     if (!on) { // offline: only what is stored on the phone
-                        out.add(item("dl", "Heruntergeladen", downloadedCount() + " Songs", null, PLAYABLE));
+                        out.add(item("dl", "Heruntergeladen", downloadedCount() + " Lieder", null, PLAYABLE));
                         out.add(item("dl:shuf", "Heruntergeladen, gemischt", null, null, PLAYABLE));
                         result.accept(out);
                         return;
                     }
-                    out.add(item("liked", "Lieblingssongs", null, null, BROWSABLE));
+                    out.add(item("liked", "Lieblingslieder", null, null, BROWSABLE));
                     out.add(item(C_PL, "Playlists", null, null, BROWSABLE, GRID));
                     out.add(item(C_AL, "Alben", "Zuletzt gespielt", null, BROWSABLE, GRID));
                     out.add(item(C_ALZ, "Alle Alben", "A bis Z", null, BROWSABLE, GRID));
@@ -102,7 +102,7 @@ public final class AutoService extends MediaBrowserService {
                     out.add(item("radio", "Radio", "Favoriten", null, BROWSABLE));
                     out.add(item(C_POD, "Podcasts", "Abonniert", null, BROWSABLE, GRID));
                     out.add(item(C_MIX, "Mixe", null, null, BROWSABLE));
-                    out.add(item("dl", "Heruntergeladen", downloadedCount() + " Songs", null, PLAYABLE));
+                    out.add(item("dl", "Heruntergeladen", downloadedCount() + " Lieder", null, PLAYABLE));
                     out.add(item("dl:shuf", "Heruntergeladen, gemischt", null, null, PLAYABLE));
                 } else if (!on) { // offline: nothing to fetch, answer at once with the (static) mixes or nothing
                     if (C_MIX.equals(parent)) mixes(out);
@@ -210,7 +210,7 @@ public final class AutoService extends MediaBrowserService {
 
     private void songs(List<JSONObject> l, List<MediaBrowser.MediaItem> out) {
         for (JSONObject o : l)
-            out.add(fromJson("s:", o, AutoLogic.trackSub(0, AudioPlayer.Track.of(o).artist, o.optLong("RunTimeTicks")), PLAYABLE, "s:" + o.optString("Id"), 0, "Songs"));
+            out.add(fromJson("s:", o, AutoLogic.trackSub(0, AudioPlayer.Track.of(o).artist, o.optLong("RunTimeTicks")), PLAYABLE, "s:" + o.optString("Id"), 0, "Lieder"));
     }
 
     private static List<JSONObject> hits(List<SearchIndex.E> es) throws Exception {

@@ -585,7 +585,7 @@ final class TvKeyboard {
         android.text.SpannableString typed = new android.text.SpannableString(x.substring(0, at()) + "|" + x.substring(at()));
         typed.setSpan(new android.text.style.ForegroundColorSpan(Logo.ORANGE), at(), at() + 1, 0);
         line.setText(none ? in.getHint() : typed);
-        line.setTextColor(none ? Ui.INK3 : Ui.TEXT);
+        line.setTextColor(none ? Dim.INK3 : Ui.TEXT);
     }
 
     private void finish() {

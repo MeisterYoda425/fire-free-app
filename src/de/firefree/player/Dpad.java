@@ -236,15 +236,19 @@ final class Dpad {
         /** Scrolls so that the row of item `i` sits at the top (the A-Z bar scrubbing), without moving focus. */
         void scrollToIndex(int i) {
             int r = Math.max(0, Math.min(i, count - 1)) / per;
-            page.smoothScrollTo(0, Math.max(0, top(r) - topMargin));
+            glide(top(r) - topMargin);
         }
 
         private void reveal(int r) {
-            int y = page.getScrollY(), h = page.getHeight(), t = top(r), b = t + rowH;
+            int y = Glide.endY(page), h = page.getHeight(), t = top(r), b = t + rowH;
             int to = y;
             if (t - y < topMargin) to = Math.max(0, t - topMargin);
             else if (b - y > h - bottomPad) to = b - (h - bottomPad);
-            if (to != y) page.smoothScrollTo(0, to);
+            if (to != y) glide(to);
+        }
+
+        private void glide(int y) {
+            Glide.y(page, Math.max(0, Math.min(y, page.getChildAt(0).getHeight() + page.getPaddingTop() + page.getPaddingBottom() - page.getHeight())));
         }
 
         @Override boolean key(int dir, View f) {

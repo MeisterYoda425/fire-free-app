@@ -294,11 +294,11 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         playBtn.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         playBtn.setColor(0xFF000000);
         for (View v : new View[] {shuffle, prev, next, repeat}) ((Ico) v).setColor(0xFFF0F0F2);
-        tap(shuffle, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.cycleShuffle(s -> PhoneTrackMenu.say(a, s)); });
+        tap(shuffle, () -> { if (book || pod) ap.skipBy(-ap.bookSec() * 1000L); else ap.cycleShuffle(s -> PhoneTrackMenu.say(a, s)); });
         tap(prev, ap::prev);
         tap(playBtn, () -> { if (mvView.on()) { mvView.toggle(); paintPlay(); } else ap.toggle(); });
         tap(next, ap::next);
-        tap(repeat, () -> { if (book || pod) ap.skipBy((pod ? 30 : ap.fwdSec) * 1000L); else ap.cycleRepeat(); });
+        tap(repeat, () -> { if (book || pod) ap.skipBy(ap.bookSec() * 1000L); else ap.cycleRepeat(); });
         playCell = new FrameLayout(a);
         for (View v : new View[] {shuffle, prev, playBtn, next, repeat}) {
             FrameLayout cell = v == playBtn ? playCell : new FrameLayout(a);
@@ -624,8 +624,8 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         if (first || nb != book || ne != ext || np != pod || nl != live) {
             book = nb; ext = ne; pod = np; live = nl;
             shuffle.setKind(nb || np ? Ico.BACK : Ico.SHUFFLE);
-            shuffle.setLabel(nb ? String.valueOf(ap.backSec) : np ? "30" : "");
-            repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : np ? "30" : "");
+            shuffle.setLabel(nb || np ? String.valueOf(ap.bookSec()) : "");
+            repeat.setLabel(nb || np ? String.valueOf(ap.bookSec()) : "");
             seek.setVisibility(live ? GONE : VISIBLE);
             speedPill.setTextColor(live ? 0xFF000000 : 0xFFF0F0F2);
             speedPill.setBackground(Ui.box(live ? 0xFFFFFFFF : 0x26FFFFFF, 12, 0, 0));
@@ -931,13 +931,13 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         TextView foot = Ui.text(a, footText(), 13, 0x99FFFFFF, Ui.REGULAR);
         foot.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
         foot.setBackground(Ui.box(0x14FFFFFF, 12, 0, 0));
-        tap(foot, () -> { ap.setAutoMix(!ap.autoMix); foot.setText(footText()); });
+        tap(foot, () -> { ap.setAutoMix(!ap.autoMix()); foot.setText(footText()); });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, -2);
         fl.topMargin = Ui.dp(12);
         qList.addView(foot, fl);
     }
 
-    private String footText() { return ap.autoMix ? "Danach: Ähnliche Titel" : "Danach: Ende der Wiedergabe"; }
+    private String footText() { return ap.autoMix() ? "Danach: Ähnliche Titel" : "Danach: Ende der Wiedergabe"; }
 
     private TextView listHead(String s) {
         TextView h = Ui.text(a, s, 13, 0x80FFFFFF, Ui.MEDIUM);

@@ -77,6 +77,138 @@ const Taste = {
 };
 
 // iPhone and iPad do not let a page turn the music down: there the DJ only writes
+/** "Fließend" in a playlist: order by tempo and key, on this device only. The server keeps its order. */
+const Flow = {
+  known: new Map(), // measurements of this session
+  on: id => !!(S.flowOf || {})[id],
+  /** The songs in flowing order, null when too few are measured or the service is not there. */
+  async order(l) {
+    const ids = [...new Set(l.map(t => t.Id))].filter(i => !this.known.has(i));
+    try { for (let k = 0; k < ids.length; k += 100) for (const [i, m] of Object.entries((await Ext.json('/api/takt?ids=' + ids.slice(k, k + 100))).lieder)) if (m.status === 'fertig') this.known.set(i, m); } catch { /* no service: what is known has to do */ }
+    return Logic.flowing(l, this.known);
+  },
+  /** The choice over the songs. It stays away while there is nothing to choose. */
+  choice(id, order, flowing) {
+    const box = h('div', {className: 'head', hidden: true}), set = on => { S.flowOf = {...S.flowOf, [id]: on}; save(); if (on) { keepMode(id, 0); if (Music.source === id && Music.t) Music.setMode(0); } route(); };
+    order.then(l => { if (l) { box.hidden = false; box.append(pill('Eigene Reihenfolge', () => set(false), !flowing), pill('Fließend', () => set(true), flowing)); } });
+    return box;
+  },
+};
+
+/** "Passt dazu" under a playlist: songs of the own library that are not in it. */
+const Fits = {
+  now: {}, // what is on show, so that adding one leaves the others in place
+  async kin(names) {
+    const lib = (await Dj.library())[1], out = [];
+    for (const n of names) out.push(...DjLogic.kin(await Dj.related(n).catch(() => []), lib));
+    return out;
+  },
+  async find(list) {
+    const aff = Logic.affinity(list), top = (m, n) => [...m].filter(x => x[0]).sort((x, y) => y[1] - x[1]).slice(0, n).map(x => x[0]);
+    const kin = !opt('news') ? [] : await Promise.race([this.kin(top(aff.a, 3)).catch(() => []), new Promise(ok => setTimeout(ok, 4000, []))]); // a slow answer is kept for the next time
+    const from = await Promise.all([['artists', [...top(aff.a, 20), ...kin.slice(0, 20)]], ['genres', top(aff.g, 4)]].filter(x => x[1].length).map(([k, l]) => Taste.songs(`${k}=${l.map(encodeURIComponent).join('%7C')}&sortBy=Random&limit=300`)));
+    return Logic.fitting(list, from.flat(), kin, id => Taste.skip(id));
+  },
+  box(id, all) {
+    const list = all.filter(t => t.Type === 'Audio'), box = h('section', {hidden: true}), inside = new Set(list.map(t => t.Id));
+    if (list.length < 5) return null;
+    this.open = box; // a late answer for another playlist changes nothing here
+    const draw = l => {
+      this.now = {id, l}; box.hidden = !l.length;
+      box.replaceChildren(h('div', {className: 'head'}, h('h2', {}, 'Passt dazu'), pill('Andere vorschlagen', fresh)), h('div', {className: 'tracks'}, ...l.map((t, k) => {
+        const add = icon('plus', `„${t.Name}“ zu dieser Playlist hinzufügen`, async () => {
+          add.disabled = true;
+          if (!await change('POST', `/Playlists/${id}/Items?userId=${S.user}&ids=${t.Id}`, 'Hinzugefügt')) { add.disabled = false; return; }
+          if (this.now.id === id) this.now.l = this.now.l.filter(x => x !== t);
+          if (box.isConnected) route();
+        }), e = trackRow(t, () => Music.start(l, k));
+        add.classList.add('add'); e.append(add);
+        return e;
+      })));
+    };
+    const fresh = () => this.find(list).then(l => { if (this.open === box) draw(l); }, () => {}), kept = this.now.id === id ? this.now.l.filter(t => !inside.has(t.Id)) : [];
+    kept.length ? draw(kept) : fresh();
+    return box;
+  },
+};
+
+/** "Neu von deinen Künstlern": once a week, from Friday on, Deezer is asked about the 30 most played artists, one after another. Only their names go there; the shell fetches, without any sign-in. */
+const Fresh = {
+  can: () => !!shell && opt('news'),
+  async get(path) {
+    const r = JSON.parse(await Podcasts.get('https://api.deezer.com/' + path));
+    if (r.error || !r.data) throw new Error('deezer'); // errors come as a normal answer, also "too many questions"
+    return r.data;
+  },
+  async load() {
+    const user = S.user, old = Taste.read('fresh', {}), week = Logic.friday(Taste.day());
+    if (this.busy || old.week === week || Date.now() - (this.tried || 0) < 36e5) return false;
+    this.busy = true; this.tried = Date.now();
+    try {
+      const ids = {}, list = [];
+      let bad = 0;
+      for (const name of Logic.topArtists(await songs('filters=IsPlayed&sortBy=PlayCount&sortOrder=Descending&limit=500'), 30)) {
+        if (S.user !== user || !this.can()) return false;
+        try {
+          const id = ids[name] = (old.ids || {})[name] ?? (Logic.sameArtist(name, await this.get('search/artist?limit=10&q=' + encodeURIComponent(name))) || {id: 0}).id;
+          if (id) list.push(...Logic.releases(name, await this.get(`artist/${id}/albums?limit=1000`), Taste.day()));
+        } catch { delete ids[name]; if (++bad > 2) return false; list.push(...(old.list || []).filter(r => r.artist === name)); } // Deezer is away: the old list stays, next try in an hour
+        await new Promise(ok => setTimeout(ok, 500));
+      }
+      if (S.user !== user) return false;
+      Taste.write('fresh', {week, ids, list}); this.tried = 0;
+      return true;
+    } catch { return false; } finally { this.busy = false; }
+  },
+  async row() {
+    const from = Logic.isoDay(Taste.day() - 60), seen = new Set(), l = Taste.read('fresh', {}).list?.filter(r => r.date > from && !seen.has(r.id) && seen.add(r.id)).sort((a, b) => b.date.localeCompare(a.date)) || [];
+    if (!l.length) return null;
+    const own = await api(`/Items?userId=${S.user}&recursive=true&enableImages=false&enableUserData=false&includeItemTypes=MusicAlbum,Audio&artists=${[...new Set(l.map(r => r.artist))].map(encodeURIComponent).join('%7C')}`).then(r => r.Items, () => []);
+    return row('Neu von deinen Künstlern', l.map(r => {
+      const mine = Logic.ownAlbum(r, own), what = {album: 'Album', ep: 'EP', single: 'Single'}[r.kind], note = h('small', {}, mine ? 'In deiner Sammlung' : what + ' · ' + new Date(r.date + 'T12:00').toLocaleDateString('de-DE', {day: 'numeric', month: 'long'}));
+      const pic = img(r.pic); if (r.pic) pic.referrerPolicy = 'no-referrer';
+      return h('button', {className: 'card square', title: r.name, ariaLabel: `${r.name} von ${r.artist}, ` + (mine ? 'in deiner Sammlung' : what + ', Hörprobe'), onclick: () => mine ? open({Id: mine, Type: 'MusicAlbum'}) : Sample.toggle(r, note)}, h('span', {className: 'pic'}, pic), h('b', {}, r.name), h('small', {}, r.artist), note);
+    }), 'square');
+  },
+  /** The place on the music page: what is known at once, the new list when it is there. */
+  box() {
+    const box = h('div', {hidden: true}), draw = () => this.row().then(r => { if (r) { box.replaceChildren(r); box.hidden = false; } });
+    if (this.can()) { draw(); this.load().then(ok => ok && draw()); }
+    return box;
+  },
+};
+/** 30 seconds of a new release. The music waits and goes on afterwards, unless something else has started. */
+const Sample = {
+  a: new Audio(), n: 0,
+  async toggle(r, note) {
+    const same = this.id === r.id, held = this.wait;
+    this.stop(same);
+    if (same) return;
+    this.wait = held; // from one to the next the music stays still
+    const n = ++this.n, text = note.textContent;
+    this.id = r.id; this.done = () => { note.textContent = text; }; note.textContent = 'Hörprobe lädt …';
+    try {
+      const t = (await Fresh.get(`album/${r.id}/tracks?limit=10`)).find(x => x.preview); // asked each time: these addresses run out
+      if (n !== this.n) return;
+      if (!t) throw new Error('none');
+      const sound = await fetch(t.preview, {credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000)}).then(x => { if (!x.ok) throw new Error('none'); return x.blob(); });
+      if (n !== this.n) return;
+      URL.revokeObjectURL(this.a.src); this.a.src = URL.createObjectURL(sound);
+      if (!Music.a.paused) { this.wait = true; Music.pause(); }
+      this.a.volume = S.volume ?? 1; this.a.onended = this.a.onerror = () => this.stop();
+      await this.a.play();
+      if (n === this.n) note.textContent = 'Hörprobe läuft';
+    } catch { if (n === this.n) { this.stop(); toast('Keine Hörprobe verfügbar.'); } }
+  },
+  /** `back`: the music that was interrupted goes on. */
+  stop(back = true) {
+    if (!this.id) return;
+    this.n++; this.id = 0; this.a.onended = this.a.onerror = null; this.a.pause(); this.done();
+    if (back && this.wait && Music.t && Music.a.paused) Music.toggle();
+    this.wait = false;
+  },
+};
+
 const DUCKS = (() => { const a = new Audio(); a.volume = .5; return a.volume === .5; })();
 const speech = window.speechSynthesis;
 if (speech) speech.getVoices(); // loads them
@@ -287,10 +419,10 @@ const Dj = {
 
   // ---- choosing
   async library() {
-    if (this.lib && this.lib.user === S.user) return this.lib.l;
+    if (this.lib && this.lib.user === S.user && Date.now() - this.lib.at < 36e5) return this.lib.l; // the app may run for days, new artists come in meanwhile
     const [g, a] = await Promise.all([api(`/MusicGenres?userId=${S.user}&recursive=true`), api(`/Artists?userId=${S.user}&enableImages=false&limit=8000`)]); // no musicScope: most artists have songs only for the playlists
     const l = [g.Items.map(x => x.Name), a.Items.map(x => x.Name)];
-    this.lib = {user: S.user, l, ids: new Map(a.Items.map(x => [x.Name, x.Id]))};
+    this.lib = {user: S.user, at: Date.now(), l, ids: new Map(a.Items.map(x => [x.Name, x.Id]))};
     return l;
   },
   /** The library songs for one of DjLogic.steps(). */

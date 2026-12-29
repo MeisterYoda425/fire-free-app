@@ -47,6 +47,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private final AudioPlayer ap;
     private final MusicApi api;
     private final Runnable onClose;
+    Runnable beforeNav; // closes this page on the way to another one
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-np-net"); t.setDaemon(true); return t; });
 
@@ -108,7 +109,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
         al.topMargin = Ui.dp(Dim.NUDGE);
         info.addView(artist, al);
-        album = MusicUi.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        album = MusicUi.text(a, "", Dim.T_META, Dim.INK3, Ui.REGULAR);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
         bl.topMargin = Ui.dp(Dim.S0);
         info.addView(album, bl);
@@ -160,11 +161,11 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             row.addView(cell, new LinearLayout.LayoutParams(0, -1, big ? 1.3f : 1f));
             ctl.add(v);
         }
-        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy(-(pod ? 30 : ap.backSec) * 1000L); else ap.cycleShuffle(s -> android.widget.Toast.makeText(getContext(), s, android.widget.Toast.LENGTH_SHORT).show()); });
+        Press.click(shuffle, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy(-ap.bookSec() * 1000L); else ap.cycleShuffle(s -> android.widget.Toast.makeText(getContext(), s, android.widget.Toast.LENGTH_SHORT).show()); });
         Press.click(prev, Focus.SCALE, .94f, ap::prev);
         Press.click(playBtn, Focus.SCALE, .94f, ap::toggle);
         Press.click(next, Focus.SCALE, .94f, ap::next);
-        Press.click(repeat, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy((pod ? 30 : ap.fwdSec) * 1000L); else ap.cycleRepeat(); });
+        Press.click(repeat, Focus.SCALE, .94f, () -> { if (book || pod) ap.skipBy(ap.bookSec() * 1000L); else ap.cycleRepeat(); });
         seek.setOnClickListener(v -> ap.toggle());
 
         // ---- one quiet row under the controls: favourite, music video, "···" (tempo, sound, timer, offset and the track menu)
@@ -207,7 +208,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         LayoutParams lyp = new LayoutParams(-1, -1);
         lyp.topMargin = Ui.dp(Dim.S3 + Dim.CTRL + Dim.S1); // starts below the tab row: lines fade out there instead of sliding under the tabs
         panes.addView(lyr, lyp);
-        lyrMsg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        lyrMsg = Ui.text(a, "", Dim.T_BODY, Dim.INK3, Ui.REGULAR);
         Spinner.onLoadingText(lyrMsg);
         lyrMsg.setGravity(Gravity.CENTER);
         panes.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
@@ -217,7 +218,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         vp.topMargin = Ui.dp(PANE_TOP);
         vp.bottomMargin = Ui.dp(Dim.CTRL);
         panes.addView(viz, vp);
-        vizMsg = Ui.text(a, "Der Visualizer ist ausgeschaltet.", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        vizMsg = Ui.text(a, "Der Visualizer ist ausgeschaltet.", Dim.T_BODY, Dim.INK3, Ui.REGULAR);
         vizMsg.setVisibility(GONE);
         panes.addView(vizMsg, new LayoutParams(-2, -2, Gravity.CENTER));
         qScroll = pane(a);
@@ -310,7 +311,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         rows.add(new Overlays.Row("Liedtext-Versatz", null, this::offsetPanel));
         rows.add(new Overlays.Row("Auf Handy weiter", null, () -> Handoff.musicToPhone(act, host.nav(), jf, ap)));
         rows.add(new Overlays.Row("Vom Handy übernehmen", null, () -> Handoff.pullToTv(act, host.nav(), jf)));
-        AlbumView.trackMenu(act, jf, host, t, rows, onClose);
+        AlbumView.trackMenu(act, jf, host, t, rows, beforeNav);
     }
 
     /** OK held on a queue row: move it up / remove it, plus the track menu. */
@@ -325,7 +326,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             for (AudioPlayer.Track x : ap.q.inOrder()) if (!x.isExternal()) ids.add(x.id());
             AlbumView.pickPlaylist(act, jf, host.nav(), ids);
         }));
-        AlbumView.trackMenu(act, jf, host, t, ex, onClose);
+        AlbumView.trackMenu(act, jf, host, t, ex, beforeNav);
     }
 
     private TextView mvBtn;
@@ -512,8 +513,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             book = nb; ext = ne; pod = np; live = nl;
             buildTabs();
             shuffle.setKind(nb || np ? Ico.BACK : Ico.SHUFFLE);
-            shuffle.setLabel(nb ? String.valueOf(ap.backSec) : np ? "30" : "");
-            repeat.setLabel(nb ? String.valueOf(ap.fwdSec) : np ? "30" : "");
+            shuffle.setLabel(nb || np ? String.valueOf(ap.bookSec()) : "");
+            repeat.setLabel(nb || np ? String.valueOf(ap.bookSec()) : "");
             seek.setVisibility(live ? GONE : VISIBLE);
             liveTag.setVisibility(live ? VISIBLE : GONE);
             tcur.setVisibility(live ? INVISIBLE : VISIBLE); // keeps its half of the row: the LIVE pill sits in the middle
@@ -643,6 +644,13 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     }
 
     /** Translation of the lyric lines in place, and back (same as on the phone). */
+    /** Spoken: the translation or the original on screen. False = there are no lyrics. */
+    boolean words(boolean translated) {
+        if (lyrics == null) return false;
+        if (translated != (trans != null)) translate();
+        return true;
+    }
+
     private void translate() {
         if (lyrics == null) return;
         if (trans != null) { trans = null; lyr.set(lyrics); tick(true); return; }
@@ -780,7 +788,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         AudioPlayer.Track cur = ap.current();
         if (cur == null) return;
         if (book) { buildChapters(cur); return; }
-        TextView h = Ui.text(act, "Als Nächstes  ·  OK halten für Optionen", Dim.T_META, MusicUi.INK3, Ui.MEDIUM);
+        TextView h = Ui.text(act, "Als Nächstes  ·  OK halten für Optionen", Dim.T_META, Dim.INK3, Ui.MEDIUM);
         h.setPadding(Ui.dp(Dim.S0), 0, 0, Ui.dp(Dim.S1));
         qList.addView(h, new LinearLayout.LayoutParams(-1, -2));
         qList.addView(queueRow(cur, ap.q.index(), true), new LinearLayout.LayoutParams(-1, Ui.dp(Dim.S4)));
@@ -796,17 +804,17 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         }
         if (to < max) { ui.post(() -> { if (!destroyed && qList.getChildAt(1) == first) queueRows(up, to, step, first); }); return; }
         if (up.size() > 80) {
-            TextView more = Ui.text(act, "… und " + (up.size() - 80) + " weitere", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+            TextView more = Ui.text(act, "… und " + (up.size() - 80) + " weitere", Dim.T_META, Dim.INK3, Ui.REGULAR);
             more.setPadding(Ui.dp(Dim.S0), Ui.dp(Dim.S1), 0, 0);
             qList.addView(more, new LinearLayout.LayoutParams(-1, -2));
         }
         // what happens after the last track: a real switch (OK toggles "similar tracks" on or off)
-        TextView foot = Ui.text(act, footText(), Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        TextView foot = Ui.text(act, footText(), Dim.T_META, Dim.INK3, Ui.REGULAR);
         foot.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1), Ui.dp(Dim.S1H), Ui.dp(Dim.S1));
         foot.setFocusable(true);
         foot.setClickable(true);
         foot.setOnFocusChangeListener((v, f) -> foot.setBackground(f && Focus.kb ? Ui.box(0x26FFFFFF, Dim.R_CARD, 0, 0) : null));
-        Press.click(foot, 1f, .97f, () -> { ap.setAutoMix(!ap.autoMix); foot.setText(footText()); });
+        Press.click(foot, 1f, .97f, () -> { ap.setAutoMix(!ap.autoMix()); foot.setText(footText()); });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, -2);
         fl.topMargin = Ui.dp(Dim.S1);
         qList.addView(foot, fl);
@@ -814,7 +822,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         // keep the current track's row first in the focus order: rows were added by queueRow
     }
 
-    private String footText() { return ap.autoMix ? "Danach: Ähnliche Titel" : "Danach: Ende der Wiedergabe"; }
+    private String footText() { return ap.autoMix() ? "Danach: Ähnliche Titel" : "Danach: Ende der Wiedergabe"; }
 
     private View queueRow(AudioPlayer.Track t, int itemIdx, boolean current) {
         LinearLayout r = new LinearLayout(act);
@@ -831,11 +839,11 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         LinearLayout tx = new LinearLayout(act);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.addView(MusicUi.text(act, t.title, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
-        tx.addView(MusicUi.text(act, t.artist, Dim.T_META, MusicUi.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(MusicUi.text(act, t.artist, Dim.T_META, Dim.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
         xl.leftMargin = Ui.dp(Dim.S1H);
         r.addView(tx, xl);
-        TextView d = Ui.text(act, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        TextView d = Ui.text(act, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", Dim.T_META, Dim.INK3, Ui.REGULAR);
         r.addView(d, new LinearLayout.LayoutParams(-2, -2));
         Press.click(r, 1f, .97f, () -> { if (!current) ap.jumpTo(itemIdx); });
         r.setOnLongClickListener(v -> { rowMenu(t, itemIdx, current); return true; });
@@ -879,7 +887,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         r.setOnFocusChangeListener((v, f) -> r.setBackground(f && Focus.kb ? Ui.box(0x33FFFFFF, Dim.R_CARD, 0, 0) : current ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
         TextView n = MusicUi.text(act, name, Dim.T_BODY, current ? 0xFFFFFFFF : 0xFFF0F0F2, current ? Ui.BOLD : Ui.MEDIUM);
         r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
-        r.addView(Ui.text(act, time, Dim.T_META, MusicUi.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        r.addView(Ui.text(act, time, Dim.T_META, Dim.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         Press.click(r, 1f, .97f, go);
         list.add(r);
         return r;
@@ -917,7 +925,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             if (r[1] == null || r[1].isEmpty()) continue;
             LinearLayout line = new LinearLayout(act);
             line.setOrientation(LinearLayout.HORIZONTAL);
-            TextView k = Ui.text(act, r[0], Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+            TextView k = Ui.text(act, r[0], Dim.T_BODY, Dim.INK3, Ui.REGULAR);
             TextView v = Ui.text(act, r[1], Dim.T_BODY, 0xFFF0F0F2, Ui.MEDIUM);
             line.addView(k, new LinearLayout.LayoutParams(Ui.dp(Dim.PANEL_W / 2), -2));
             LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -954,8 +962,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             case KeyEvent.KEYCODE_MEDIA_PAUSE: if (down) ap.pause(); return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT: if (down) ap.next(); return true;
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (down) ap.prev(); return true;
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down && !live) ap.skipBy(book ? ap.fwdSec * 1000L : pod ? 30_000 : 10_000); return true;
-            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down && !live) ap.skipBy(book ? -ap.backSec * 1000L : pod ? -30_000 : -10_000); return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down && !live) ap.skipBy(book || pod ? ap.bookSec() * 1000L : 10_000); return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down && !live) ap.skipBy(book || pod ? -ap.bookSec() * 1000L : -10_000); return true;
             default:
         }
         if (lyrBrowse && (Dpad.isArrow(k) || Press.isOk(k))) { // lyrics: UP/DOWN move the line cursor, OK seeks, LEFT / UP at the top leave
@@ -990,7 +998,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             else if (k == Dpad.UP) playBtn.requestFocus();
         } else if (f == seek) {
             if (k == Dpad.LEFT || k == Dpad.RIGHT) {
-                long step = book ? (k == Dpad.LEFT ? -ap.backSec : ap.fwdSec) * 1000L : (k == Dpad.LEFT ? -1 : 1) * (pod ? 30_000L : 10_000L);
+                long step = (k == Dpad.LEFT ? -1 : 1) * (book || pod ? ap.bookSec() * 1000L : 10_000L);
                 ap.skipBy(step * (e.getRepeatCount() > 6 ? 3 : 1));
                 tick(true);
             } else if (k == Dpad.UP) { if (!tabs.isEmpty()) tabs.get(tab).requestFocus(); }

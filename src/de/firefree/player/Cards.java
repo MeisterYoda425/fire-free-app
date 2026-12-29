@@ -19,9 +19,13 @@ final class Cards {
         Jf.Item item;
     }
 
+    // the phone shows the same cards, from closer
+    private static int caption(Activity a) { return a instanceof PhoneActivity ? P.T_CAPTION : Dim.T_CAPTION; }
+    private static int quiet(Activity a) { return a instanceof PhoneActivity ? Ui.INK3 : Dim.INK3; }
+
     /** White pill with a number (unwatched episodes), top right of a poster. */
     static View count(Activity a, int n) {
-        TextView t = Ui.text(a, String.valueOf(n), Dim.T_CAPTION, 0xFF000000, Ui.BOLD);
+        TextView t = Ui.text(a, String.valueOf(n), Dim.T_TAG, 0xFF000000, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
         t.setPadding(Ui.dp(Dim.U7), 0, Ui.dp(Dim.U7), 0);
         t.setBackground(Ui.box(0xFFFFFFFF, Dim.R_SMALL, 0, 0));
@@ -34,11 +38,11 @@ final class Cards {
 
     /** Small age-rating sticker (green 12, blue 16 ...) bottom right. */
     static View fsk(Activity a, String rating, int rightDp) {
-        String label = Ui.fskLabel(rating);
-        if (label == null || !label.startsWith("FSK ")) return null;
+        String label = ShowLogic.fsk(rating);
+        if (label == null) return null;
         String n = label.substring(4);
         int bg = n.equals("0") ? 0xFFF2F2F2 : n.equals("6") ? 0xFFF5D33A : n.equals("12") ? 0xFF4CC05A : n.equals("16") ? 0xFF4A90E2 : 0xFFE5483F;
-        TextView t = Ui.text(a, n, Dim.T_CAPTION, bg == 0xFF4A90E2 || bg == 0xFFE5483F ? 0xFFFFFFFF : 0xFF000000, Ui.BOLD);
+        TextView t = Ui.text(a, n, Dim.T_TAG, bg == 0xFF4A90E2 || bg == 0xFFE5483F ? 0xFFFFFFFF : 0xFF000000, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
         t.setMinWidth(Ui.dp(Dim.BADGE));
         t.setPadding(Ui.dp(Dim.U3), 0, Ui.dp(Dim.U3), 0);
@@ -77,6 +81,7 @@ final class Cards {
         f.setClipChildren(false);
         RoundImage img = new RoundImage(a, Ui.dp(Dim.R_CARD));
         f.addView(img, new FrameLayout.LayoutParams(-1, -1));
+        img.film = it;
         Img.later(img, Jf.poster(it, Math.min(1080, Ui.dp(hDp))));
         if ("Series".equals(it.type) && it.unplayed > 0) f.addView(count(a, it.unplayed));
         if (stickers) {
@@ -87,15 +92,18 @@ final class Cards {
         Focus.make(f, Dim.R_CARD);
         wrap.addView(f, new LinearLayout.LayoutParams(Ui.dp(wDp), Ui.dp(hDp)));
         if (captionMode > 0) {
-            TextView t = Ui.text(a, it.name, captionMode == 1 ? Dim.T_META : Dim.T_CAPTION, Ui.TEXT, Ui.MEDIUM);
+            TextView t = Ui.text(a, it.name, captionMode == 1 ? Dim.T_META : caption(a), Ui.TEXT, Ui.MEDIUM);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
             tl.topMargin = Ui.dp(captionMode == 1 ? 11 : 7);
             wrap.addView(t, tl);
-            if (it.year > 0) {
-                TextView y = Ui.text(a, String.valueOf(it.year), captionMode == 1 ? Dim.T_CAPTION : Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            String below = !it.isEpisode() ? it.year > 0 ? String.valueOf(it.year) : null : it.series == null ? it.episodeLabel(" · ") : it.episodeLabel(" · ") + " · " + it.name;
+            if (it.isEpisode() && it.series != null) t.setText(it.series); // its own title alone says little
+            if (below != null) {
+                TextView y = Ui.text(a, below, caption(a), quiet(a), Ui.REGULAR);
                 y.setSingleLine(true);
+                y.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams yl = new LinearLayout.LayoutParams(-1, -2);
                 yl.topMargin = Ui.dp(captionMode == 1 ? 2 : 1);
                 wrap.addView(y, yl);
@@ -161,7 +169,7 @@ final class Cards {
             wrap.addView(t, tl);
         }
         if (sub != null && !sub.isEmpty()) {
-            TextView s = Ui.text(a, sub, Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            TextView s = Ui.text(a, sub, caption(a), quiet(a), Ui.REGULAR);
             s.setSingleLine(true);
             s.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
@@ -186,6 +194,6 @@ final class Cards {
         long left = (it.runTicks - it.posTicks) / 600_000_000L;
         long leftTicks = it.runTicks - it.posTicks;
         if (leftTicks < 600_000_000L) return "Weniger als 1 Min.";
-        return "Noch " + Math.max(1, left) + " Min.";
+        return "Noch " + Ui.duration(Math.max(1, left));
     }
 }

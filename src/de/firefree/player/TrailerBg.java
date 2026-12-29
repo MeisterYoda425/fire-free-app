@@ -46,6 +46,7 @@ final class TrailerBg {
     static void stopAll() { if (active != null) active.stop(); }
 
     final FrameLayout box;
+    java.util.function.Consumer<Boolean> seen; // the video comes into sight / goes: for what lies over it
     private final Context ctx;
     private final Jf jf;
     private final boolean phone;
@@ -228,7 +229,7 @@ final class TrailerBg {
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && t == token && !shown) {
                     shown = true;
                     // trailers often carry black letterbox bars inside a 16:9 file: measure them on a frame first, zoom them away, then fade in
-                    ui.postDelayed(() -> { if (t == token) { trimBars(); box.animate().alpha(1f).setDuration(600).withEndAction(() -> { if (t == token) cover(true); }).start(); } }, 350);
+                    ui.postDelayed(() -> { if (t == token) { trimBars(); if (seen != null) seen.accept(true); box.animate().alpha(1f).setDuration(600).withEndAction(() -> { if (t == token) cover(true); }).start(); } }, 350);
                     for (int ms : new int[] {2500, 8000}) ui.postDelayed(() -> { if (t == token) trimBars(); }, ms); // first frames may be dark logos
                 }
                 return false;
@@ -258,6 +259,7 @@ final class TrailerBg {
         ui.removeCallbacksAndMessages(null);
         if (!shown) { release(); setBusy(false); return; }
         cover(false);
+        if (seen != null) seen.accept(false);
         box.animate().alpha(0f).setDuration(600).withEndAction(() -> { release(); setBusy(false); }).start();
     }
 
@@ -277,6 +279,7 @@ final class TrailerBg {
 
     private void release() {
         cover(false);
+        if (seen != null && shown) seen.accept(false);
         box.animate().cancel();
         MediaPlayer p = mp;
         mp = null;

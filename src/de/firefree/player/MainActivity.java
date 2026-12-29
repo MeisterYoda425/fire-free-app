@@ -59,6 +59,7 @@ public final class MainActivity extends Activity implements Nav {
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         setContentView(root);
+        Marks.frames(this);
         route(getIntent());
     }
 
@@ -165,6 +166,7 @@ public final class MainActivity extends Activity implements Nav {
             case "dj": openDj(); break;
             case "woche": openMusic(AlbumView.MIX, PhoneAlbum.mixItem(PhoneAlbum.WEEK)); break;
             case "tageszeit": openMusic(AlbumView.MIX, PhoneAlbum.mixItem(PhoneAlbum.DAY)); break;
+            case "ruhig": { AlbumScreen s = new AlbumScreen(this, jf, AlbumView.MIX, PhoneAlbum.calmItem()); s.playWhenLoaded(); push(s); s.firstFocus(); break; } // plays at once
             case "musikvideo": LibraryView.shuffleVideos(this, jf, id); break;
             default: // unknown: the app just opens
         }
@@ -207,6 +209,8 @@ public final class MainActivity extends Activity implements Nav {
         if (resumed) home.resume();
         idleUi.removeCallbacks(ahead);
         idleUi.postDelayed(ahead, 6000);
+        idleUi.postDelayed(() -> SearchIndex.Net.ensure(jf, false), 4000); // music hits are there at the first search
+        idleUi.postDelayed(() -> Line.warm(this, jf, true), 3000); // the first film start finds the line measured
     }
 
     /** Album, artist or playlist (AlbumView kinds) as a page of its own. */
@@ -221,12 +225,12 @@ public final class MainActivity extends Activity implements Nav {
         Screen old = top();
         // the start page and cached tab pages keep their pictures (back is instant, no re-decoding); deeper pages give theirs up.
         // Under memory pressure onTrimMemory still trims every page.
-        if (old != null) { old.rememberFocus(); old.pause(); if (!(old instanceof HomeView) && !tabCache.containsValue(old)) old.trim(); old.setVisibility(View.GONE); }
+        if (old != null) { old.rememberFocus(); old.pause(); if (!(old instanceof HomeView) && !tabCache.containsValue(old)) old.trim(); old.setVisibility(tabCache.containsValue(s) ? View.INVISIBLE : View.GONE); }
         if (stack.size() >= MAX_STACK) { Screen drop = stack.remove(1); release(drop); }
         stack.add(s);
         s.setVisibility(View.VISIBLE); // cached tab pages were left GONE by the earlier push
-        root.addView(s, new FrameLayout.LayoutParams(-1, -1));
-        Ui.noClip(s);
+        if (s.getParent() == root) s.bringToFront(); // a cached tab page stays attached: nothing to lay out or record again
+        else { root.addView(s, new FrameLayout.LayoutParams(-1, -1)); Ui.noClip(s); }
         if (resumed) s.resume();
     }
 
@@ -234,7 +238,7 @@ public final class MainActivity extends Activity implements Nav {
         closeOverlay();
         if (stack.size() <= 1) return;
         Screen gone = stack.remove(stack.size() - 1);
-        if (tabCache.containsValue(gone)) { gone.rememberFocus(); gone.pause(); root.removeView(gone); if (tabScreen == gone) tabScreen = null; } // cached tab page stays built (TV-2)
+        if (tabCache.containsValue(gone)) { gone.rememberFocus(); gone.pause(); gone.setVisibility(View.INVISIBLE); if (tabScreen == gone) tabScreen = null; } // cached tab page stays built (TV-2)
         else release(gone);
         Screen now = top();
         now.setVisibility(View.VISIBLE);
@@ -279,6 +283,70 @@ public final class MainActivity extends Activity implements Nav {
         me[0].firstFocus();
     }
 
+    // ------------------------------------------------------------------ voice key (words from the launcher, see SayActivity)
+
+    private void said(String text) {
+        if (!resumed || login != null || top() == null || TvKeyboard.put(text)) return; // an open keyboard takes them, a PIN field nothing
+        Screen t = top();
+        NowPlayingView np = t instanceof MusicView ? ((MusicView) t).playing() : null;
+        boolean dj = t instanceof DjView;
+        VoiceLogic.Where where = dj || np != null || t instanceof BookPlayerView ? VoiceLogic.Where.MUSIK : VoiceLogic.Where.SEITE;
+        VoiceLogic.Cmd c = VoiceLogic.parse(text, where);
+        if (VoiceLogic.way(c, where, dj) == VoiceLogic.Way.DO) { heard(text, c, where, np, dj); return; }
+        HomeSheet.say(this, jf, text, () -> { if (resumed && login == null && top() == t) heard(text, c, where, np, dj); }, // "Licht aus"
+                n -> android.widget.Toast.makeText(this, n, android.widget.Toast.LENGTH_LONG).show());
+    }
+
+    private void heard(String text, VoiceLogic.Cmd c, VoiceLogic.Where where, NowPlayingView np, boolean dj) {
+        switch (VoiceLogic.way(c, where, dj)) {
+            case SEARCH: searchFor(c == null ? text : c.text); break;
+            case WISH: Dj.of(this, jf).wish(dj || c == null ? text : c.text); openDj(); break; // the wish first: it starts him, openDj() then does not
+            case DO: {
+                if (c.kind == VoiceLogic.Kind.OPEN) { goTo(c.text, null); break; }
+                AudioPlayer p = AudioPlayer.get(this, jf);
+                String no = !p.hasTrack() ? "Gerade läuft keine Musik" : music(c, p, np) ? null : "Das geht hier nicht";
+                if (no != null) android.widget.Toast.makeText(this, no, android.widget.Toast.LENGTH_SHORT).show();
+                break;
+            }
+            default:
+        }
+    }
+
+    /** False = not possible here. */
+    private boolean music(VoiceLogic.Cmd c, AudioPlayer p, NowPlayingView np) {
+        switch (c.kind) {
+            case PAUSE: p.pause(); return true;
+            case RESUME: p.play(); return true;
+            case NEXT: p.next(); return true;
+            case PREV: p.prevTrack(); return true;
+            case RESTART: if (p.canSeek()) p.seekTo(0); return p.canSeek();
+            case SEEK_BY: if (p.canSeek()) p.seekTo(Math.max(0, Math.min(p.positionMs() + c.sec * 1000L, p.durationMs() - 1000))); return p.canSeek();
+            case SEEK_TO: if (!p.canSeek() || c.sec * 1000L >= p.durationMs()) return false; p.seekTo(c.sec * 1000L); return true;
+            case SPEED_SET: case SPEED_UP: case SPEED_DOWN:
+                if (p.isLive()) return false;
+                p.setSpeed(c.kind == VoiceLogic.Kind.SPEED_SET ? c.speed : p.speed() + (c.kind == VoiceLogic.Kind.SPEED_UP ? .25f : -.25f), p.keepPitch());
+                return true;
+            case SHUFFLE_ON: case SHUFFLE_OFF: p.setShuffle(c.kind == VoiceLogic.Kind.SHUFFLE_ON); return true;
+            case REPEAT_ON: case REPEAT_OFF: {
+                int want = c.kind == VoiceLogic.Kind.REPEAT_ON ? AudioLogic.REPEAT_ONE : AudioLogic.REPEAT_OFF;
+                while (p.repeat() != want) p.cycleRepeat();
+                return true;
+            }
+            case VOL_UP: case VOL_DOWN: return Remote.louder(this, c.kind == VoiceLogic.Kind.VOL_UP);
+            case FAVORITE: {
+                AudioPlayer.Track t = p.current();
+                if (t.isExternal() || t.isBook()) return false;
+                if (!PhoneFav.is(t)) PhoneFav.toggle(this, jf, t);
+                return true;
+            }
+            case SLEEP_IN: p.sleepIn(Math.max(1, Math.round(c.sec / 60f))); return true;
+            case SLEEP_END: p.sleepAtEndOfTrack(); return true;
+            case SLEEP_OFF: p.cancelSleep(); return true;
+            case LYRICS_TRANSLATE: case LYRICS_ORIGINAL: return np != null && np.words(c.kind == VoiceLogic.Kind.LYRICS_TRANSLATE);
+            default: return false;
+        }
+    }
+
     /** Musik tab with "Läuft gerade" open (the DJ's page first while he is at work); nothing loaded = a short hint instead. */
     void openNowPlaying() {
         if (Dj.on() && !(top() instanceof DjView)) { openDj(); return; }
@@ -289,18 +357,20 @@ public final class MainActivity extends Activity implements Nav {
             return;
         }
         closeOverlay();
+        final int from = top() instanceof HomeView ? ((HomeView) top()).tab() : tabScreen != null && tabScreen == top() ? tabScreenTab : 3;
         goTab(3);
         Screen s = tabCache.get(3);
-        if (s instanceof MusicView) s.post(((MusicView) s)::openNowPlaying);
+        if (s instanceof MusicView) s.post(() -> ((MusicView) s).openNowPlaying(from == 3 ? null : () -> { goTab(from); if (top() != null) top().restoreFocus(); }));
     }
 
     @Override
     public void goTab(int tab) {
+        long t0 = Marks.now();
         closeOverlay();
         if (tab >= 3 && stack.size() > 1 && tabScreen == top() && tabScreenTab == tab) return; // already there
         while (stack.size() > 1) {
             Screen s = stack.remove(stack.size() - 1);
-            if (tabCache.containsValue(s)) { s.rememberFocus(); s.pause(); root.removeView(s); } // kept built with its pictures, only taken off screen
+            if (tabCache.containsValue(s)) { s.rememberFocus(); s.pause(); s.setVisibility(View.INVISIBLE); } // kept built with its pictures, only taken off screen
             else release(s);
         }
         tabScreen = null;
@@ -329,23 +399,16 @@ public final class MainActivity extends Activity implements Nav {
         }
         tabScreen = s;
         tabScreenTab = tab;
+        s.animate().cancel(); // the bar stays, only the page below it fades
+        s.setAlpha(1f);
         focusTab(s, tab); // at once: a posted focus undid an arrow key pressed in the meantime
         Ui.fadeIn(s);
+        Marks.step("page " + tab, t0);
     }
 
-    /** Puts the focus on the header tab `tab` of a screen (found by its label), so the arrow keys carry on along the bar. */
-    private void focusTab(View v, int tab) {
-        View t = findTab(v, Header.TABS[tab]);
-        if (t != null) t.requestFocus();
-    }
-
-    private View findTab(View v, String label) {
-        if (v instanceof android.widget.TextView && v.isFocusable() && label.contentEquals(((android.widget.TextView) v).getText())) return v;
-        if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) { View r = findTab(g.getChildAt(i), label); if (r != null) return r; }
-        }
-        return null;
+    /** Puts the focus on the header tab `tab` of a screen (its bar), so the arrow keys carry on along the bar. */
+    private void focusTab(android.view.ViewGroup v, int tab) {
+        for (int i = v.getChildCount() - 1; i >= 0; i--) if (v.getChildAt(i) instanceof Header) { ((Header) v.getChildAt(i)).focusTab(tab); return; }
     }
 
     @Override
@@ -402,13 +465,18 @@ public final class MainActivity extends Activity implements Nav {
         resumed = true;
         Jf.onSignedOut = signedOut;
         if (!jf.connected() && login == null) { showLogin(); return; } // signed out while in the background
+        HomeNet.check(jf, () -> {});
+        Sync.start();
         Screen t = top();
         if (t != null) t.resume();
+        String said = SayActivity.take();
+        if (said != null && !said.isEmpty()) root.post(() -> said(said));
     }
 
     @Override
     protected void onPause() {
         resumed = false;
+        Fresh.stop(true);
         Screen t = top();
         if (t != null) t.pause();
         super.onPause();
@@ -445,6 +513,7 @@ public final class MainActivity extends Activity implements Nav {
         if (overlay != null) { closeOverlay(); return; }
         if (login != null && jf.connected()) { showHome(); return; } // "Server hinzufügen" opened from the account menu: back = stay
         if (login != null) { super.onBackPressed(); return; } // login page: leave at once, nothing to protect (TV-5)
+        if (top() instanceof SearchView && ((SearchView) top()).backToField()) return;
         if (stack.size() > 1) { pop(); return; }
         if (top() instanceof HomeView && ((HomeView) top()).tab() != 0) { goTab(0); return; } // Filme / Serien: back to the start page, like the phone
         if (top() instanceof HomeView && ((HomeView) top()).backToTop()) return; // start page below the hero: up first, leave on the next BACK
@@ -522,9 +591,13 @@ public final class MainActivity extends Activity implements Nav {
             if (tab == 0 || isDestroyed()) return;
             if (!resumed || !(top() instanceof HomeView)) { idleUi.postDelayed(this, 5000); return; }
             if (idle()) {
-                long t0 = android.os.SystemClock.uptimeMillis();
-                tabCache.put(tab, tab == 3 ? MusicView.create(MainActivity.this, jf, MainActivity.this) : TvLibraryView.create(MainActivity.this, jf, MainActivity.this));
-                android.util.Log.i("fftab", "ahead " + tab + " " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
+                long t0 = Marks.now();
+                Screen s = tab == 3 ? MusicView.create(MainActivity.this, jf, MainActivity.this) : TvLibraryView.create(MainActivity.this, jf, MainActivity.this);
+                tabCache.put(tab, s);
+                s.setVisibility(View.INVISIBLE); // laid out now, below the start page, not at the first switch
+                root.addView(s, 0, new FrameLayout.LayoutParams(-1, -1));
+                Ui.noClip(s);
+                Marks.step("ahead " + tab, t0);
             }
             idleUi.postDelayed(this, 2000);
         }

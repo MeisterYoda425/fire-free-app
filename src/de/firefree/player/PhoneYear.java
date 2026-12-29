@@ -814,7 +814,7 @@ final class PhoneYear extends Screen {
         c.addView(Ui.text(a, "Geschätzt  ·  " + num(res.songs) + (res.songs == 1 ? " Titel" : " verschiedene Titel"), 14, Ui.TEXT2, Ui.REGULAR), lp(8));
         LinearLayout two = new LinearLayout(a);
         int w = (a.getResources().getDisplayMetrics().widthPixels - Ui.dp(56) - Ui.dp(16)) / 2;
-        if (res.topSong != null) two.addView(coverCard("Top-Song", res.topSong, w), new LinearLayout.LayoutParams(w, -2));
+        if (res.topSong != null) two.addView(coverCard("Top-Lied", res.topSong, w), new LinearLayout.LayoutParams(w, -2));
         if (res.topAlbum != null) {
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, -2);
             if (res.topSong != null) l.leftMargin = Ui.dp(16);
@@ -846,7 +846,7 @@ final class PhoneYear extends Screen {
 
     private LinearLayout first() {
         LinearLayout c = col(Gravity.BOTTOM);
-        c.addView(kicker("Dein erster Song des Jahres"));
+        c.addView(kicker("Dein erstes Lied des Jahres"));
         int w = Math.min(Ui.dp(240), a.getResources().getDisplayMetrics().widthPixels - Ui.dp(56));
         RoundImage p = cover(res.firstSong, 10);
         lift(p, 10, 16);
@@ -1029,7 +1029,7 @@ final class PhoneYear extends Screen {
         if (res.topMovie != null) picks.add(pick("Top-Film", res.topMovie));
         if (!res.topSeries.isEmpty()) picks.add(pick("Top-Serie", res.topSeries.get(0)));
         if (!res.topArtists.isEmpty()) picks.add(pick("Top-Künstler", res.topArtists.get(0)));
-        if (res.topSong != null) picks.add(pick("Top-Song", res.topSong));
+        if (res.topSong != null) picks.add(pick("Top-Lied", res.topSong));
         for (int i = 0; i < picks.size(); i += 2) {
             LinearLayout row = new LinearLayout(a);
             row.addView(picks.get(i), new LinearLayout.LayoutParams(0, -2, 1f));

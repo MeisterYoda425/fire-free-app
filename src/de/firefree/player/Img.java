@@ -42,9 +42,17 @@ final class Img {
 
     /**
      * Hero backdrop for the start page (w x h, not full screen): cropped to the content (no black bars), with a soft left fade for the text
-     * column, a bottom fade into the black page and a light shade under the header, all baked into one bitmap.
+     * column, a bottom fade into the black page and a light shade under the header, all baked into one bitmap. Bright art gets more of it;
+     * dots = the page dots lie on the right, above the bottom fade.
      */
-    static Bitmap heroScrim(Bitmap src, int w, int h) {
+    /** The big picture goes to the GPU here, off the main thread, not in the first frame of its fade. */
+    static Bitmap toGpu(Bitmap b) {
+        Bitmap hw = android.os.Build.VERSION.SDK_INT >= 28 ? b.copy(Bitmap.Config.HARDWARE, false) : null;
+        if (hw == null) b.prepareToDraw();
+        return hw == null ? b : hw;
+    }
+
+    static Bitmap heroScrim(Bitmap src, int w, int h, boolean dots) {
         Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas c = new android.graphics.Canvas(out);
         android.graphics.Rect r = content(src);
@@ -54,15 +62,8 @@ final class Img {
         c.drawBitmap(src, r, new android.graphics.RectF((w - dw) / 2, top, (w + dw) / 2, top + dh),
                 new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
         // how bright is the picture where the text sits (left half, lower 60 %)? bright art gets a darker scrim
-        long sum = 0;
-        int n = 0;
-        for (int yy = 0; yy < 12; yy++) for (int xx = 0; xx < 16; xx++) {
-            int p = out.getPixel(Math.min(w - 1, (int) (w * .5f * (xx + .5f) / 16f)), Math.min(h - 1, (int) (h * (.4f + .55f * (yy + .5f) / 12f))));
-            sum += (((p >> 16) & 255) * 299 + ((p >> 8) & 255) * 587 + (p & 255) * 114) / 1000;
-            n++;
-        }
-        float lum = sum / (n * 255f);
-        float t = Math.max(0f, Math.min(1f, (lum - .18f) / .30f)); // 0 = preview values, 1 = strongest
+        float t = bright(out, 0f, .4f, .5f, .95f); // 0 = preview values, 1 = strongest
+        float tTop = bright(out, .5f, 0f, 1f, .14f), tDots = dots ? bright(out, .82f, .66f, .97f, .78f) : 0f;
         android.graphics.Paint g = new android.graphics.Paint();
         g.setDither(true);
         // left fade (preview: .55 -> .18 at 30 % -> 0 at 52 %), pushed toward .88 / .70 / .40 / 0 at 70 % on bright art
@@ -78,7 +79,25 @@ final class Img {
         float th = h * .16f;
         g.setShader(new android.graphics.LinearGradient(0, 0, 0, th, TOP_SHADE, null, android.graphics.Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, th, g);
+        if (tTop > 0) { // clock and account on a bright sky
+            g.setShader(new android.graphics.LinearGradient(0, 0, 0, th, black(.35f * tTop), 0, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, th, g);
+        }
+        if (tDots > 0) {
+            g.setShader(new android.graphics.RadialGradient(w * .89f, h * .72f, w * .18f, black(.55f * tDots), 0, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(w * .71f, 0, w, h, g);
+        }
         return out;
+    }
+
+    /** How much darker the area (fractions of the picture) must get, 0..1. */
+    private static float bright(Bitmap b, float x0, float y0, float x1, float y1) {
+        int[] v = new int[192];
+        for (int i = 0; i < v.length; i++) {
+            int p = b.getPixel((int) (b.getWidth() * (x0 + (x1 - x0) * (i % 16 + .5f) / 16f)), (int) (b.getHeight() * (y0 + (y1 - y0) * (i / 16 + .5f) / 12f)));
+            v[i] = (((p >> 16) & 255) * 299 + ((p >> 8) & 255) * 587 + (p & 255) * 114) / 1000;
+        }
+        return ImgLogic.shade(v);
     }
 
     private static float lerp(float a, float b, float t) { return a + (b - a) * t; }

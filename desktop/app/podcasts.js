@@ -82,7 +82,7 @@ const Podcasts = {
       const mark = icon('check', done ? 'Als ungehört markieren' : 'Als gehört markieren', () => { this.mark(e.key, !done); draw(); });
       mark.classList.toggle('on', !!done);
       return h('div', {className: 'track pod'}, h('button', {className: 'hit', onclick: () => this.play(show, e)}, h('span', {className: 'tt'}, h('b', {}, e.title),
-        h('small', {}, [fresh && 'Neu', e.date && new Date(e.date).toLocaleDateString('de-DE'), e.sec && length(Math.max(1, Math.round(e.sec / 60))), done ? 'Gehört' : pos && e.sec > pos && `noch ${Math.max(1, Math.round((e.sec - pos) / 60))} Min.`].filter(Boolean).join(' · ')),
+        h('small', {}, [fresh && 'Neu', e.date && new Date(e.date).toLocaleDateString('de-DE'), e.sec && length(Math.max(1, Math.round(e.sec / 60))), done ? 'Gehört' : pos && e.sec > pos && 'noch ' + length(Math.max(1, Math.round((e.sec - pos) / 60)))].filter(Boolean).join(' · ')),
         e.desc && h('p', {}, e.desc), !done && pos > 0 && e.sec > 0 && h('span', {className: 'prog'}, bar(Math.min(100, 100 * pos / e.sec))))), mark);
     }));
     draw();

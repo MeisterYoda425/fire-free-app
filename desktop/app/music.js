@@ -82,27 +82,53 @@ const Music = {
   loud(v) { S.volume = v; save(); this.level(); },
   nudge(d) { this.loud(Math.max(0, Math.min(1, (S.volume ?? 1) + d))); for (const x of Object.values(this.ui)) { x.vol.value = S.volume; fillBar(x.vol); } },
   /** Learns: a song that was heard for a while. */
-  noted() { if (this.t && !this.t.url && !isBook(this.t) && !this.quiet && this.a.currentTime >= 30) Taste.note(this.t, false); },
+  /** Heard in private: the server, the mixes and the DJ learn nothing of it. Until the app is closed; books keep their place. */
+  hush() {
+    if (!this.secret) this.report('Stopped');
+    this.secret = !this.secret;
+    if (!this.secret && !this.quiet) this.report('');
+    toast(this.secret ? 'Privat: Was du hörst, zählt nicht mit' : 'Was du hörst, zählt wieder mit'); this.draw();
+  },
+  /** Does the sleep timer end with this song? */
+  get halts() { const n = this.list[this.pos + 1]; return sleep.end === 'album' ? S.repeat === 'one' || !n || n.AlbumId !== this.t.AlbumId : sleep.end; },
+  noted() { if (!this.secret && this.t && !this.t.url && !isBook(this.t) && !this.quiet && this.a.currentTime >= 30) Taste.note(this.t, false); },
   load(el, t, at = 0) {
     let plain = false;
+    this.unhook(el);
     el.track = t; el.preload = 'auto';
     el.onerror = () => { // a format this machine does not know: let the server make an MP3 of it
       if (el.track !== t) return;
       if (plain || t.url) { if (el !== this.a) { el.track = null; return; } toast(`„${t.Name}“ lässt sich nicht abspielen.`); return !this.quiet && ++this.fails <= 3 && this.pos + 1 < this.list.length && this.go(this.pos + 1); }
       const heard = el.currentTime || at;
+      this.unhook(el);
       plain = true; el.src = `${S.server}/Audio/${t.Id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`; if (heard) el.currentTime = heard; if (el === this.a && !this.quiet) el.play().catch(() => {});
     };
     el.onplaying = () => { if (el === this.a) this.fails = 0; };
-    el.src = t.url || Offline.url(t.Id) || `${S.server}/Audio/${t.Id}/stream?static=true`;
+    const own = t.url || Offline.url(t.Id), file = `${S.server}/Audio/${t.Id}/stream?static=true`;
+    if (own || !opt('song') || isBook(t)) el.src = own || file; else this.small(el, t, file);
     el.volume = this.volume(el); if (at) el.currentTime = at;
     el.defaultPlaybackRate = el.playbackRate = isPod(t) ? Podcasts.data.rate : t.url ? 1 : isBook(t) ? S.bookRate || 1 : S.rate || 1;
+  },
+  unhook(el) { if (el.hls) el.hls.close(); el.hls = null; },
+  /** Converted by the server, in pieces: a converted file as one stream could not be jumped in. A song that is small enough already comes as it is. */
+  async small(el, t, file) {
+    el.removeAttribute('src'); el.load(); // the old song ends; play() and a place asked for now hold for the new one
+    const whole = () => { if (el.hls !== hls) return; const at = el.currentTime, on = !el.paused; el.hls = null; el.src = file; el.currentTime = at; if (on) el.play().catch(() => {}); };
+    const hls = el.hls = Object.assign(new Hls(el, whole), {id: Math.random().toString(36).slice(2)}); // without an id of its own the next song would end the conversion of this one
+    const url = `${S.server}/Audio/${t.Id}/universal?userId=${S.user}&deviceId=${S.device}&playSessionId=${hls.id}&maxStreamingBitrate=${opt('song') * 1000}&container=mp3,flac,m4a,aac,ogg,opus,wav&transcodingContainer=mp4&transcodingProtocol=hls&audioCodec=aac&enableRedirection=false`;
+    try {
+      const r = await fetch(url, {headers: {Authorization: auth()}, signal: hls.stop.signal});
+      if (!r.ok || !/mpegurl/i.test(r.headers.get('Content-Type'))) { hls.close(); return whole(); }
+      const text = await r.text();
+      if (el.hls === hls) await hls.open(url, el.currentTime, text);
+    } catch { if (el.hls === hls) { hls.close(); whole(); } }
   },
   /** Plays number i of the queue. fade: seconds over the last one; at: start in seconds; quiet: only get ready. */
   go(i, {fade = 0, at = 0, quiet = false} = {}) {
     Karaoke.off(); // before a fade reads the old volume
     if (this.t && !this.ended) { this.report('Stopped'); this.noted(); }
     if (i >= this.list.length && i > 0) {
-      if (S.repeat === 'all') i = 0; else { this.ended = true; if (Dj.s && Dj.s.started) { this.a.pause(); return Dj.song(); } if (opt('similar') && !this.t.url && !isBook(this.t)) return this.more(); this.a.pause(); return; }
+      if (S.repeat === 'all') i = 0; else { this.ended = true; if (Dj.s && Dj.s.started) { this.a.pause(); return Dj.song(); } if (opt('similar') && !this.t.url && !isBook(this.t)) return this.more(); this.a.pause(); House.light(); return; }
     }
     if (i < 0) return;
     const old = this.a, t = this.list[i];
@@ -123,8 +149,6 @@ const Music = {
     Dj.song();
     if (navigator.mediaSession) {
       navigator.mediaSession.metadata = new MediaMetadata({title: t.Name, artist: by(t), album: t.Album || '', artwork: cover(t) ? [{src: cover(t, 512), sizes: '512x512'}] : []});
-      for (const [k, f] of Object.entries({play: () => Video.v ? Video.v.play() : this.toggle(), pause: () => Video.v ? Video.v.pause() : this.pause(),
-        nexttrack: () => Video.v ? Video.playNext() : this.next(), previoustrack: () => Video.v ? void (Video.v.currentTime -= 10) : this.back()})) navigator.mediaSession.setActionHandler(k, f);
     }
   },
   blend(from, to, sec) {
@@ -143,18 +167,19 @@ const Music = {
     this.a.pause();
     const list = this.list, seen = new Set(list.map(t => t.Id)), r = await api(`/Items/${this.t.Id}/InstantMix?userId=${S.user}&limit=60`).catch(() => null);
     const add = (r && r.Items || []).filter(t => !seen.has(t.Id));
-    if (this.list !== list || !add.length) return;
+    if (this.list !== list) return;
+    if (!add.length) return House.light();
     this.list = [...list, ...add]; this.base.push(...add); this.go(list.length);
   },
   next() {
-    if (skips(this.t)) return void (this.a.currentTime += 30);
-    if (!this.t.url && !this.quiet && this.a.currentTime < 30 && (this.list[this.pos + 1] || opt('similar'))) { Taste.note(this.t, true); Dj.skipped = !!Dj.s; } // pushed away
+    if (skips(this.t)) return void (this.a.currentTime += opt('jumpBook'));
+    if (!this.t.url && !this.quiet && this.a.currentTime < 30 && (this.list[this.pos + 1] || opt('similar'))) { if (!this.secret) Taste.note(this.t, true); Dj.skipped = !!Dj.s; } // pushed away
     this.go(this.pos + 1);
   },
-  back() { if (skips(this.t)) this.a.currentTime -= 30; else this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
+  back() { if (skips(this.t)) this.a.currentTime -= opt('jumpBook'); else this.a.currentTime > 4 || !this.pos ? this.a.currentTime = 0 : this.go(this.pos - 1); },
   pause() { Dj.hush(); clearInterval(this.ramp); this.level(); this.els[1].pause(); this.a.pause(); },
   toggle() { if (!this.a.paused) return this.pause(); if (this.ctx) this.ctx.resume(); if (this.quiet) { this.quiet = false; this.report(''); } clipOff(); this.a.play().catch(() => {}); },
-  report(kind) { if (this.t && !this.t.url && !(this.quiet && kind)) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: 'DirectPlay', CanSeek: true, VolumeLevel: Math.round((S.volume ?? 1) * 100), IsMuted: this.a.muted}); },
+  report(kind) { if (this.t && !(this.secret && !isBook(this.t)) && !this.t.url && !(this.quiet && kind)) post('/Sessions/Playing' + (kind && '/' + kind), {ItemId: this.t.Id, PlaySessionId: (this.a.hls || {}).id || this.session, PositionTicks: Math.round((this.a.currentTime || 0) * TICKS), IsPaused: this.a.paused, PlayMethod: this.a.hls ? 'Transcode' : 'DirectPlay', CanSeek: true, VolumeLevel: Math.round((S.volume ?? 1) * 100), IsMuted: this.a.muted}); },
   rate(v) { if (isPod(this.t)) Podcasts.data.rate = v; else if (isBook(this.t)) S.bookRate = v; else S.rate = v; save(); for (const e of isPod(this.t) ? [this.air] : this.els) if (e.track) e.playbackRate = e.defaultPlaybackRate = v; },
 
   /** The queue survives closing the app; at most 500 songs, only what the lists show. */
@@ -170,7 +195,7 @@ const Music = {
       this.list = q.list; this.base = [...q.list]; this.go(q.pos, {at: q.at, quiet: true});
     } catch { localStorage.removeItem('firefree-queue'); }
   },
-  reset() { Dj.end(); Karaoke.off(); this.pause(); this.air.pause(); this.t = null; this.list = []; localStorage.removeItem('firefree-queue'); document.getElementById('mini').hidden = true; document.body.classList.remove('music'); },
+  reset() { Dj.end(); Karaoke.off(); this.pause(); this.air.pause(); this.els.forEach(this.unhook); this.t = null; this.list = []; localStorage.removeItem('firefree-queue'); document.getElementById('mini').hidden = true; document.body.classList.remove('music'); Bar.send(); },
 
   /** Right click on a line: plays it again and again; once more, a click on a line or another song ends it. */
   again(l) {
@@ -240,7 +265,7 @@ const Music = {
     u.now = h('span', {className: 'time'}, '0:00'); u.len = h('span', {className: 'time'}, Logic.time((t.RunTimeTicks || 0) / TICKS));
     u.vol = h('input', {type: 'range', className: 'vol', min: 0, max: 1, step: .02, value: S.volume ?? 1, ariaLabel: 'Lautstärke', oninput: () => { this.loud(+u.vol.value); for (const x of Object.values(this.ui)) { x.vol.value = S.volume; fillBar(x.vol); } }});
     fillBar(u.vol); u.vol.addEventListener('wheel', e => { e.preventDefault(); this.nudge(e.deltaY < 0 ? .05 : -.05); }, {passive: false});
-    u.keys = live(t) ? [u.play] : isPod(t) ? [icon('back10', '30 Sekunden zurück', () => this.back()), u.play, icon('fwd10', '30 Sekunden vor', () => this.next()), h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.tempo()}, String(Podcasts.data.rate).replace('.', ',') + '×')] : [!book && sw(this.smart ? 'smart' : 'shuffle', this.smart ? 'Smart Shuffle' : 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
+    u.keys = live(t) ? [u.play] : isPod(t) ? [icon('back10', opt('jumpBook') + ' Sekunden zurück', () => this.back()), u.play, icon('fwd10', opt('jumpBook') + ' Sekunden vor', () => this.next()), h('button', {className: 'round rate', title: 'Tempo', onclick: () => this.tempo()}, String(Podcasts.data.rate).replace('.', ',') + '×')] : [!book && sw(this.smart ? 'smart' : 'shuffle', this.smart ? 'Smart Shuffle' : 'Zufall', this.mixed, () => this.mix()), icon(book ? 'back10' : 'prev', book ? '30 Sekunden zurück' : 'Zurück', () => this.back()), u.play, icon(book ? 'fwd10' : 'next', book ? '30 Sekunden vor' : 'Weiter', () => this.next()),
       !book && sw(S.repeat === 'one' ? 'one' : 'repeat', 'Wiederholen', S.repeat, () => this.repeat())].filter(Boolean);
     return u;
   },
@@ -248,16 +273,17 @@ const Music = {
   draw() {
     const t = this.t, box = document.getElementById('mini'), u = this.controls('mini');
     box.hidden = false; document.body.classList.add('music');
-    box.replaceChildren(h('button', {className: 'song', ariaLabel: 'Läuft gerade öffnen', onclick: () => Dj.s && Dj.s.started ? Dj.open() : this.open(true)}, img(cover(t, 96)), h('span', {}, h('b', {}, t.Name), h('small', {}, by(t)))),
+    box.replaceChildren(h('button', {className: 'song', ariaLabel: 'Läuft gerade öffnen', onclick: () => Dj.s && Dj.s.started ? Dj.open() : this.open(true)}, img(cover(t, 96)), h('span', {}, h('b', {}, t.Name), h('small', {}, [this.secret && !isBook(t) && 'Privat', by(t)].filter(Boolean).join(' · ')))),
       h('div', {className: 'mid'}, h('div', {className: 'keys'}, ...u.keys), live(t) ? h('small', {}, 'Live') : h('div', {className: 'line'}, u.now, u.bar, u.len)), h('div', {className: 'end'}, u.vol, ...(shell ? [icon('pip', 'Mini-Player', () => Small.open())] : []), icon('more', 'Mehr', () => this.menu())));
     box.oncontextmenu = e => { e.preventDefault(); this.menu(); };
-    this.drawNow();
+    this.drawNow(); Bar.send();
   },
   menu() {
     const t = this.t, synced = this.lines && this.lines.some(l => l.at != null);
     if (t.url) return menu(t.Name, '', [isPod(t) && ['Tempo', () => this.tempo()], ['Einschlaftimer', () => sleepMenu()]]);
     menu(t.Name, by(t), [Dj.s && ['DJ', () => Dj.open()], ...(isBook(t) ? [] : trackActions(t)),
-      this.lines && this.lines.length > 0 && [this.first ? 'Originaltext zeigen' : 'Liedtext übersetzen', () => this.translate()],
+      this.lines && this.lines.length > 0 && [this.first ? 'Originaltext zeigen' : 'Liedtext übersetzen', () => this.translate()], t.Type === 'Audio' && ['Liedtext suchen', () => findLyrics(t)],
+      !isBook(t) && [this.secret ? 'Privat hören ausschalten' : 'Privat hören', () => this.hush()],
       synced && ['Liedtext-Versatz', () => { const d = panel('Liedtext-Versatz', h('p', {}, 'Passt den Text an, wenn er zu früh oder zu spät kommt. Gilt nur für dieses Lied.'), h('div', {className: 'head'}, pill('Text später', () => this.shift(-100)), pill('Text früher', () => this.shift(100)), pill('Zurücksetzen', () => this.shift(0)), pill('Fertig', () => d.close(), true))); }],
       ['Tempo', () => this.tempo()],
       ['Klang', soundPanel], ['Einschlaftimer', () => sleepMenu()], ['Abspielen auf …', () => Remote.pick([t.Id], this.a.currentTime, () => this.pause())], !isBook(t) && ['Info zum Titel', () => trackInfo(t)]]);
@@ -288,7 +314,7 @@ const Music = {
     box.className = view ? '' : 'alone';
     box.replaceChildren(...[glow, icon('down', 'Schließen', () => this.open(false)),
       h('div', {className: 'deck'}, this.art,
-        h('div', {className: 'what'}, h('div', {}, h('h2', {}, t.Name), h('p', {}, ...(t.ArtistItems && t.ArtistItems.length ? t.ArtistItems.flatMap((x, k) => [k ? ', ' : '', link(x.Id, x.Name)]) : [by(t)]), t.Album && ' · ', t.Album && link(t.AlbumId, t.Album))), !t.url && liked(t), icon('more', 'Mehr', () => this.menu())),
+        h('div', {className: 'what'}, h('div', {}, h('h2', {}, t.Name), h('p', {}, this.secret && !isBook(t) && 'Privat · ', ...(t.ArtistItems && t.ArtistItems.length ? t.ArtistItems.flatMap((x, k) => [k ? ', ' : '', link(x.Id, x.Name)]) : [by(t)]), t.Album && ' · ', t.Album && link(t.AlbumId, t.Album))), !t.url && liked(t), icon('more', 'Mehr', () => this.menu())),
         !live(t) && h('div', {className: 'pos'}, u.bar, u.now, u.len), h('div', {className: 'keys'}, ...u.keys), h('div', {className: 'loud'}, svg('quiet'), u.vol, svg('loud'))),
       view && h('div', {className: 'side'}, h('div', {className: 'head'}, ...views.map(v => pill(v, () => { this.view = v; this.drawNow(); }, v === view)), h('span', {className: 'grow'}),
         view === 'Liedtext' && lines.length > 0 && Karaoke.button(), view === 'Liedtext' && lines.length > 0 && pill(this.first ? 'Original' : 'Übersetzen', () => this.translate()), view === 'Lesezeichen' && pill('Hier setzen', () => { const m = Math.floor(this.a.currentTime); if (marks(t).some(x => Math.abs(x - m) < 3)) return toast('Hier ist schon eins.'); S.marks = {...S.marks, [t.Id]: [...marks(t), m].sort((a, b) => a - b)}; save(); this.drawNow(); }, null, 'plus'), view === 'Als Nächstes' && this.list.some(x => !x.url) && pill('Als Playlist speichern', () => toPlaylist(this.list.filter(x => !x.url).map(x => x.Id)), null, 'plus'), view === 'Als Nächstes' && this.list.length > this.pos + 1 && pill('Leeren', () => this.clear())), view === 'Liedtext' && Karaoke.slider(), side)].filter(Boolean));
@@ -305,8 +331,8 @@ const Music = {
     if (!this.t || live(this.t)) return;
     for (const u of Object.values(this.ui)) { if (isFinite(d)) u.bar.max = d; u.bar.value = t; fillBar(u.bar); u.now.textContent = Logic.time(t); }
     if (isPod(this.t)) return Podcasts.keep(this.t, a);
-    if (!this.counted && t > 1) { this.counted = true; S.heard = [this.t.Id, ...(S.heard || []).filter(i => i !== this.t.Id)].slice(0, 1000); save(); }
-    if (n && isFinite(d) && !a.paused && !this.fading && S.repeat !== 'one' && !sleep.end) { // get the next song ready, fade when it is time
+    if (!this.counted && t > 1) { this.counted = true; if (!this.secret) S.heard = [this.t.Id, ...(S.heard || []).filter(i => i !== this.t.Id)].slice(0, 1000); save(); }
+    if (n && isFinite(d) && !a.paused && !this.fading && S.repeat !== 'one' && !this.halts) { // get the next song ready, fade when it is time
       const f = this.fadeSec(n);
       if (d - t < 20 + f && this.els[1].track !== n && !n.url) this.load(this.els[1], n);
       if (f && d > 3 * f && d - t <= f) { this.fading = 1; return this.go(this.pos + 1, {fade: d - t}); }
@@ -341,21 +367,49 @@ for (const e of [...Music.els, Music.air]) {
   e.ontimeupdate = () => { if (e === Music.a) Music.time(); };
   e.onended = () => {
     if (e !== Music.a) return;
-    if (sleep.end) { sleep(0); e.currentTime = 0; return; }
+    if (Music.halts) { House.night(); sleep(0); e.currentTime = 0; setTimeout(() => Music.report('Progress')); return; } // told only after the good night
     if (isPod(Music.t)) { Podcasts.mark(Music.t.key, true); return; } // also with "repeat" on
     if (S.repeat === 'one') { Music.noted(); Music.report('Stopped'); e.currentTime = 0; Music.counted = false; e.play(); Music.report(''); return; }
     if (isBook(Music.t)) return Music.report('Stopped');
     Music.go(Music.pos + 1);
   };
-  e.onplay = e.onpause = () => { if (e !== Music.a || !Music.t) return; for (const u of Object.values(Music.ui)) setIcon(u.play, e.paused ? 'play' : 'pause'); Music.report('Progress'); if (e.paused) { if (!e.ended) Dj.hush(); Music.keep(); if (isPod(Music.t)) Podcasts.keep(Music.t, e, true); } };
+  e.onplay = e.onpause = () => { if (!e.paused) Sample.stop(false); if (e !== Music.a || !Music.t) return; if (!e.paused) House.light(Music.t); for (const u of Object.values(Music.ui)) setIcon(u.play, e.paused ? 'play' : 'pause'); Bar.send(); if (!(e.ended && Music.halts)) Music.report('Progress'); if (e.paused) { if (!e.ended) Dj.hush(); Music.keep(); if (isPod(Music.t)) Podcasts.keep(Music.t, e, true); } };
 }
 setInterval(() => { if (Music.t && !Music.a.paused) { Music.report('Progress'); Music.keep(); } }, 10000);
+/** The keys outside the page (media keys, buttons in the taskbar): the video while one is open, else the music. */
+const Keys = {
+  play: () => Video.v ? Video.resume() : Music.t && Music.a.paused && Music.toggle(), pause: () => Video.v ? Video.pause() : Music.t && Music.pause(), toggle: () => Video.v ? Video.toggle() : Music.t && Music.toggle(),
+  next: () => Video.v ? Video.playNext() : Music.t && Music.next(), back: () => Video.v ? Video.jump(-opt('jump')) : Music.t && Music.back(),
+};
+if (navigator.mediaSession) for (const [k, f] of Object.entries({play: Keys.play, pause: Keys.pause, nexttrack: Keys.next, previoustrack: Keys.back})) navigator.mediaSession.setActionHandler(k, f);
 
 /** The words of a line with their times (karaoke); text between two words belongs to the one before. */
 function words(l) {
   return Logic.cues(l.text, l.cues).map(c => { const s = h('span', {}, c.text); s.at = c.start / TICKS; s.end = c.end / TICKS; return s; });
 }
 /** Bars that move with the music. */
+/** Other lyrics for a song, found by the server; the words are replaced only after they were read and agreed to. */
+async function findLyrics(t) {
+  const why = e => e.status === 403 ? 'Dein Konto darf Liedtexte nicht ändern.' : 'Der Server antwortet nicht.';
+  const box = h('div', {className: 'rows'}, h('p', {className: 'mute', role: 'status'}, 'Der Server sucht …')), d = panel('Liedtext suchen', h('p', {}, t.Name + ' · ' + by(t)), box);
+  const [l, old] = await Promise.all([api(`/Audio/${t.Id}/RemoteSearch/Lyrics`).catch(why), api(`/Audio/${t.Id}/Lyrics`).catch(e => e.status === 404 ? null : 'unknown')]);
+  if (!Array.isArray(l) || !l.length) return box.replaceChildren(h('p', {className: 'mute', role: 'status'}, typeof l === 'string' ? l : 'Nichts gefunden. Der Server sucht nur, wenn in Jellyfin eine Erweiterung für Liedtexte eingerichtet ist.'));
+  const lines = x => ((x.Lyrics || {}).Lyrics || []), timed = x => lines(x).some(y => y.Start != null), has = old && (old === 'unknown' || (old.Lyrics || []).length > 0), exact = has && (old.Lyrics || []).some(y => (y.Cues || []).length);
+  box.replaceChildren(...l.map(x => h('button', {className: 'set', onclick: () => {
+    const p = panel('Diesen Liedtext nehmen?', h('div', {className: 'lyric-new', tabIndex: 0}, lines(x).map(y => y.Text).join('\n')),
+      h('p', {}, exact ? 'Der jetzige Text läuft Wort für Wort mit, der neue kann das vielleicht nicht. Er ersetzt ihn auf dem Server für alle Benutzer, das lässt sich hier nicht rückgängig machen.' : has ? 'Er ersetzt den jetzigen Text auf dem Server für alle Benutzer. Das lässt sich hier nicht rückgängig machen.' : 'Der Text wird auf dem Server gespeichert, für alle Benutzer.'),
+      h('div', {className: 'head'}, pill('Abbrechen', () => p.close()), pill(has ? 'Ersetzen' : 'Speichern', async () => {
+        p.close();
+        try { await api(`/Audio/${t.Id}/RemoteSearch/Lyrics/${encodeURIComponent(x.Id)}`, {method: 'POST'}); } catch (e) { return toast(why(e)); }
+        d.close(); toast('Liedtext gespeichert');
+        if (Music.t && Music.t.Id === t.Id) { Music.first = null; Music.lyrics(Music.t); }
+      }, true)));
+  }}, h('span', {}, (lines(x).find(y => (y.Text || '').trim()) || {}).Text || 'Ohne Text', h('small', {}, [x.ProviderName, timed(x) ? 'läuft mit' : 'ohne Zeiten', lines(x).length + (lines(x).length === 1 ? ' Zeile' : ' Zeilen')].filter(Boolean).join(' · '))), svg('fwd'))));
+}
+/** The average colour of a picture. */
+const tint = src => new Promise((done, fail) => h('img', {crossOrigin: 'anonymous', src, onerror: fail, onload() {
+  const k = h('canvas', {width: 1, height: 1}).getContext('2d'); k.drawImage(this, 0, 0, 1, 1); done([...k.getImageData(0, 0, 1, 1).data].slice(0, 3));
+}}));
 /** The whole spectrum as one wave in the cover's colours, low notes left, high ones right, two slower echoes behind (like TV and phone). */
 function visual() {
   Music.graph(); Music.ctx.resume();
@@ -363,10 +417,7 @@ function visual() {
   let shown = false, last = 0, peak = -50, song = null, fill = ['#c06', '#c6c', '#66f'];
   const colours = t => { // average colour of the cover, turned a little for low and high notes
     song = t; const src = cover(t, 64); if (!src) return;
-    h('img', {crossOrigin: 'anonymous', src, onload() {
-      const k = h('canvas', {width: 1, height: 1}).getContext('2d'); k.drawImage(this, 0, 0, 1, 1);
-      const [hue, sat] = Logic.hue(...k.getImageData(0, 0, 1, 1).data); if (song === t) fill = [-40, 0, 45].map(d => `hsl(${(hue + d + 360) % 360} ${sat}% 60%)`);
-    }});
+    tint(src).then(c => { const [hue, sat] = Logic.hue(...c); if (song === t) fill = [-40, 0, 45].map(d => `hsl(${(hue + d + 360) % 360} ${sat}% 60%)`); }, () => {});
   };
   const paint = now => {
     if (c.isConnected) shown = true; else if (shown) return;
@@ -405,7 +456,7 @@ function soundPanel() {
 // ------------------------------------------------------------------ output device; '' = the computer's standard one. Needs a secure context (the shell marks the app as one)
 const Out = {
   can: () => !!navigator.mediaDevices && 'setSinkId' in HTMLMediaElement.prototype,
-  apply(x) { const id = S.out || ''; if (x && x.setSinkId && (x.sinkId || '') !== id) x.setSinkId(id).catch(() => {}); }, // a device that is gone: stays on the standard one
+  apply(x) { const id = S.out || ''; if (x && x.setSinkId && (x.sinkId || '') !== id) x.setSinkId(id).then(() => { if (x === Video.ac) Video.hear(); }).catch(() => {}); }, // a device that is gone: stays on the standard one
   set(id) { S.out = id; save(); for (const x of [...Music.els, Music.air, Karaoke.a, Music.ctx, Voice.ctx, Video.ac, Video.v]) this.apply(x); },
   async panel() {
     try { (await navigator.mediaDevices.getUserMedia({audio: true})).getTracks().forEach(t => t.stop()); } catch {} // the devices have names only with this permission

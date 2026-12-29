@@ -15,8 +15,6 @@ import android.view.View;
 import android.widget.TextView;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Colors, dp conversion and small view helpers shared by all screens. */
 final class Ui {
@@ -93,15 +91,6 @@ final class Ui {
         GradientDrawable g = box(fill, 0, border, borderPx);
         g.setShape(GradientDrawable.OVAL);
         return g;
-    }
-
-    /** "FSK 12" from a Jellyfin rating ("12", "DE-12", "FSK-16"); anything else (e.g. "PG-13") as is; null = none. */
-    static String fskLabel(String official) {
-        if (official == null) return null;
-        String r = official.trim();
-        if (r.isEmpty()) return null;
-        Matcher m = Pattern.compile("(?i)^(?:de|fsk)?[-: ]*(\\d{1,2})$").matcher(r);
-        return m.matches() ? "FSK " + m.group(1) : r;
     }
 
     /** Outlined label inside running text (the FSK box of the meta line): 1 dp outline all around, radius 3, padding 4/1. */

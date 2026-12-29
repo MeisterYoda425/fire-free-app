@@ -670,7 +670,7 @@ final class Downloads {
         }
     }
 
-    private static HttpURLConnection open(Jf jf, String path, long rangeFrom) throws IOException {
+    static HttpURLConnection open(Jf jf, String path, long rangeFrom) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(Jf.base + path).openConnection();
         c.setInstanceFollowRedirects(false); // a redirect would carry the Authorization header to another host
         c.setConnectTimeout(8000);

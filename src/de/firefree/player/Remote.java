@@ -300,6 +300,14 @@ final class Remote {
         }
     }
 
+    /** One step; false = this device has a fixed volume. */
+    static boolean louder(Context c, boolean up) {
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null || am.isVolumeFixed()) return false;
+        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+        return true;
+    }
+
     private static void volume(RemoteMsg.Cmd c) {
         Jf j = jf;
         if (j == null) return;

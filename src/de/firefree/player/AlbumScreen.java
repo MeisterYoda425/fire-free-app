@@ -22,6 +22,7 @@ final class AlbumScreen extends Screen implements AlbumView.Host, AudioPlayer.Li
     }
 
     void firstFocus() { page.firstFocus(); }
+    void playWhenLoaded() { page.playWhenLoaded(); }
 
     @Override public Nav nav() { return act; }
     @Override public int tab() { return 3; } // Musik

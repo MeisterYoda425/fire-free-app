@@ -33,7 +33,8 @@ final class PhoneGrid extends Screen {
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
     private final Page page;
     private final LinearLayout gridBox;
-    private final TextView count, genrePill, sortPill;
+    private final TextView count, genrePill, sortPill, filterPill, azPill;
+    private int first; // where the list starts: 0, or the first title of the chosen letter
     private final List<TextView> seg = new ArrayList<>();
     private final List<RoundImage> pics = new ArrayList<>();
     private final int cols, cellPx;
@@ -43,6 +44,7 @@ final class PhoneGrid extends Screen {
     private boolean listMode;
     private ViewIcon viewBtn;
     private int shown, segment, run;
+    private int from; // where the next page starts on the server: child mode drops titles here, so `shown` is too small
     private boolean destroyed, loading, more;
     private LinearLayout line;
 
@@ -133,6 +135,20 @@ final class PhoneGrid extends Screen {
         LinearLayout.LayoutParams prl = new LinearLayout.LayoutParams(-1, -2);
         prl.topMargin = Ui.dp(12);
         head.addView(pr, prl);
+        filterPill = pill(Finder.label(spec));
+        azPill = pill("A–Z");
+        if (Finder.fits(spec)) {
+            LinearLayout find = new LinearLayout(a);
+            find.addView(filterPill, new LinearLayout.LayoutParams(-2, Ui.dp(34)));
+            PhoneRows.tap(filterPill, () -> Finder.filter(a, a, spec, () -> { filterPill.setText(Finder.label(spec)); reload(); }), null);
+            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, Ui.dp(34));
+            al.leftMargin = Ui.dp(P.S1);
+            find.addView(azPill, al);
+            PhoneRows.tap(azPill, this::letters, null);
+            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
+            fl.topMargin = Ui.dp(P.S1);
+            head.addView(find, fl);
+        }
 
         gridBox = new LinearLayout(a);
         gridBox.setOrientation(LinearLayout.VERTICAL);
@@ -175,7 +191,7 @@ final class PhoneGrid extends Screen {
     private void genreSheet() {
         List<Overlays.Row> rows = new ArrayList<>();
         rows.add(new Overlays.Row("Alle Genres", null, () -> { spec.genre = null; genrePill.setText("Genres"); reload(); }).checked(spec.genre == null));
-        for (String g : spec.video ? jf.musicVideoGenres(false) : jf.genres(false)) {
+        for (String g : spec.video ? jf.musicVideoGenres(false) : ShowLogic.menu(jf.genres(false))) {
             rows.add(new Overlays.Row(g, null, () -> { spec.genre = g; genrePill.setText(g); reload(); }).checked(g.equals(spec.genre)));
         }
         a.showOverlay(PhoneRows.sheet(a, "Genre", rows));
@@ -192,8 +208,29 @@ final class PhoneGrid extends Screen {
 
     /** Starts over (new segment / genre / sort): the grid is emptied and the first page asked for. */
     private void reload() {
+        first = 0;
+        azPill.setText("A–Z");
+        azPill.setVisibility("SortName".equals(spec.sortBy) ? VISIBLE : GONE);
+        start();
+    }
+
+    /** The letters are asked for when wanted; the list then starts at the chosen one. */
+    private void letters() {
+        final int g = run;
+        io.execute(() -> {
+            try {
+                List<int[]> l = jf.letters(spec, LibraryView.SEG_FILTER[segment]);
+                ui.post(() -> { if (g == run && !destroyed && isShown() && !l.isEmpty()) Finder.letters(a, a, l, (c, i) -> { azPill.setText("Ab " + c); first = i; start(); }); });
+            } catch (Exception e) {
+                ui.post(() -> { if (!destroyed) PhoneTrackMenu.say(a, "Keine Verbindung zum Server."); });
+            }
+        });
+    }
+
+    private void start() {
         run++;
         shown = 0;
+        from = first;
         all.clear();
         pics.clear();
         gridBox.removeAllViews();
@@ -208,7 +245,8 @@ final class PhoneGrid extends Screen {
     /** Cache key of one page of the current query (user, types, parent, person, genre, tag, search, sort, filter, window). */
     private String pageKey(int start, int limit) {
         String q = spec.types + "|" + spec.parentId + "|" + spec.personId + "|" + spec.genre + "|" + spec.tag + "|" + spec.search + "|" + spec.sortBy + "|"
-                + spec.ascending + "|" + spec.minRating + "|" + LibraryView.SEG_FILTER[segment] + "|" + start + "|" + limit;
+                + spec.ascending + "|" + spec.minRating + "|" + LibraryView.SEG_FILTER[segment] + "|" + start + "|" + limit
+                + (spec.resume ? "|resume" : "") + ShowLogic.find(spec.uhd, spec.decade, spec.audio); // the age is applied after the cache
         return DataCache.key(jf.user(), "grid", q);
     }
 
@@ -216,7 +254,7 @@ final class PhoneGrid extends Screen {
 
     /** Parses a page answer; for a fixed list the filter of the segment is applied here. */
     private Object[] parsePage(String json) throws Exception {
-        List<Jf.Item> items = Jf.parse(json);
+        List<Jf.Item> items = Finder.within(spec, Jf.parse(json));
         int tot = spec.staticJson != null ? items.size() : new JSONObject(json).optInt("TotalRecordCount", items.size());
         if (spec.staticJson != null) { // a fixed list: filter here
             List<Jf.Item> f = new ArrayList<>();
@@ -231,7 +269,7 @@ final class PhoneGrid extends Screen {
     private void fetch() {
         if (loading) return;
         loading = true;
-        final int g = run, start = shown, limit = "Random".equals(spec.sortBy) ? 300 : PAGE;
+        final int g = run, start = from, limit = "Random".equals(spec.sortBy) ? 300 : PAGE;
         final String key0 = cacheable() ? pageKey(start, limit) : null;
         final String filter = LibraryView.SEG_FILTER[segment];
         io.execute(() -> {
@@ -254,7 +292,7 @@ final class PhoneGrid extends Screen {
                             // a cached answer that arrives after the fresh one must never overwrite it
                             if (cached) { gotCache[0] = true; cachedCount[0] = items.size(); ui.post(() -> { if (g == run && !destroyed && !freshSeen.get()) add(items, tot); }); }
                             else if (!gotCache[0]) { freshSeen.set(true); ui.post(() -> { if (g == run && !destroyed) add(items, tot); }); }
-                            else if (start == 0) { freshSeen.set(true); ui.post(() -> { if (g == run && !destroyed && shown <= cachedCount[0] && !loading) swap(items, tot); }); } // nothing appended meanwhile
+                            else if (start == first) { freshSeen.set(true); ui.post(() -> { if (g == run && !destroyed && shown <= cachedCount[0] && !loading) swap(items, tot); }); } // nothing appended meanwhile
                         } catch (Exception ignored) {}
                     }
 
@@ -295,12 +333,14 @@ final class PhoneGrid extends Screen {
 
     /** The first page changed on the server: rebuild the grid from it, the scroll position stays. */
     private void swap(List<Jf.Item> items, int tot) {
+        run++; // a next page still on its way belongs to the old list
         final int y = page.getScrollY();
         all.clear();
         pics.clear();
         gridBox.removeAllViews();
         line = null;
         shown = 0;
+        from = first;
         add(items, tot);
         page.post(() -> page.scrollTo(0, y));
     }
@@ -308,7 +348,7 @@ final class PhoneGrid extends Screen {
     /** Loads the next page into the cache before the user gets there (fetch() then finds it stored). */
     private void prefetchNext() {
         if (!cacheable() || !more) return;
-        final int g = run, start = shown, limit = PAGE;
+        final int g = run, start = from, limit = PAGE;
         final String filter = LibraryView.SEG_FILTER[segment], key = pageKey(start, limit);
         io.execute(() -> {
             try {
@@ -321,19 +361,22 @@ final class PhoneGrid extends Screen {
         });
     }
 
-    private void add(List<Jf.Item> items, int tot) {
+    private void add(List<Jf.Item> items, int all0) {
         loading = false;
+        from += PAGE;
+        more = spec.staticJson == null && !"Random".equals(spec.sortBy) && from < all0;
+        int tot = spec.fsk < RatingFilter.ALL ? shown + items.size() : all0; // the server cannot count by age
         count.setText(String.format(Locale.GERMANY, "%,d", tot) + " Titel");
-        if (items.isEmpty() && shown == 0) {
+        if (items.isEmpty() && shown == 0 && !more) {
             TextView e = Ui.text(a, "Keine Titel.", P.T_BODY, Ui.INK3, Ui.REGULAR);
             gridBox.addView(e, new LinearLayout.LayoutParams(-2, -2));
             return;
         }
         all.addAll(items);
         render(items);
-        more = spec.staticJson == null && !"Random".equals(spec.sortBy) && shown < tot && !items.isEmpty();
         windowSoon();
-        prefetchNext();
+        if (more && (shown < 24 || items.size() < cols)) fetch(); // a filtered page may hold too few to scroll on
+        else prefetchNext();
     }
 
     /** Draws items as cards (3 columns) or as list rows, one after the other at the end of the grid. */
@@ -371,6 +414,7 @@ final class PhoneGrid extends Screen {
         FrameLayout pf = new FrameLayout(a);
         RoundImage img = new RoundImage(a, Ui.dp(8));
         pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
+        img.film = it;
         Img.later(img, Jf.poster(it, Math.min(1080, Ui.dp(96)))); // real height in px, not a fixed guess
         pics.add(img);
         if (it.isPlayed) pf.addView(Cards.seen(a));
@@ -394,7 +438,7 @@ final class PhoneGrid extends Screen {
             col.addView(m, ml);
         }
         if (!it.genres.isEmpty()) {
-            TextView g = Ui.text(a, TextUtils.join(", ", it.genres.subList(0, Math.min(3, it.genres.size()))), P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            TextView g = Ui.text(a, TextUtils.join(", ", it.shownGenres().subList(0, Math.min(3, it.shownGenres().size()))), P.T_CAPTION, Ui.INK3, Ui.REGULAR);
             g.setSingleLine(true);
             g.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
@@ -435,11 +479,9 @@ final class PhoneGrid extends Screen {
                     list = new ArrayList<>();
                     for (Jf.Item it : Jf.parse(spec.staticJson)) if (seg == 0 || seg == 1 && !it.isPlayed || seg == 2 && it.isPlayed || seg == 3 && it.isFav) list.add(it);
                 } else {
-                    Grid g = new Grid();
-                    g.title = spec.title; g.types = spec.types; g.parentId = spec.parentId; g.personId = spec.personId; g.genre = spec.genre;
-                    g.tag = spec.tag; g.search = spec.search; g.minRating = spec.minRating; g.video = spec.video;
+                    Grid g = spec.copy();
                     g.sortBy = "Random"; g.ascending = true;
-                    list = Jf.parse(jf.library(g, LibraryView.SEG_FILTER[seg], 0, 1));
+                    list = Finder.within(g, Jf.parse(jf.library(g, LibraryView.SEG_FILTER[seg], 0, g.fsk < RatingFilter.ALL ? 100 : 1)));
                 }
                 if (!list.isEmpty()) pick = list.get(new java.util.Random().nextInt(list.size()));
             } catch (Exception ignored) {}

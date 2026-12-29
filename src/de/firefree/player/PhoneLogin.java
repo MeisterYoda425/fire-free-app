@@ -46,7 +46,14 @@ final class PhoneLogin extends FrameLayout {
             else if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) x.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
             return false;
         });
-        Press.click(v, 1f, .94f, r);
+        Press.click(v, 1f, .94f, () -> run(v, r));
+    }
+
+    static View tapped; // only while its action runs
+
+    static void run(View v, Runnable r) {
+        tapped = v;
+        try { r.run(); } finally { tapped = null; }
     }
 
     PhoneLogin(PhoneActivity a, Runnable done) {

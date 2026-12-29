@@ -45,9 +45,12 @@ async function top10(kind) {
   }
   return ids.map(x => by.get(x)).filter(Boolean).slice(0, 10);
 }
+/** The episodes seen, the latest first, and everything started: asked once for all rows of a start page. */
+let seenEps = null, started = null;
+const watched = () => seenEps = seenEps || api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=Episode&filters=IsPlayed&limit=3000&enableImages=false&sortBy=DatePlayed&sortOrder=Descending`).then(r => r.Items);
 /** Fresh episodes of series you have started, one per series. */
 async function fresh() {
-  const [l, heard] = await Promise.all([items('includeItemTypes=Episode&filters=IsUnplayed&isMissing=false&limit=300&' + SORT.Neu), items('includeItemTypes=Episode&filters=IsPlayed&limit=3000&enableImages=false&sortBy=DatePlayed&sortOrder=Descending')]);
+  const [l, heard] = await Promise.all([items('includeItemTypes=Episode&filters=IsUnplayed&isMissing=false&limit=300&' + SORT.Neu), watched()]);
   const mine = new Set(heard.map(e => e.SeriesId)), seen = new Set();
   return l.filter(e => mine.has(e.SeriesId) && !seen.has(e.SeriesId) && seen.add(e.SeriesId)).slice(0, 16);
 }
@@ -55,27 +58,51 @@ async function because() {
   const s = (await items('includeItemTypes=Movie,Episode&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=1'))[0];
   return s ? {title: `Weil du ${s.SeriesName || s.Name} gesehen hast`, list: (await api(`/Items/${s.SeriesId || s.Id}/Similar?userId=${S.user}&limit=20${FIELDS}`)).Items} : [];
 }
-async function resume() {
-  const [r, n, played] = await Promise.all([api(`/UserItems/Resume?userId=${S.user}&limit=16&includeItemTypes=Movie,Episode${FIELDS}`).then(x => x.Items), api(`/Shows/NextUp?userId=${S.user}&limit=16&enableResumable=false${FIELDS}`).then(x => x.Items),
-    items('includeItemTypes=Episode&filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=60&enableImages=false')]), last = {};
+/** `left`: what was not watched for more than 90 days, else what is going on. */
+async function resume(left) {
+  const [r, n, played] = await (started = started || Promise.all([api(`/UserItems/Resume?userId=${S.user}&limit=50&includeItemTypes=Movie,Episode${FIELDS}`).then(x => x.Items), api(`/Shows/NextUp?userId=${S.user}&limit=50&enableResumable=false${FIELDS.replace('fields=', 'fields=DateCreated,')}`).then(x => x.Items), watched()])), last = {};
   for (const e of played) last[e.SeriesId] = last[e.SeriesId] || e.UserData.LastPlayedDate || '';
-  return Logic.merge(r, n, last, 16);
+  return Logic.merge(r, n, last, 16, Date.now(), left);
+}
+/** The next film of the smallest collection of films this one is in, or null. */
+async function sequel(film) {
+  const get = path => api(path, {raw: true}).then(r => r.Items); // raw: child mode must not make a mixed collection look like one of films
+  const sets = await get(`/Items/${film.Id}/Collections?userId=${S.user}`).catch(e => { if (e.status !== 404) throw e; return get(`/Items?userId=${S.user}&recursive=true&includeItemTypes=BoxSet`); }); // older servers: look into all of them
+  const next = Logic.sequel(film, await Promise.all(sets.map(s => get(`/Items?userId=${S.user}&parentId=${s.Id}`))));
+  return next && (await Kids.filter([next]))[0] || null;
 }
 const some = 'sortBy=Random&limit=20&', newest = SORT.Neu + '&limit=20';
 /** key: title, shape, loader, fewest titles to show it */
 const ROWS = {
-  resume: ['Weiterschauen', 'wide', resume, 1], later: ['Später ansehen', 'poster', () => shows('filters=Likes&limit=40&' + SORT.Neu), 1], fresh: ['Neu in deinen Serien', 'wide', fresh, 1], because: ['Weil du … gesehen hast', 'poster', because, 3],
+  resume: ['Weiterschauen', 'wide', () => resume(false), 1], later: ['Merkliste', 'poster', () => shows('filters=Likes&limit=40&' + SORT.Neu), 1], fresh: ['Neu in deinen Serien', 'wide', fresh, 1], because: ['Weil du … gesehen hast', 'poster', because, 3],
   topMovie: ['Top 10 Filme', 'poster rank', () => top10('movie'), 3], topShow: ['Top 10 Serien', 'poster rank', () => top10('tv'), 3], fav: ['Favoriten', 'poster', () => shows('filters=IsFavorite&limit=40&' + byName), 1],
   movies: ['Neu bei Filmen', 'poster', () => items('includeItemTypes=Movie&' + newest), 3], series: ['Neu bei Serien', 'poster', () => items('includeItemTypes=Series&' + newest), 3], best: ['Hoch bewertet', 'poster', () => shows('minCommunityRating=7.5&filters=IsUnplayed&' + some), 3],
   drama: ['Drama', 'poster', () => shows('genres=Drama&' + some), 3], action: ['Action', 'poster', () => shows('genres=' + q('Action|Action & Adventure') + '&' + some), 3], sets: ['Sammlungen', 'poster', () => items('includeItemTypes=BoxSet&sortBy=Random&limit=20'), 3], albums: ['Neue Alben', 'square', async () => items('includeItemTypes=MusicAlbum&' + newest + await musicScope()), 3],
+  left: ['Liegen geblieben', 'wide', () => resume(true), 1],
+};
+/** The same for the overview of the music. */
+const MUSIC_ROWS = {
+  made: ['Für dich gemacht', () => strip('Für dich gemacht', [tile('DJ', 'Spielt und erzählt', ['#C0266B', '#5A2BD0'], () => Dj.open()), tile('Mix der Woche', 'Neu für dich', ['#1E8C6E', '#1E6BD0'], () => { location.hash = '#/mix/week'; }),
+    tile('Mix zur Tageszeit', Logic.greeting(Taste.part()), ['#E0A82B', '#C0266B'], () => { location.hash = '#/mix/day'; }),
+    ...Taste.rules().map(r => Object.assign(tile(r.name, Logic.ruleText(r), ['#2B5BE0', '#7A3BD6'], () => { location.hash = '#/mix/rule-' + r.id; }), {oncontextmenu: e => { e.preventDefault(); Taste.editRule(r); }})),
+    tile('Auto-Playlist', 'Neu nach deinen Regeln', ['#3A3A40', '#5A6270'], () => Taste.editRule())])],
+  mixes: ['Mixe', () => strip('Mixe', MIXES.map((m, k) => tile(m[0], m[1], m.slice(3), () => { location.hash = '#/mix/' + k; })))],
+  past: ['Dein Verlauf', () => Past.strip()],
+  heard: ['Zuletzt gehört', async scope => {
+    const last = await songs('filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=60', scope), seen = new Set();
+    return row('Zuletzt gehört', last.filter(t => t.AlbumId && !seen.has(t.AlbumId) && seen.add(t.AlbumId)).slice(0, 20).map(t => ({...t, Type: 'MusicAlbum', Id: t.AlbumId, Name: t.Album, ImageTags: {Primary: t.AlbumPrimaryImageTag}, UserData: {}})), 'square');
+  }],
+  fresh: ['Neu von deinen Künstlern', () => Fresh.box()],
+  albums: ['Neue Alben', async scope => row('Neue Alben', await items('includeItemTypes=MusicAlbum&limit=24&' + SORT.Neu + scope), 'square')],
+  lists: ['Deine Playlists', async () => row('Deine Playlists', await items('includeItemTypes=Playlist&limit=24&sortBy=DateLastContentAdded&sortOrder=Descending'), 'square')],
 };
 /** The user's order; rows that came with an update follow at the end. */
-const rowOrder = () => { const o = (opt('rows') || []).filter(k => ROWS[k]); return [...o, ...Object.keys(ROWS).filter(k => !o.includes(k))]; };
-const rowOn = k => !(opt('hidden') || []).includes(k);
-function rowPanel() {
-  const box = h('div', {className: 'rows'}), d = panel('Reihen der Startseite', h('p', {}, 'Ausschalten, was du nicht brauchst, und mit den Pfeilen sortieren.'), box, h('div', {className: 'head'}, pill('Zurücksetzen', () => { put('rows', []); put('hidden', []); draw(); }), pill('Fertig', () => d.close(), true)));
-  const move = (k, by) => { const o = rowOrder(), i = o.indexOf(k), n = i + by; if (n < 0 || n >= o.length) return; [o[i], o[n]] = [o[n], o[i]]; put('rows', o); draw(); };
-  const draw = () => box.replaceChildren(...rowOrder().map(k => { const c = h('input', {type: 'checkbox', className: 'switch', checked: rowOn(k), ariaLabel: ROWS[k][0], onchange: () => put('hidden', c.checked ? opt('hidden').filter(x => x !== k) : [...(opt('hidden') || []), k])}); return h('div', {className: 'set'}, h('span', {}, ROWS[k][0]), icon('up', 'Nach oben', () => move(k, -1)), icon('down', 'Nach unten', () => move(k, 1)), c); }));
+const rowOrder = (all, key) => { const o = (opt(key) || []).filter(k => all[k]); return [...o, ...Object.keys(all).filter(k => !o.includes(k))]; };
+const rowOn = (k, off) => !(opt(off) || []).includes(k);
+function rowPanel(title, all, key, off) {
+  const box = h('div', {className: 'rows'}), d = panel(title, h('p', {}, 'Ausschalten, was du nicht brauchst, und mit den Pfeilen sortieren.'), box, h('div', {className: 'head'}, pill('Zurücksetzen', () => { put(key, []); put(off, []); draw(); }), pill('Fertig', () => d.close(), true)));
+  const move = (k, by) => { const o = rowOrder(all, key), i = o.indexOf(k), n = i + by; if (n < 0 || n >= o.length) return; [o[i], o[n]] = [o[n], o[i]]; put(key, o); draw(); };
+  const draw = () => box.replaceChildren(...rowOrder(all, key).map(k => { const c = h('input', {type: 'checkbox', className: 'switch', checked: rowOn(k, off), ariaLabel: all[k][0], onchange: () => put(off, c.checked ? opt(off).filter(x => x !== k) : [...(opt(off) || []), k])}); return h('div', {className: 'set'}, h('span', {}, all[k][0]), icon('up', 'Nach oben', () => move(k, -1)), icon('down', 'Nach unten', () => move(k, 1)), c); }));
   draw();
 }
 
@@ -97,7 +124,7 @@ async function extras(i) {
   return [strip('Bonusmaterial', [...tr, ...l].map((x, k) => tile(wide(x) || backdrop(i), k < tr.length ? (tr.length > 1 ? 'Trailer ' + (k + 1) : 'Trailer') : x.Name, k < tr.length ? 'Trailer' : kind[x.ExtraType] || 'Bonus', x, () => Video.play(x, 0)))
     .concat(list.map((x, k) => tile(backdrop(i) || cover(x), x.Name, 'Titelmusik', x, () => { Theme.stop(); Music.start(list, k); }))))];
 }
-const laterB = i => { let on = !!(i.UserData || {}).Likes; const b = icon('clock', 'Später ansehen', async () => { if (await setLater(i, !on)) set(!on); }), set = x => { on = x; b.classList.toggle('on', on); b.ariaPressed = String(on); }; set(on); return b; };
+const laterB = i => { let on = !!(i.UserData || {}).Likes; const b = icon('clock', 'Merken', async () => { if (await setLater(i, !on)) set(!on); }), set = x => { on = x; b.classList.toggle('on', on); b.ariaPressed = String(on); }; set(on); return b; };
 const chapterRow = i => {
   const l = Logic.chapters(i.Chapters), bare = [];
   if (l.length < 2) return null;
@@ -130,7 +157,7 @@ const Theme = {
     if (!t || this.at !== at || location.hash !== at || Video.v || !Music.a.paused) return;
     this.a = new Audio(`${S.server}/Audio/${t.Id}/stream?static=true`); this.a.volume = (S.volume ?? 1) * .35; this.a.play().catch(() => {});
   },
-  stop() { this.at = ''; if (this.a) { this.a.pause(); this.a = null; } },
+  stop() { Sample.stop(false); this.at = ''; if (this.a) { this.a.pause(); this.a = null; } },
 };
 /** "Dein Jahr" as a full-screen story: the songs of the year play along, one question to answer, every song and title can be clicked. */
 const Story = {
@@ -240,8 +267,9 @@ async function surprise(type) {
 
 Object.assign(pages, {
   async home() {
+    seenEps = started = null;
     const get = async k => { const [title, shape, load, min] = ROWS[k], r = await load().catch(() => []), l = r.list || r; return l.length >= min ? row(r.title || title, l, shape) : null; };
-    const keys = rowOrder().filter(rowOn), late = k => /^top/.test(k) && !topIds(k === 'topMovie' ? 'movie' : 'tv'), hole = {};
+    const keys = rowOrder(ROWS, 'rows').filter(k => rowOn(k, 'hidden')), late = k => /^top/.test(k) && !topIds(k === 'topMovie' ? 'movie' : 'tv'), hole = {};
     const pool = Promise.all([items('includeItemTypes=Movie&' + newest), items('includeItemTypes=Series&' + newest)]).then(l => { const top = l.flat().filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7); return top.length && slides(top); });
     let hero, rows;
     if (arrowed || document.getElementById('page').dataset.at === location.hash) { // the cursor or the place on the page is kept: all at once
@@ -257,12 +285,18 @@ Object.assign(pages, {
     return [hero, Logic.season(new Date()) && h('a', {className: 'yearly', href: '#/year'}, h('b', {}, 'Dein Jahr'), h('small', {}, 'Was du gehört und gesehen hast')), ...rows];
   },
 
-  async list(type, sort = 'Name', genre = '', open = '') {
-    const film = type !== 'Series', set = type === 'BoxSet', by = {...SORT, Jahr: 'sortBy=ProductionYear,SortName&sortOrder=Descending'}, go = (s, g, o) => { location.hash = `#/list/${type}/${s}/${encodeURIComponent(g)}/${o}`; };
-    const [list, genres] = await Promise.all([items(`includeItemTypes=${type}&collapseBoxSetItems=false&${by[sort] || byName}${genre ? '&genres=' + q(genre) : ''}${open ? '&filters=IsUnplayed' : ''}`), set ? [] : api(`/Genres?userId=${S.user}&includeItemTypes=${type}&${byName}`).then(r => r.Items, () => [])]);
-    const pick = select(genre, [['', 'Alle Genres'], ...genres.map(g => [g.Name, g.Name])], v => go(sort, v, open)); pick.ariaLabel = 'Genre';
-    return [h('div', {className: 'head'}, h('h1', {}, set ? 'Sammlungen' : film ? 'Filme' : 'Serien'), h('small', {}, list.length), ...(set ? [] : Object.keys(by).map(k => pill(k, () => go(k, genre, open), k === sort))), !set && pick, !set && pill('Ungesehen', () => go(sort, genre, open ? '' : 1), !!open),
-      film && pill('Sammlungen', () => { location.hash = set ? '#/list/Movie' : '#/list/BoxSet'; }, set), !set && pill('Überrasch mich', () => surprise(type), null, 'shuffle')), grid(list, 'poster')];
+  async list(type, sort = 'Name', genre = '', open = '', more = '') {
+    const film = type !== 'Series', set = type === 'BoxSet', by = {...SORT, Jahr: 'sortBy=ProductionYear,SortName&sortOrder=Descending', ...(film && {Länge: 'sortBy=Runtime,SortName&sortOrder=Descending'})}, go = (s, g, o, m = more) => { location.hash = `#/list/${type}/${s}/${encodeURIComponent(g)}/${o}` + (m && '/' + encodeURIComponent(m)); }, f = Object.fromEntries(new URLSearchParams(more));
+    const [all, genres] = await Promise.all([items(`includeItemTypes=${type}&collapseBoxSetItems=false&${by[sort] || byName}${genre ? '&genres=' + q(Logic.genreRaw(genre).join('|')) : ''}${Logic.listFilter(open, f)}`), set ? [] : api(`/Genres?userId=${S.user}&includeItemTypes=${type}&${byName}`).then(r => r.Items, () => [])]);
+    const pick = select(genre, [['', 'Alle Genres'], ...Logic.genres(genres).map(g => [g.name, g.name])], v => go(sort, v, open)); pick.ariaLabel = 'Genre';
+    const list = f.fsk ? all.filter(i => Logic.allowed(+f.fsk, i)) : all, cards = grid(list, 'poster');
+    const filter = () => {
+      const now = {...f}, one = (key, title, l) => line(title, '', Object.assign(select(now[key] || '', [['', 'Alle'], ...l], v => { now[key] = v; }), {ariaLabel: title}));
+      const d = panel('Filter', one('nur', 'Auswahl', [['angefangen', 'Angefangen'], ['4k', 'In 4K']]), one('ton', 'Tonspur', [['ger,deu', 'Deutsch'], ['eng', 'Englisch'], ['jpn', 'Japanisch']]), one('jahr', 'Jahrzehnt', decades()), one('fsk', 'Freigabe', Kids.LEVELS.slice(1).map(([a, t]) => [a, 'bis ' + t])),
+        h('div', {className: 'head'}, pill('Anzeigen', () => { d.close(); go(sort, genre, open, String(new URLSearchParams(Object.entries(now).filter(x => x[1])))); }, true), more && pill('Zurücksetzen', () => { d.close(); go(sort, genre, open, ''); })));
+    };
+    return [h('div', {className: 'head'}, h('h1', {}, set ? 'Sammlungen' : film ? 'Filme' : 'Serien'), h('small', {}, list.length), ...(set ? [] : Object.keys(by).map(k => pill(k, () => go(k, genre, open), k === sort))), !set && pick, !set && pill('Ungesehen', () => go(sort, genre, open ? '' : 1), !!open), !set && pill('Filter', filter, !!more), sort === 'Name' && toLetter(list, cards),
+      film && pill('Sammlungen', () => { location.hash = set ? '#/list/Movie' : '#/list/BoxSet'; }, set), !set && pill('Überrasch mich', () => surprise(type), null, 'shuffle')), cards];
   },
 
   async person(id) {

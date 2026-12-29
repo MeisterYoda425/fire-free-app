@@ -390,7 +390,7 @@ final class PhoneAdmin extends Screen {
         if (ct == null) return "";
         switch (ct) {
             case "movies": return " Filme";
-            case "tvshows": return " Episoden";
+            case "tvshows": return " Folgen";
             case "music": return " Titel";
             case "musicvideos": return " Musikvideos";
             case "books": return " Bücher";
@@ -758,7 +758,7 @@ final class PhoneAdmin extends Screen {
         JSONObject cn = o.getJSONObject("c"), rt = o.optJSONObject("rt"), nw = o.optJSONObject("new"), q = o.optJSONObject("q"), pl = o.optJSONObject("plays");
         long films = cn.optLong("MovieCount", 0), eps = cn.optLong("EpisodeCount", 0), songs = cn.optLong("SongCount", 0);
         bigPair(AdminLogic.fmtCount(films), "Filme", AdminLogic.fmtCount(cn.optLong("SeriesCount", 0)), "Serien");
-        bigPair(AdminLogic.fmtCount(eps), "Episoden", AdminLogic.fmtCount(songs), "Songs");
+        bigPair(AdminLogic.fmtCount(eps), "Folgen", AdminLogic.fmtCount(songs), "Lieder");
         LinearLayout c = card();
         item(c, "Alben", null, 0, AdminLogic.fmtCount(cn.optLong("AlbumCount", 0)), null);
         item(c, "Musikvideos", null, 0, AdminLogic.fmtCount(cn.optLong("MusicVideoCount", 0)), null);
@@ -767,16 +767,16 @@ final class PhoneAdmin extends Screen {
             note("Gesamtlaufzeit", Ui.INK3);
             LinearLayout cr = card();
             item(cr, "Filme", null, 0, rt.optString("Movie", "–"), null);
-            item(cr, "Episoden", null, 0, rt.optString("Episode", "–"), null);
+            item(cr, "Folgen", null, 0, rt.optString("Episode", "–"), null);
             item(cr, "Musik", null, 0, rt.optString("Audio", "–"), null);
         }
         if (nw != null) {
             note("Neu hinzugefügt", Ui.INK3);
             LinearLayout cw = card();
-            item(cw, "Filme und Episoden · 7 Tage", null, 0, num(cnt(nw, "v7")), null);
-            item(cw, "Filme und Episoden · 30 Tage", null, 0, num(cnt(nw, "v30")), null);
-            item(cw, "Songs · 7 Tage", null, 0, num(cnt(nw, "a7")), null);
-            item(cw, "Songs · 30 Tage", null, 0, num(cnt(nw, "a30")), null);
+            item(cw, "Filme und Folgen · 7 Tage", null, 0, num(cnt(nw, "v7")), null);
+            item(cw, "Filme und Folgen · 30 Tage", null, 0, num(cnt(nw, "v30")), null);
+            item(cw, "Lieder · 7 Tage", null, 0, num(cnt(nw, "a7")), null);
+            item(cw, "Lieder · 30 Tage", null, 0, num(cnt(nw, "a30")), null);
         }
         JSONArray us = o.optJSONArray("users");
         if (us != null && us.length() > 0) {
@@ -788,7 +788,7 @@ final class PhoneAdmin extends Screen {
             }
         }
         bars("Top-Genres (Filme und Serien)", o.optJSONArray("genres"), " Titel");
-        bars("Top-Künstler (nach Songs)", o.optJSONArray("artists"), " Songs");
+        bars("Top-Künstler (nach Liedern)", o.optJSONArray("artists"), " Lieder");
         if (q != null) {
             note("Qualität", Ui.INK3);
             LinearLayout cq = card();
@@ -1102,7 +1102,7 @@ final class PhoneAdmin extends Screen {
             for (int i = 0; ss != null && i < ss.length(); i++) if (!ss.getJSONObject(i).optString("UserName", "").isEmpty()) active++;
             if (cn != null) {
                 bigPair(AdminLogic.fmtCount(cn.optLong("MovieCount", 0)), "Filme", AdminLogic.fmtCount(cn.optLong("SeriesCount", 0)), "Serien");
-                bigPair(AdminLogic.fmtCount(cn.optLong("SongCount", 0)), "Songs", ss == null ? null : String.valueOf(active), ss == null ? null : "Aktive Sitzungen");
+                bigPair(AdminLogic.fmtCount(cn.optLong("SongCount", 0)), "Lieder", ss == null ? null : String.valueOf(active), ss == null ? null : "Aktive Sitzungen");
             }
             LinearLayout c2 = card();
             item(c2, "Bibliotheken scannen", "Sucht nach neuen und geänderten Dateien", Ui.INK3, null, () ->

@@ -315,6 +315,7 @@ final class PhoneMusic extends Screen {
                 () -> { offline = true; recentLoaded = true; fillRecent(); });
         loadLists(false);
         load("m_top", () -> pack(api.topAlbums(10)), l -> { boolean same = sameIds(top, l); top = l; if (!same) fillRecent(); }, null);
+        Fresh.load(jf, api, l -> { if (Fresh.same(fresh, l)) return; fresh = l; fillRecent(); });
         load("m_newvideos", () -> raw("/Items?userId=" + jf.user() + "&IncludeItemTypes=MusicVideo&Recursive=true&SortBy=DateCreated&SortOrder=Descending&Limit=16&EnableUserData=false&EnableImageTypes=Primary,Thumb,Backdrop&ImageTypeLimit=1"),
                 l -> { boolean same = sameIds(newVideos, l); newVideos = l; if (!same) fillRecent(); }, null);
         if (!albumsLoaded) loadAlbums(); // fallback hero when nothing was played yet
@@ -442,7 +443,7 @@ final class PhoneMusic extends Screen {
                 return sv;
             }
             case SUB_ALBUMS:
-                albumGrid = new GridPane(new String[] {"Name A–Z", "Interpret", "Jahr", "Neu"}, albumSort, k -> { albumSort = k; refreshAlbums(); }, true, false, 1f, (c, o) -> bindAlbum(c, o, false), o -> openAlbum(o));
+                albumGrid = new GridPane(new String[] {"Name A–Z", "Künstler", "Jahr", "Neu"}, albumSort, k -> { albumSort = k; refreshAlbums(); }, true, false, 1f, (c, o) -> bindAlbum(c, o, false), o -> openAlbum(o));
                 return albumGrid;
             case SUB_ARTISTS:
                 artistGrid = new GridPane(null, 0, null, true, true, 1f, (c, o) -> bindAlbum(c, o, true), o -> a.push(new PhoneAlbum(a, PhoneAlbum.ARTIST, o)));
@@ -517,6 +518,7 @@ final class PhoneMusic extends Screen {
         if (jf.connected() && !offline) { recentBox.addView(forYou()); any = true; }
         any |= addRow("Zuletzt gehört", recent, 0);
         any |= addRow("Für dich", lists, 1);
+        any |= freshRow();
         if (jf.connected() && !offline) { // Klang-Reise, right under "Für dich": the same 22 dp above and below as between two rows
             LinearLayout.LayoutParams jl = heroLp();
             jl.topMargin = Ui.dp(24);
@@ -640,6 +642,42 @@ final class PhoneMusic extends Screen {
     }
 
     /** kind 0 albums, 1 playlists, 2 top albums (with rank), 3 music videos. Returns whether the row has cards. */
+    private List<FitLogic.Release> fresh = new ArrayList<>();
+
+    private boolean freshRow() {
+        if (fresh.isEmpty() || offline) return false;
+        TextView lab = Ui.text(a, "Neu von deinen Künstlern", P.T_ROW, Ui.TEXT, Ui.BOLD);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
+        ll.leftMargin = Ui.dp(P.EDGE);
+        ll.topMargin = Ui.dp(24);
+        recentBox.addView(lab, ll);
+        HorizontalScrollView hs = new HorizontalScrollView(a);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(OVER_SCROLL_NEVER);
+        LinearLayout row = new LinearLayout(a);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
+        for (FitLogic.Release r : fresh) {
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.VERTICAL);
+            RoundImage ri = new RoundImage(a, Ui.dp(P.R_CARD));
+            if (!r.pic.isEmpty()) Img.into(ri, new Jf.Pic(r.pic, null));
+            card.addView(ri, new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), Ui.dp(P.SQUARE)));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2);
+            tl.topMargin = Ui.dp(8);
+            card.addView(MusicUi.text(a, r.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM), tl);
+            card.addView(MusicUi.text(a, r.artist, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2));
+            TextView state = MusicUi.text(a, Fresh.line(r), P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            card.addView(state, new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2));
+            PhoneNowPlaying.tap(card, () -> { if (r.mine.isEmpty()) Fresh.sample(r, ap, state); else openAlbum(Fresh.album(r)); });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            if (row.getChildCount() > 0) cp.leftMargin = Ui.dp(GAP);
+            row.addView(card, cp);
+        }
+        recentBox.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+        return true;
+    }
+
     private boolean addRow(String label, List<JSONObject> list, int kind) {
         if (list.isEmpty()) return false;
         TextView lab = Ui.text(a, label, P.T_ROW, Ui.TEXT, Ui.BOLD);

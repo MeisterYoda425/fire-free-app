@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /**
  * Turns one spoken German sentence into a small command, or null when unsure. A command has to match
  * the whole sentence (never a part of it), so negations, double commands and delete / logout / server
- * phrases fall through to null. Nothing is wired up yet.
+ * phrases fall through to null. On the TV the words come from the launcher (SayActivity).
  * Self-test: `java -ea de.firefree.player.VoiceLogic`.
  */
 final class VoiceLogic {
@@ -39,6 +39,39 @@ final class VoiceLogic {
         @Override public String toString() {
             return kind + (text == null ? "" : " " + text) + (lang == null ? "" : " " + lang)
                     + (sec == 0 ? "" : " " + sec) + (speed == 0 ? "" : " x" + speed);
+        }
+    }
+
+    // ------------------------------------------------------------------ from the voice key
+
+    static final String LAUNCHER = "de.firefree.launcher";
+
+    /** The words to act on: "" = none, only to the front; null = not from the launcher, or too long. */
+    static String words(String creator, String text) {
+        if (!LAUNCHER.equals(creator)) return null;
+        String t = text == null ? "" : text.trim();
+        return t.length() > 200 ? null : t;
+    }
+
+    /**
+     * Whether the voice key stopped the film: another app paused it at `cutAt` (0 = it stood before), and since it came back to the
+     * front (`seen`, 0 = not yet) only moments have passed: the launcher closes Amazon's page first and sends the words after that.
+     */
+    static boolean goOn(long now, long cutAt, long seen) {
+        return cutAt > 0 && now - cutAt < 40_000 && (seen == 0 || now - seen < 3000);
+    }
+
+    /** What happens with a sentence: DO the command, SEARCH / WISH with a text, HINT = nothing but a short note. */
+    enum Way { DO, SEARCH, WISH, HINT }
+
+    static Way way(Cmd c, Where where, boolean dj) {
+        if (c == null) return where == Where.VIDEO ? Way.HINT : dj ? Way.WISH : Way.SEARCH;
+        switch (c.kind) {
+            case OPEN: return where == Where.VIDEO ? Way.HINT : Way.DO; // a film is never left because of a sentence
+            case PLAY: case NEXT_EPISODE_OF: return where == Where.VIDEO ? Way.HINT : dj ? Way.WISH : Way.SEARCH; // found, not started: the name may be misheard
+            case SEARCH: return where == Where.VIDEO ? Way.HINT : Way.SEARCH;
+            case DJ_WISH: return where == Where.VIDEO ? Way.HINT : Way.WISH;
+            default: return Way.DO;
         }
     }
 
@@ -560,6 +593,20 @@ final class VoiceLogic {
         all("", null);
         all(null, null);
         all("?!", null);
+
+        assert "".equals(words(LAUNCHER, null)) && "".equals(words(LAUNCHER, "  ")) && "Pause".equals(words(LAUNCHER, " Pause "));
+        assert words(null, "Pause") == null && words("com.example", "Pause") == null;
+        String long200 = new String(new char[200]).replace('\0', 'a');
+        assert long200.equals(words(LAUNCHER, long200)) && words(LAUNCHER, long200 + "a") == null;
+        assert goOn(10_000, 5000, 0) && goOn(10_000, 5000, 9700);
+        assert !goOn(10_000, 0, 0) && !goOn(10_000, 0, 9900) : "stood before";
+        assert !goOn(10_000, 5000, 6000) : "back in front for a while, then the voice key";
+        assert !goOn(90_000, 5000, 0);
+        assert way(null, Where.VIDEO, false) == Way.HINT && way(null, Where.SEITE, false) == Way.SEARCH && way(null, Where.MUSIK, false) == Way.SEARCH && way(null, Where.MUSIK, true) == Way.WISH;
+        for (String said : new String[] {"Filme", "spiel Voyager", "such Matrix", "spiel die nächste Folge von Dark", "spiel was Ruhiges"}) assert way(parse(said, Where.VIDEO), Where.VIDEO, false) == Way.HINT : said;
+        assert way(parse("spiel Queen", Where.MUSIK), Where.MUSIK, true) == Way.WISH && way(parse("spiel Queen", Where.SEITE), Where.SEITE, false) == Way.SEARCH;
+        assert way(parse("such Matrix", Where.MUSIK), Where.MUSIK, true) == Way.SEARCH && way(parse("spiel was Ruhiges", Where.SEITE), Where.SEITE, false) == Way.WISH;
+        assert way(parse("Pause", Where.VIDEO), Where.VIDEO, false) == Way.DO && way(parse("Filme", Where.SEITE), Where.SEITE, false) == Way.DO;
 
         System.out.println("VoiceLogic ok (" + tests + " cases)");
     }

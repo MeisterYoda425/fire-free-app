@@ -81,6 +81,36 @@ const Logic = (() => {
 
   /** "Weiterschauen": started items and next episodes in one row, one per series, the newer one wins. played: series id -> last watched. */
   /** Age bucket (0, 6, 12, 16, 18) of an official rating, null for none or unreadable. */
+  /** The rating to show: only a German one, always written the same; others are not converted. Child mode keeps reading the original. */
+  const fsk = rating => { const m = /^(?:FSK[ -]?|DE[-/])(0|6|12|16|18)$/i.exec(String(rating || '').trim()); return m ? 'FSK ' + m[1] : ''; };
+  /** The genres of films and series as shown, with the names they may have on the server. */
+  const GENRES = {Action: ['Action & Adventure'], Abenteuer: ['Adventure', 'Action & Adventure'], Animation: [], Komödie: ['Comedy'], Krimi: ['Crime'], Dokumentation: ['Documentary', 'Dokumentarfilm'], Drama: [], Familie: ['Family'], Fantasy: ['Sci-Fi & Fantasy'], Historie: ['History'], Horror: [], Musik: ['Music'], Mystery: [],
+    Romantik: ['Romance', 'Romanze', 'Liebesfilm'], 'Science-Fiction': ['Sci-Fi', 'Science Fiction', 'Sci-Fi & Fantasy'], Thriller: [], Krieg: ['War', 'Kriegsfilm', 'War & Politics', 'Krieg & Politik'], Western: [], Kinder: ['Kids', 'Children'], Reality: [], Anime: [], Sport: ['Sports']};
+  const genreRaw = name => [name, ...(GENRES[name] || [])];
+  /** Server genres [{Name, Id}] as [{name, ids}]: each once, unknown ones only if nothing else is left. */
+  function genres(list) {
+    const low = s => s.toLowerCase(), out = Object.keys(GENRES).map(name => { const raw = genreRaw(name).map(low); return {name, ids: list.filter(g => raw.includes(low(g.Name))).map(g => g.Id)}; }).filter(g => g.ids.length);
+    return out.length ? out.sort((a, b) => a.name.localeCompare(b.name, 'de')) : list.map(g => ({name: g.Name, ids: [g.Id]}));
+  }
+  /** The same for the names of one title, in the title's order. */
+  function genreNames(names) {
+    const known = names.flatMap(n => Object.keys(GENRES).filter(g => genreRaw(g).some(r => r.toLowerCase() === n.toLowerCase())));
+    return [...new Set(known.length ? known : names)];
+  }
+
+  /** How well a name fits what was typed: 3 the same, 2 begins with it, 1 a word begins with it, 0 else. Case, accents and a leading article do not count. */
+  function nameRank(name, query) {
+    const bare = s => s.trim().replace(/^(the|der|die|das)\s+(?=\S)/i, ''), n = key(bare(name || '')), q = key(bare(query));
+    return !q ? 0 : n === q ? 3 : n.startsWith(q) ? 2 : words(name).some((w, k, l) => l.slice(k).join('').startsWith(q)) ? 1 : 0;
+  }
+  const KIND = ['MusicArtist', 'Movie', 'Series', 'MusicAlbum', 'Audio', 'Playlist', 'Episode'];
+  /** The one hit to show large, or null: its name is what was typed or begins with it. */
+  function best(list, query) {
+    let top = null, rank = 1;
+    for (const i of list) { const r = nameRank(i.Name, query); if (r > rank || top && r === rank && KIND.indexOf(i.Type) < KIND.indexOf(top.Type)) { top = i; rank = r; } }
+    return top;
+  }
+
   function age(rating) {
     const r = String(rating || '').trim().toUpperCase(), known = {G: 0, 'TV-Y': 0, 'TV-G': 0, ALL: 0, U: 0, 'TV-Y7': 6, PG: 6, 'TV-PG': 6, 'PG-13': 12, 'TV-14': 16, R: 16, 'NC-17': 18, 'TV-MA': 18, X: 18, XXX: 18};
     if (r in known) return known[r];
@@ -117,7 +147,10 @@ const Logic = (() => {
       topSeries: group(eps, i => i.SeriesId, i => i.SeriesName, i => ({Id: i.SeriesId, ImageTags: {Primary: i.SeriesPrimaryImageTag}}), () => 1, k => k === 1 ? '1 Folge' : k + ' Folgen'), topFilms: group(films, i => i.Id, i => i.Name, i => i, n, times)};
   }
 
-  function merge(resume, next, played, limit) {
+  /** Not watched for more than 90 days. Still going on: no date known, or the next episode itself only came in these 90 days (a new season after a long break). */
+  const idle = ({date, item}, now) => { const old = d => now - Date.parse(d) > 90 * 864e5; return old(date) && (!item.DateCreated || old(item.DateCreated)); };
+  /** With `now`: only what is going on, or (`left`) only what was left lying. */
+  function merge(resume, next, played, limit, now, left = false) {
     const best = new Map();
     const add = (item, date, started) => {
       const k = item.SeriesId || item.Id, old = best.get(k);
@@ -125,7 +158,25 @@ const Logic = (() => {
     };
     for (const i of resume) add(i, (i.UserData || {}).LastPlayedDate || '', true);
     for (const i of next) add(i, played[i.SeriesId] || '', false);
-    return [...best.values()].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0).slice(0, limit).map(c => c.item);
+    return [...best.values()].filter(c => !now || idle(c, now) === left).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0).slice(0, limit).map(c => c.item);
+  }
+
+  /** The film after this one by release date, in the smallest collection that holds only films; null if a date is missing. sets: the contents of its collections. */
+  function sequel(film, sets) {
+    const l = sets.filter(s => s.some(i => i.Id === film.Id) && s.every(i => i.Type === 'Movie')).sort((a, b) => a.length - b.length)[0] || [], day = i => Date.parse(i.PremiereDate);
+    if (l.some(i => isNaN(day(i)))) return null;
+    const from = day(l.find(i => i.Id === film.Id) || {});
+    return l.filter(i => day(i) > from).sort((a, b) => day(a) - day(b))[0] || null;
+  }
+  /** Episodes the server knows but does not have: aired, no extras, not the second half of a double episode, only in seasons of which something is there. */
+  const gaps = (missing, eps, now) => missing.filter(m => m.ParentIndexNumber > 0 && m.IndexNumber != null && Date.parse(m.PremiereDate) < now && eps.some(e => e.ParentIndexNumber === m.ParentIndexNumber)
+    && !eps.some(e => e.ParentIndexNumber === m.ParentIndexNumber && e.IndexNumber != null && e.IndexNumber <= m.IndexNumber && m.IndexNumber <= (e.IndexNumberEnd ?? e.IndexNumber)))
+    .filter((m, k, l) => l.findIndex(x => x.ParentIndexNumber === m.ParentIndexNumber && x.IndexNumber === m.IndexNumber) === k); // listed twice by the server: shown once
+  /** The episodes of one season with its gaps in their places. */
+  function withGaps(list, holes) {
+    const out = [...list], n = (list[0] || {}).ParentIndexNumber;
+    for (const g of holes.filter(g => g.ParentIndexNumber === n).sort((a, b) => a.IndexNumber - b.IndexNumber)) { const k = out.findIndex(e => e.IndexNumber > g.IndexNumber); out.splice(k < 0 ? out.length : k, 0, g); }
+    return out;
   }
 
   /** Random order; songs heard lately come after all others. */
@@ -311,7 +362,8 @@ const Logic = (() => {
     });
   }
   /** Fields of one title (AdminLogic.itemSpec). */
-  const itemSpec = type => '#\nName|Titel|s\nOriginalTitle|Originaltitel|s\nOverview|Beschreibung|s\n'
+  const itemSpec = type => type === 'Audio' ? '#\nName|Titel|s\nartistText|Künstler, mit ; getrennt|s\nalbumArtistText|Album-Künstler, mit ; getrennt|s\nAlbum|Album|s\nParentIndexNumber|CD|i|0..999?\nIndexNumber|Nummer|i|0..9999?\nProductionYear|Jahr|i|1000..2200?\nGenres|Genres, mit Komma getrennt|l\nLockData|Vor Überschreiben schützen|b'
+    : '#\nName|Titel|s\nOriginalTitle|Originaltitel|s\nOverview|Beschreibung|s\n'
     + (type === 'Episode' ? 'ParentIndexNumber|Staffel|i|0..9999?\nIndexNumber|Folge|i|0..99999?\n' : type === 'Season' ? 'IndexNumber|Staffel|i|0..9999?\n' : '')
     + 'ProductionYear|Jahr|i|1800..2200?\nCommunityRating|Bewertung (0 bis 10)|d|0..10?\nOfficialRating|Altersfreigabe|s\n'
     + (type === 'Series' ? 'Status|Status|p|=Unbekannt;Continuing=Läuft noch;Ended=Beendet\n' : '') + 'Genres|Genres, mit Komma getrennt|l\nTags|Schlagwörter, mit Komma getrennt|l\nLockData|Vor Überschreiben schützen|b';
@@ -398,6 +450,50 @@ const Logic = (() => {
   // ------------------------------------------------------------------ what Jellyfin sends over the socket (like RemoteMsg.java): everything unknown or odd is null, ids must be GUIDs, never an address
   const guid = s => typeof s === 'string' && /^([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(s) ? s.replace(/-/g, '').toLowerCase() : '';
   const whole = v => typeof v === 'number' && Number.isFinite(v) || typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? Math.trunc(+v) : NaN;
+  /** "Automatisch laden" of one series. `eps` in order: {id, played, size}; keeps the next `n` unwatched after the last watched one.
+      `have`: id -> {auto, size} of what is stored or on its way; `no`: thrown out by hand; `room`: bytes left. Only what came by itself is ever dropped. */
+  function smartPlan(eps, n, have, no, room) {
+    const drop = eps.filter(e => e.played && (have.get(e.id) || {}).auto).map(e => e.id), get = [];
+    for (const id of drop) room += have.get(id).size || 0;
+    for (const e of eps.slice(eps.findLastIndex(e => e.played) + 1).slice(0, n)) {
+      if (have.has(e.id) || no.includes(e.id)) continue;
+      if (e.size > room) break;
+      room -= e.size; get.push(e.id);
+    }
+    return {get, drop};
+  }
+
+  // ------------------------------------------------------------------ watching together (Jellyfin's SyncPlay). Rules for all devices: Bauauftrag, "Gemeinsam schauen"
+  const when = s => { const t = typeof s === 'string' ? Date.parse(s) : NaN; return t > 0 ? t : 0; };
+  /** A message about a group; null if it is something else. Times in ms of the server's clock, places in seconds. */
+  function together(json) {
+    let m;
+    try { m = JSON.parse(json); } catch { return null; }
+    const d = m && m.Data; if (!d || typeof d !== 'object') return null;
+    const id = guid(d.GroupId), sec = v => Math.max(0, whole(v) || 0) / 1e7;
+    if (m.MessageType === 'SyncPlayCommand')
+      return ['Unpause', 'Pause', 'Stop', 'Seek'].includes(d.Command) ? {type: 'Command', id, name: d.Command, entry: guid(d.PlaylistItemId), when: when(d.When), at: sec(d.PositionTicks), sent: when(d.EmittedAt)} : null;
+    if (m.MessageType !== 'SyncPlayGroupUpdate' || typeof d.Type !== 'string') return null;
+    const x = d.Data && typeof d.Data === 'object' ? d.Data : {}, r = {type: d.Type, id};
+    if (typeof d.Data === 'string') return {...r, who: d.Data};
+    if (d.Type === 'GroupJoined') return {...r, state: x.State, people: (Array.isArray(x.Participants) ? x.Participants : []).map(String)};
+    if (d.Type === 'StateUpdate') return {...r, state: x.State, reason: x.Reason};
+    if (d.Type === 'PlayQueue') { const e = (Array.isArray(x.Playlist) ? x.Playlist : [])[whole(x.PlayingItemIndex)] || {}; return {...r, item: guid(e.ItemId), entry: guid(e.PlaylistItemId), at: sec(x.StartPositionTicks)}; }
+    return r;
+  }
+  /** Server clock minus ours, and the way there. From samples [sent, received there, answered there, back here]: the quickest one tells it best. */
+  function serverClock(samples) {
+    const way = s => s[3] - s[0] - (s[2] - s[1]), s = samples.reduce((a, b) => !a || way(b) < way(a) ? b : a, null);
+    return s ? {offset: (s[1] - s[0] + s[2] - s[3]) / 2, ping: Math.max(0, way(s) / 2)} : {offset: 0, ping: 0};
+  }
+  /** A command at `now` (server clock): how long to wait and where the film is then. One that comes late starts further on. */
+  const due = (c, now) => ({wait: c.name === 'Seek' ? 0 : Math.max(0, c.when - now), at: c.at + (c.name === 'Unpause' ? Math.max(0, now - c.when) / 1000 : 0)});
+  /** `behind` seconds: nothing, a slightly different speed (at most 8 %, nobody hears it), or a jump. `fixing`: already on it, then until it fits. */
+  function drift(behind, fixing) {
+    const a = Math.abs(behind);
+    return a > 2 ? {jump: true, rate: behind > 0 ? 1.08 : .92} : {jump: false, rate: a < (fixing ? .03 : .1) ? 1 : 1 + Math.max(-.08, Math.min(.08, behind / 4))};
+  }
+
   function command(json) {
     let m;
     try { m = JSON.parse(json); } catch { return null; }
@@ -477,6 +573,11 @@ const Logic = (() => {
     const t = x === r ? (g - b) / d : x === g ? 2 + (b - r) / d : 4 + (r - g) / d, s = d / x;
     return [Math.round((t * 60 + 360) % 360), s < .08 ? Math.round(s * 100) : Math.max(45, Math.round(s * 100))];
   };
+  /** That colour for a lamp, full instead of muddy, as #rrggbb. */
+  const lamp = (r, g, b) => {
+    const [t, s] = hue(r, g, b), f = n => { const k = (n + t / 30) % 12; return Math.round(255 * (.5 - s / 200 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+    return '#' + f(0) + f(8) + f(4);
+  };
   // ------------------------------------------------------------------ DJ, mixes, automatic playlists (TasteLogic.java)
   /** The server's genres as a person knows them: "Pop; Rock" counts for both, spellings are one, broken tags are left out. */
   const genreGroups = list => {
@@ -551,6 +652,60 @@ const Logic = (() => {
       before = artistOf(i); mixed.push(i);
     }
     return mixed;
+  }
+
+  const songKey = i => ((i.Name || '') + '|' + artistOf(i)).toLowerCase();
+  /** "Passt dazu": up to n songs of `pool` that are not in `list` but share an artist or genre with it, or are by one of `kin` (similar artists).
+   *  At most two per artist, even when that leaves fewer than n; nothing that is skipped often. `skip`: id -> how often lately. */
+  function fitting(list, pool, kin, skip, n = 10, rnd = Math.random) {
+    const aff = affinity(list), ids = new Set(list.map(i => i.Id)), names = new Set(list.map(songKey)), near = new Set(kin), per = new Map();
+    const fit = i => tasteOf(aff, i) + (near.has(artistOf(i)) ? 1.5 : 0);
+    const l = pool.filter(i => !ids.has(i.Id) && !names.has(songKey(i)) && rare(skip(i.Id)) === 1 && fit(i) > 0);
+    return pick(l, i => (.05 + fit(i)) ** 2, l.length, 2, rnd).filter(i => { const c = (per.get(artistOf(i)) || 0) + 1; per.set(artistOf(i), c); return c <= 2; }).slice(0, n);
+  }
+
+  /** How badly b follows a (measurements of /api/takt): about 1 per 6 % of tempo, .5 per step on the circle of fifths. Half and double tempo go together, but the same tempo is better. */
+  function jump(a, b) {
+    const r = Math.abs(Math.log2(b.bpm / a.bpm)), half = Math.abs(r - 1) < r, key = k => k && /^(\d+)([AB])$/.exec(k.camelot || ''), x = key(a.tonart), y = key(b.tonart);
+    const steps = Math.abs((x || [])[1] - (y || [])[1]);
+    return 12 * (half ? Math.abs(r - 1) : r) + (half ? .5 : 0) + (x && y ? .5 * (Math.min(steps, 12 - steps) + (x[2] !== y[2])) : 1.5);
+  }
+  /** "Fließend": from the first song on always the one that follows best; songs without a tempo go to the end in their old order (the first measured one leads then).
+   *  `takt`: id -> measurement. null when more than half are not measured. */
+  function flowing(list, takt) {
+    const has = i => (takt.get(i.Id) || {}).bpm > 0, left = list.filter(has), out = left.splice(0, 1);
+    if (!out.length || (left.length + 1) * 2 < list.length) return null;
+    while (left.length) {
+      const from = takt.get(out[out.length - 1].Id);
+      let best = 0, least = Infinity;
+      left.forEach((i, k) => { const c = jump(from, takt.get(i.Id)); if (c < least) { least = c; best = k; } });
+      out.push(...left.splice(best, 1));
+    }
+    return [...out, ...list.filter(i => !has(i))];
+  }
+
+  /** The n artists with the most plays. */
+  function topArtists(list, n) {
+    const m = new Map();
+    for (const i of list) if (artistOf(i)) m.set(artistOf(i), (m.get(artistOf(i)) || 0) + ((i.UserData || {}).PlayCount || 0));
+    return [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+  }
+  /** Deezer's artist of exactly this name (case and accents aside). Several of that name: only one with ten times the fans of the next, else none. */
+  function sameArtist(name, hits) {
+    const k = fold(name), l = hits.filter(a => k && fold(a.name) === k).sort((a, b) => b.nb_fan - a.nb_fan);
+    return l.length && (l.length === 1 || l[0].nb_fan >= 10 * l[1].nb_fan) ? l[0] : null;
+  }
+  /** Number of the week that begins on Friday, when new music comes out (local day 0 = Thursday 1.1.1970). */
+  const friday = day => Math.floor((day - 1) / 7);
+  const isoDay = day => new Date(day * 864e5).toISOString().slice(0, 10);
+  /** One artist's albums, EPs and singles of the last 60 days, the three newest (radio shows come out weekly). Deezer sorts by kind first, not by date. */
+  const releases = (artist, list, day) => list.filter(r => /^(album|ep|single)$/.test(r.record_type) && r.release_date > isoDay(day - 60) && r.release_date <= isoDay(day))
+    .sort((a, b) => b.release_date.localeCompare(a.release_date)).slice(0, 3).map(r => ({id: r.id, name: r.title, artist, date: r.release_date, kind: r.record_type, pic: r.cover_medium}));
+  const plainTitle = s => fold(String(s || '').replace(/[([](feat|ft)\b[^)\]]*[)\]]/gi, ''));
+  /** The album of the own library that holds this release (`own`: albums and songs), or ''. */
+  function ownAlbum(r, own) {
+    const l = own.filter(i => plainTitle(r.name) && plainTitle(i.Name) === plainTitle(r.name) && [...(i.Artists || []), i.AlbumArtist, ...(i.AlbumArtists || []).map(a => a.Name)].some(a => a && fold(a) === fold(r.artist)));
+    return (l.find(i => i.Type === 'MusicAlbum') || {}).Id || (r.kind === 'album' ? '' : (l.find(i => i.AlbumId) || {}).AlbumId) || '';
   }
 
   const years = (from, to) => Array.from({length: Math.max(0, Math.min(30, to - from + 1))}, (_, k) => from + k).join(',');
@@ -662,6 +817,55 @@ const Logic = (() => {
       return /^https?:$/.test(o.protocol) && !o.username ? o.origin + o.pathname.replace(/\/+$/, '') : '';
     } catch { return ''; }
   }
+  // "Zuhause" (GET /api/zuhause)
+  /** The settings of two devices as one: for each key the later choice wins, a choice from before the exchange (no time) gives way. `theirs`: {key: "time|json"}.
+      Gives what to take over, the times, and what to send (null: nothing). Values of a kind this app does not know are left alone. */
+  function synced(set, at, theirs, kinds, now) {
+    const take = {}, when = {}, send = {}, kind = v => Array.isArray(v) ? 'list' : typeof v;
+    for (const k of Object.keys(kinds)) {
+      let far = null;
+      try { const [, t, v] = theirs[k].match(/^(\d+)\|(.*)$/s); far = {t: +t, v: JSON.parse(v)}; } catch { /* nothing there */ }
+      if (far && (kind(far.v) !== kind(kinds[k]) || far.t > now + 864e5)) far = null;
+      const mine = (at || {})[k] || 0;
+      if (far && far.t > mine) { take[k] = far.v; when[k] = far.t; }
+      else if (k in (set || {}) && (!far || mine > far.t)) { when[k] = mine || now; send[k] = when[k] + '|' + JSON.stringify(set[k]); }
+    }
+    return {take, when, send: Object.keys(send).length ? send : null};
+  }
+  /** Artists as typed; the names themselves may hold commas. */
+  const names = s => s.split(';').map(x => x.trim()).filter(Boolean).map(Name => ({Name}));
+  /** [letter, place of its first title] of a list sorted by name; everything before A is „#“. */
+  function letters(list) {
+    const m = new Map();
+    list.forEach((i, k) => { const c = (i.SortName || i.Name || '').normalize('NFD').charAt(0).toUpperCase(), l = /[A-Z]/.test(c) ? c : '#'; if (!m.has(l)) m.set(l, k); });
+    return [...m];
+  }
+  /** The server's part of the filters of a film list; `f`: {jahr, ton, nur} from the address. The age is checked here, the server knows only exact ratings. */
+  function listFilter(fresh, f) {
+    const l = [fresh && 'IsUnplayed', f.nur === 'angefangen' && 'IsResumable'].filter(Boolean), y = +f.jahr;
+    return (l.length ? '&filters=' + l : '') + (f.nur === '4k' ? '&is4K=true' : '') + (y ? '&years=' + Array.from({length: 10}, (_, k) => y + k) : '') + (f.ton ? '&audioLanguages=' + encodeURIComponent(f.ton) : '');
+  }
+  /** The albums of others an artist can be heard on, from the artist's songs: the server's own answer to that has gaps. */
+  function guestAlbums(songs, own) {
+    const mine = new Set(own.map(a => a.Id));
+    return [...new Map(songs.filter(t => t.AlbumId && !mine.has(t.AlbumId)).map(t => [t.AlbumId, {Id: t.AlbumId, Type: 'MusicAlbum', Name: t.Album, AlbumArtist: t.AlbumArtist, AlbumId: t.AlbumId, AlbumPrimaryImageTag: t.AlbumPrimaryImageTag, UserData: {}}])).values()];
+  }
+  const short = n => String(Math.round(n * 10) / 10).replace('.', ',');
+  /** [heading, devices]: what can be switched by room, then what only shows something, then what is out of reach. */
+  function house(list) {
+    const rooms = new Map(), use = d => d.erreichbar && d.aktionen.length > 0;
+    for (const d of list.filter(use)) { const r = d.raum || 'Ohne Raum'; rooms.set(r, [...rooms.get(r) || [], d]); }
+    return [...rooms, ['Sensoren', list.filter(d => d.erreichbar && !use(d))], ['Nicht erreichbar', list.filter(d => !d.erreichbar)]].filter(x => x[1].length);
+  }
+  /** What a device says about itself, in the same words as on the television. */
+  function houseState(d) {
+    const own = (d.zustand || '').replace(/^./, c => c.toUpperCase()), has = v => v != null && v !== '' && isFinite(v);
+    if (!d.erreichbar) return 'Nicht erreichbar';
+    if (d.art === 'lampe' && d.an && has(d.helligkeit)) return short(d.helligkeit) + ' %';
+    if (d.art === 'heizung' && has(d.ist)) return [own, 'jetzt ' + short(d.ist) + ' °C'].filter(Boolean).join(' · ');
+    if (d.art === 'rollladen' && has(d.position)) return +d.position === 0 ? 'Zu' : +d.position === 100 ? 'Offen' : short(d.position) + ' % offen';
+    return has(d.wert) ? [short(d.wert), d.einheit].filter(Boolean).join(' ') : own;
+  }
   /** Keeps the karaoke track with the song: a big gap is jumped, a small one caught up by speed. */
   const follow = (main, other) => { const d = main - other; return Math.abs(d) > .25 ? {seek: main, rate: 1} : {seek: null, rate: Math.abs(d) < .012 ? 1 : 1 + Math.max(-.04, Math.min(.04, d * .5))}; };
   const karaokeLabel = st => ({wartet: 'Karaoke: wartet', 'läuft': 'Karaoke: rechnet', fertig: 'Karaoke'})[(st || {}).status] || 'Karaoke';
@@ -731,6 +935,6 @@ const Logic = (() => {
     return {sub: s.Index, audio: same ? same.Index : undefined};
   }
 
-  return {partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, genreGroups, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
+  return {fold, smartPlan, together, serverClock, due, drift, synced, names, lamp, letters, listFilter, guestAlbums, short, house, houseState, fitting, flowing, topArtists, sameArtist, friday, isoDay, releases, ownAlbum, fsk, genres, genreNames, genreRaw, nameRank, best, sequel, gaps, withGaps, partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, genreGroups, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

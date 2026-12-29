@@ -115,7 +115,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> windowSoon());
 
-        msg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        msg = Ui.text(a, "", Dim.T_BODY, Dim.INK3, Ui.REGULAR);
         Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         LayoutParams ml = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
@@ -219,8 +219,8 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         for (int i = 0; i < chips.size(); i++) {
             TextView t = chips.get(i);
             boolean on = i == filter, f = t.isFocused() && Focus.kb;
-            t.setBackground(on ? Ui.box(0xFFFFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : f ? Ui.box(0x38FFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : null);
-            t.setTextColor(on ? 0xFF000000 : f ? 0xFFFFFFFF : 0xCCFFFFFF);
+            t.setBackground(f ? Ui.box(0xFFFFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : on ? Ui.box(0x26FFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : null); // white only where the focus is
+            t.setTextColor(f ? 0xFF000000 : on ? 0xFFFFFFFF : 0xCCFFFFFF);
         }
     }
 
@@ -274,7 +274,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         lazy = null;
         boolean liked = filter == ALL || filter == LISTS;
         if (list.isEmpty() || (liked && list.size() == 1 && !ok)) {
-            msg.setText(!ok ? "Keine Verbindung zum Server." : filter == MOVIES || filter == SERIES ? "Deine Merkliste ist leer.\nMarkiere einen Titel mit dem Herz." : "Hier ist noch nichts.");
+            msg.setText(!ok ? "Keine Verbindung zum Server." : filter == MOVIES || filter == SERIES ? "Noch keine Favoriten.\nMarkiere einen Titel mit dem Herz." : "Hier ist noch nichts.");
             msg.setVisibility(VISIBLE);
         } else msg.setVisibility(GONE);
         if (!list.isEmpty()) {
@@ -335,13 +335,15 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
     @Override public void openArtist(JSONObject ar) { openDetail(AlbumView.ARTIST, ar); }
 
     private void openDetail(int kind, JSONObject item) {
-        if (detail != null) { stack.add(detail); detailHost.removeView(detail); detail.parked(); } else rememberFocus();
+        if (detail != null) { stack.add(detail); detailHost.removeView(detail); detail.parked(); } else { rememberFocus(); tileFocus = lastFocus; }
         detail = new AlbumView(act, jf, api, ap, this, kind, item);
         detailHost.addView(detail, new FrameLayout.LayoutParams(-1, -1));
         detailHost.setVisibility(VISIBLE);
         head.setVisibility(GONE); // the page has its own header
         detail.firstFocus();
     }
+
+    private View tileFocus; // what opened the first detail page
 
     @Override public void closeDetail() {
         if (detail == null) return;
@@ -355,6 +357,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         } else {
             detailHost.setVisibility(GONE);
             head.setVisibility(VISIBLE);
+            if (tileFocus != null) lastFocus = tileFocus; // lastFocus may be a view of the page just closed
             restoreFocus();
         }
     }

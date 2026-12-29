@@ -62,14 +62,15 @@ final class PhoneRows {
     static RowDef[] homeRows() {
         return new RowDef[] {
             new RowDef("resume", "Weiterschauen", true, null),
-            new RowDef(Browse.LATER, "Später ansehen", false, null), // hidden while empty
+            new RowDef(Browse.LATER, "Merkliste", false, null), // hidden while empty
             new RowDef(Top10.rowKey(true), "Top 10 Filme dieser Woche", false, null),
             new RowDef(Top10.rowKey(false), "Top 10 Serien dieser Woche", false, null),
             new RowDef("sim", "Weil du etwas gesehen hast", false, null),
             new RowDef("newMovies", "Neu bei Filmen", false, grid("Filme", "Movie", "DateCreated", false)),
             new RowDef("newSeries", "Neu bei Serien", false, grid("Serien", "Series", "DateCreated", false)),
+            new RowDef(Browse.STALE, "Liegen geblieben", true, null), // hidden while empty
             new RowDef("fav", "Favoriten", false, null),
-            new RowDef("default", "Empfohlen für Sie", false, null)};
+            new RowDef("default", "Empfohlen für dich", false, null)};
     }
 
     static RowDef[] browseRows(boolean series) {
@@ -102,7 +103,7 @@ final class PhoneRows {
     static void tap(View v, Runnable click, Runnable hold) {
         v.setFocusable(false);
         v.setClickable(true);
-        v.setOnClickListener(x -> click.run());
+        v.setOnClickListener(x -> PhoneLogin.run(v, click));
         if (hold != null) v.setOnLongClickListener(x -> { x.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); hold.run(); return true; });
         v.setOnTouchListener((x, e) -> {
             int m = e.getActionMasked();
@@ -142,7 +143,10 @@ final class PhoneRows {
     // ------------------------------------------------------------------ bottom sheet
 
     /** Bottom sheet with rows (Overlays.Row: header rows, checked rows, colors); a tap on a row closes it and runs the action. */
-    static Overlay sheet(PhoneActivity a, String title, List<Overlays.Row> rows) {
+    static Overlay sheet(PhoneActivity a, String title, List<Overlays.Row> rows) { return sheet(a, title, rows, null); }
+
+    /** `top`: a view above the rows (may be null). */
+    static Overlay sheet(PhoneActivity a, String title, List<Overlays.Row> rows, View top) {
         Overlay o = new Overlay(a) {
             @Override boolean handleKey(KeyEvent e) { return false; }
             @Override View first() { return null; }
@@ -173,6 +177,7 @@ final class PhoneRows {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, Ui.dp(6), 0, 0);
+        if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         for (Overlays.Row row : rows) {
             if (row.header) {
                 TextView h = Ui.text(a, row.label, P.T_CAPTION, Ui.INK3, Ui.BOLD);
@@ -484,7 +489,7 @@ final class PhoneRows {
             if (heroBack.getDrawable() == null && heroCur >= 0 && !heroLoading) loadHero(heroCur); // pictures were dropped by trim()
             if (System.currentTimeMillis() - loadedAt > 20000) { // back from the player / another page: progress and favorites changed
                 loadedAt = System.currentTimeMillis();
-                refresh("resume", "fav", Browse.LATER, Browse.NEW_EPS);
+                refresh("resume", Browse.STALE, "fav", Browse.LATER, Browse.NEW_EPS);
             }
             windowSoon();
         }
@@ -677,7 +682,7 @@ final class PhoneRows {
         /** Asks the server again for these rows (after a long-press action, or when the page comes back). */
         void refresh(String... keys) {
             for (int i = 0; i < slots.length; i++) {
-                for (String k : keys) if (slots[i].def.key.equals(k)) fetch(i, null);
+                for (String k : keys) if (slots[i].def.key.equals(k)) fetch(i, slots[i].json); // unchanged rows stay as they are
             }
         }
 
@@ -688,6 +693,7 @@ final class PhoneRows {
             if (Browse.sparse(r.def.key, items.size())) {
                 if (r.section != null) { page.content.removeView(r.section); r.section = null; }
                 r.pics.clear();
+                r.json = null; // the same titles later must show the row again
                 return;
             }
             r.list = items;
@@ -745,15 +751,15 @@ final class PhoneRows {
                 if (r.def.landscape) {
                     String head = it.isEpisode() && it.series != null ? it.series : it.name;
                     c = Cards.landscape(a, it, Jf.landscape(it, Math.min(1080, Ui.dp(P.WIDE_W))), P.WIDE_W, P.WIDE_H, head, HomeView.subline(it), gap);
-                    tap(c.focus, () -> Play.item(a, jf, a, it), () -> menu(it, r.def.key.equals("resume") && it.posTicks > 0));
+                    tap(c.focus, () -> Play.item(a, jf, a, it), () -> menu(it, it.posTicks > 0 ? r.def.title : null));
                 } else if (r.def.key.startsWith("top10")) {
                     c = Cards.poster(a, it, P.POSTER_W, P.POSTER_H, 0, false, gap);
-                    tap(c.focus, () -> open(it), () -> menu(it, false));
+                    tap(c.focus, () -> open(it), () -> menu(it, null));
                     r.items.addView(new Numeral(a, r.list.indexOf(it) + 1, 170), new LinearLayout.LayoutParams(-2, Ui.dp(P.POSTER_H)));
                     ((LinearLayout.LayoutParams) c.wrap.getLayoutParams()).leftMargin = -Ui.dp(NUM_OVERLAP); // the poster covers the right part of the numeral
                 } else {
                     c = Cards.poster(a, it, P.POSTER_W, P.POSTER_H, 0, false, gap);
-                    tap(c.focus, () -> open(it), () -> menu(it, false));
+                    tap(c.focus, () -> open(it), () -> menu(it, null));
                 }
                 r.items.addView(c.wrap);
                 r.pics.add(c.pic);
@@ -870,7 +876,7 @@ final class PhoneRows {
 
         // ---------------------------------------------------------------- long-press menu
 
-        private void menu(Jf.Item it, boolean inResume) {
+        private void menu(Jf.Item it, String resumeRow) {
             List<Overlays.Row> rows = new ArrayList<>();
             final String favId = it.isEpisode() && it.seriesId != null ? it.seriesId : it.id;
             rows.add(new Overlays.Row("Details", null, () -> {
@@ -883,18 +889,18 @@ final class PhoneRows {
                 }));
                 rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> {
                     boolean want = !it.isPlayed;
-                    io.execute(() -> { try { jf.setPlayed(it.id, want); it.isPlayed = want; ui.post(() -> refresh("resume", "fav", Browse.NEW_EPS)); } catch (Exception ignored) {} });
+                    Overlays.all(a, a, it, want, () -> io.execute(() -> { try { jf.setPlayed(it.id, want); it.isPlayed = want; ui.post(() -> refresh("resume", Browse.STALE, "fav", Browse.NEW_EPS)); } catch (Exception ignored) {} }));
                 }));
             }
             if (!"BoxSet".equals(it.type)) {
                 final boolean later = Browse.isLater(jf, Browse.laterId(it));
-                rows.add(new Overlays.Row(later ? "Aus „Später ansehen“ entfernen" : "Später ansehen", null, () -> io.execute(() -> {
+                rows.add(new Overlays.Row(later ? "Von der Merkliste nehmen" : "Merken", null, () -> io.execute(() -> {
                     try { Browse.setLater(jf, Browse.laterId(it), !later); ui.post(() -> refresh(Browse.LATER)); } catch (Exception ignored) {}
                 })));
             }
-            if (inResume) {
-                rows.add(new Overlays.Row("Aus Weiterschauen entfernen", null, () -> io.execute(() -> {
-                    try { Browse.clearProgress(jf, it.id); ui.post(() -> refresh("resume")); } catch (Exception ignored) {}
+            if (resumeRow != null) {
+                rows.add(new Overlays.Row("Aus " + resumeRow + " entfernen", null, () -> io.execute(() -> {
+                    try { Browse.clearProgress(jf, it.id); ui.post(() -> refresh("resume", Browse.STALE)); } catch (Exception ignored) {}
                 })));
             }
             a.showOverlay(sheet(a, it.isEpisode() && it.series != null ? it.series : it.name, rows));

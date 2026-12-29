@@ -31,14 +31,15 @@ final class RowPrefs {
     static {
         NAMES.put("resume", "Weiterschauen");
         NAMES.put("newEps", "Neu in deinen Serien");
-        NAMES.put("later", "Später ansehen");
+        NAMES.put("later", "Merkliste");
         NAMES.put("sim", "Weil du etwas gesehen hast");
         NAMES.put("top10m", "Top 10 Filme dieser Woche");
         NAMES.put("top10s", "Top 10 Serien dieser Woche");
         NAMES.put("newMovies", "Neu bei Filmen");
         NAMES.put("newSeries", "Neu bei Serien");
+        NAMES.put("stale", "Liegen geblieben");
         NAMES.put("fav", "Favoriten");
-        NAMES.put("default", "Empfohlen für Sie");
+        NAMES.put("default", "Empfohlen für dich");
     }
 
     static String name(String key) { String n = NAMES.get(key); return n == null ? key : n; }

@@ -25,26 +25,30 @@ const Films = {
   async use() {
     const user = this.user = S.user;
     this.stop(j => j.user !== user);
-    this.map.clear();
+    this.map.clear(); Auto.at = 0;
     try { for (const e of await this.run('films', 'readonly', s => s.getAll())) if (e.user === user && this.user === user) this.map.set(e.id, e); } catch { /* no storage: everything comes from the server */ }
   },
   async load() {
     await this.use();
-    try { // what a closed or crashed app left half done (there is only one window, FireFree.cs)
-      const whole = new Set((await this.run('films', 'readonly', s => s.getAll())).map(e => e.pk)), lost = new Set((await this.run('parts', 'readonly', s => s.getAllKeys())).map(k => k[0]).filter(pk => !whole.has(pk)));
+    this.tidy(); // the first page does not wait for it
+    addEventListener('online', () => { Line.at = Auto.at = 0; this.sync(); }); // perhaps another network: measured again
+    setInterval(() => { this.sync(); Auto.run(); if (Video.fixed() && !Video.v && Music.a.paused) Line.measure(); }, 60000);
+  },
+  async tidy() {
+    try { // what a closed or crashed app left half done (there is only one window, FireFree.cs). In this order a download that starts or ends meanwhile keeps its parts
+      const keys = new Set((await this.run('parts', 'readonly', s => s.getAllKeys())).map(k => k[0])), now = [...this.jobs.values()].map(j => j.pk), whole = new Set([...now, ...(await this.run('films', 'readonly', s => s.getAll())).map(e => e.pk)]), lost = [...keys].filter(pk => !whole.has(pk));
       for (const pk of lost) await this.run('parts', 'readwrite', s => s.delete(this.range(pk)));
     } catch {}
-    addEventListener('online', () => this.sync());
-    setInterval(() => this.sync(), 60000);
   },
 
   // ---- getting them
-  add(list) {
+  add(list, auto) {
+    if (!auto) Auto.keep(list.map(i => i.Id));
     list = list.filter(i => /^(Movie|Episode|Video|MusicVideo)$/.test(i.Type) && !this.map.has(i.Id) && !this.jobs.has(i.Id));
     if (!list.length) return toast('Das ist schon gespeichert.');
     // server and sign-in are fixed now: whoever signs in later must never be sent to this server, nor the other way round
-    for (const i of list) this.jobs.set(i.Id, {item: i, pct: 0, stop: new AbortController(), pk: crypto.getRandomValues(new Uint32Array(4)).join('-'), server: S.server, user: S.user, auth: auth(), device: S.device});
-    toast(list.length > 1 ? `${list.length} Videos werden heruntergeladen` : `„${list[0].Name}“ wird heruntergeladen`);
+    for (const i of list) this.jobs.set(i.Id, {item: i, pct: 0, stop: new AbortController(), pk: crypto.getRandomValues(new Uint32Array(4)).join('-'), server: S.server, user: S.user, auth: auth(), device: S.device, auto});
+    if (!auto) toast(list.length > 1 ? `${list.length} Videos werden heruntergeladen` : `„${list[0].Name}“ wird heruntergeladen`);
     this.changed(); this.next();
   },
   async next() {
@@ -53,19 +57,21 @@ const Films = {
     let job;
     while ((job = this.jobs.values().next().value)) {
       const id = job.item.Id;
-      try { await this.fetch(job); toast(`„${job.item.Name}“ ist gespeichert`); }
+      try { await this.fetch(job); if (!job.auto) toast(`„${job.item.Name}“ ist gespeichert`); }
       catch (x) {
         await this.run('parts', 'readwrite', s => s.delete(this.range(job.pk))).catch(() => {});
         if (!job.stop.signal.aborted && x instanceof TypeError && (job.tries = (job.tries || 0) + 1) <= 5) { await new Promise(ok => setTimeout(ok, 60000)); continue; } // the network is away: wait for it
-        if (!job.stop.signal.aborted) { const full = x && x.name === 'QuotaExceededError'; toast(full ? 'Der Speicherplatz ist voll.' : `„${job.item.Name}“ ließ sich nicht herunterladen.`); if (full) this.jobs.clear(); }
+        if (!job.stop.signal.aborted && job.auto) Auto.failed.set(id, Date.now());
+        else if (!job.stop.signal.aborted) { const full = x && x.name === 'QuotaExceededError'; toast(full ? 'Der Speicherplatz ist voll.' : `„${job.item.Name}“ ließ sich nicht herunterladen.`); if (full) this.jobs.clear(); }
       }
       if (this.jobs.get(id) === job) this.jobs.delete(id);
       this.changed();
     }
     this.busy = false;
+    Auto.run(true); // one at a time: what is on its way counts, and nobody waits behind a whole row
   },
   stop(which = () => true) { for (const [id, j] of this.jobs) if (which(j)) { j.stop.abort(); this.jobs.delete(id); } },
-  cancel(id) { const j = this.jobs.get(id); if (!j) return; j.stop.abort(); if (j !== this.jobs.values().next().value) this.jobs.delete(id); this.changed(); },
+  cancel(id) { const j = this.jobs.get(id); if (!j) return; if (j.auto) Auto.refuse([id]); j.stop.abort(); if (j !== this.jobs.values().next().value) this.jobs.delete(id); this.changed(); },
 
   async fetch(job) {
     const {stop: {signal}, server, user} = job, id = job.item.Id, call = (path, o) => api(path, {...o, server, who: job.auth, signal}), item = await call(`/Items/${id}?userId=${user}`);
@@ -79,7 +85,7 @@ const Films = {
       item: (({Id, Type, Name, SeriesId, SeriesName, SeasonId, ParentIndexNumber, IndexNumber, ProductionYear, RunTimeTicks, OfficialRating, Overview}) => ({Id, Type, Name, SeriesId, SeriesName, SeasonId, ParentIndexNumber, IndexNumber, ProductionYear, RunTimeTicks, OfficialRating, Overview, UserData: {}}))(item),
       age: item.SeriesId ? await call(`/Items/${item.SeriesId}?userId=${user}`).then(x => Logic.age(x.OfficialRating), () => undefined) : undefined};
     const head = {headers: {Authorization: job.auth}, signal};
-    const count = blob => { e.size += blob.size; };
+    const count = blob => { e.size += blob.size; if (job.auto && e.size > Auto.room()) throw new DOMException('Obergrenze', 'QuotaExceededError'); }; // converted, its size is not known before
     try {
       if (!src.TranscodingUrl) await this.file(job, e, `${server}/Videos/${id}/stream?static=true&mediaSourceId=${src.Id}`, src.Size, count);
       else await this.segments(job, e, Logic.noKey(server + src.TranscodingUrl), count);
@@ -104,7 +110,8 @@ const Films = {
     e.skips = seg && seg.Items || [];
     signal.throwIfAborted();
     if (await this.run('parts', 'readonly', s => s.count(this.range(job.pk))) !== e.n) throw new Error('unvollständig');
-    await this.write(e); if (this.user === user) this.map.set(id, e);
+    do { e.auto = !!job.auto; await this.write(e); } while (e.auto !== !!job.auto); // wanted by hand meanwhile
+    if (this.user === user) this.map.set(id, e);
   },
 
   /** The file as it is. After a gap it goes on where it was (Range). */
@@ -151,13 +158,14 @@ const Films = {
 
   pct(job, x) { job.pct = Math.min(100, Math.floor(x * 100)); if (job.ui) { job.ui.value = job.pct; job.text.textContent = job.pct + ' %'; } },
 
-  async remove(ids) {
+  async remove(ids, auto) {
     const gone = ids.map(id => this.map.get(id)).filter(Boolean);
+    if (!auto) Auto.refuse(gone.filter(e => e.auto).map(e => e.id));
     for (const e of gone) this.map.delete(e.id); // first: nothing running may write it back
     try {
       for (const e of gone) { await this.run('films', 'readwrite', s => s.delete(e.key)); await this.run('parts', 'readwrite', s => s.delete(this.range(e.pk))); }
-    } catch { for (const e of gone) this.map.set(e.id, e); return failed(); }
-    toast('Von diesem Gerät entfernt'); this.changed();
+    } catch { for (const e of gone) this.map.set(e.id, e); return auto || failed(); }
+    if (!auto) toast('Von diesem Gerät entfernt'); this.changed();
   },
   row(i) { return this.map.has(i.Id) ? ['Download entfernen', () => this.remove([i.Id])] : this.jobs.has(i.Id) ? ['Download abbrechen', () => this.cancel(i.Id)] : ['Herunterladen', () => this.add([i])]; },
   /** Button next to "Abspielen". */
@@ -203,7 +211,7 @@ const Films = {
     const rows = list.map(e => {
       const i = e.item, d = (i.RunTimeTicks || 0) / TICKS;
       return h('div', {className: 'dl-row'}, h('button', {className: 'hit', onclick: () => Video.play(i, e.pos)}, h('span', {className: 'pic'}, art(e), e.pos > 0 && d > 0 && h('span', {className: 'prog'}, bar(100 * e.pos / d))),
-        h('span', {}, h('b', {}, i.SeriesName || i.Name), h('small', {}, [i.SeriesName ? sub(i) : i.ProductionYear, this.gb(e.size)].filter(Boolean).join(' · ')))),
+        h('span', {}, h('b', {}, i.SeriesName || i.Name), h('small', {}, [i.SeriesName ? sub(i) : i.ProductionYear, this.gb(e.size), e.auto && 'automatisch geladen'].filter(Boolean).join(' · ')))),
         icon('close', 'Download entfernen', () => ask(`„${i.Name}“ entfernen?`, 'Das Video wird nur von diesem Gerät gelöscht.', 'Entfernen', () => this.remove([i.Id]))));
     });
     return [h('div', {className: 'head'}, h('h1', {}, 'Downloads'), this.space), ...jobs, ...rows,
@@ -278,3 +286,46 @@ class LocalHls extends Hls {
   async get(n, kind) { const b = await Films.part(this.e.pk, n); if (!b) throw new Error('Teil fehlt'); return b[kind](); }
   async start(codecs, duration, at) { const {segs, init} = this; return this.begin(codecs, {segs, init, duration}, at); }
 }
+
+// ------------------------------------------------------------------ "Automatisch laden" (SmartDownloads.java): the next episodes of a series are here, watched ones go again
+/** Only copies on this PC, and only those that came by themselves (`auto` in the stored entry). Per user, never synced. */
+const Auto = {
+  failed: new Map(), at: 0,
+  get mine() { return {n: {}, no: [], ...(S.auto || {})[S.user]}; },
+  set(x) { S.auto = {...S.auto, [S.user]: {...this.mine, ...x}}; save(); },
+  label: n => n ? `Nächste ${n} Folgen` : 'Aus',
+  row(i) {
+    const now = this.mine.n[i.Id] || 0;
+    return ['Automatisch laden: ' + this.label(now), () => menu('Automatisch laden', 'Die nächsten Folgen liegen bereit. Gesehene, die so geladen wurden, verschwinden wieder von diesem PC.',
+      [0, 2, 3, 5].map(n => [this.label(n) + (n === now ? '  (jetzt)' : ''), () => { const all = {...this.mine.n}; if (n) all[i.Id] = n; else delete all[i.Id]; this.set({n: all}); toast('Automatisch laden: ' + this.label(n)); this.run(true); }]))];
+  },
+  /** Wanted by hand: from now on it belongs to the user. */
+  keep(ids) {
+    for (const id of ids) {
+      const e = Films.map.get(id), j = Films.jobs.get(id);
+      if (j) j.auto = false;
+      if (e && e.auto) { e.auto = false; Films.write(e).catch(() => {}); }
+    }
+    if (this.mine.no.some(id => ids.includes(id))) this.set({no: this.mine.no.filter(id => !ids.includes(id))});
+  },
+  /** Thrown out by hand: does not come back by itself. */
+  refuse(ids) { if (ids.length) this.set({no: [...this.mine.no, ...ids].slice(-1000)}); },
+  room() { return opt('autoGb') * 2 ** 30 - [...Films.map.values()].reduce((a, e) => a + (e.auto ? e.size : 0), 0); },
+  async run(now) {
+    const user = S.user, {n, no} = this.mine;
+    if (this.busy || !S.token || !Object.keys(n).length || !now && Date.now() - this.at < 36e5 || Video.v || Films.busy || (navigator.connection || {}).saveData) return;
+    this.busy = true; this.at = Date.now();
+    try {
+      await Films.sync(); // what was watched without the server counts first
+      for (const [series, count] of Object.entries(n)) {
+        const l = (await api(`/Shows/${series}/Episodes?userId=${user}&isMissing=false&fields=MediaSources`)).Items.filter(i => i.ParentIndexNumber > 0 && i.LocationType !== 'Virtual');
+        if (S.user !== user || Video.v) return;
+        const eps = l.map(i => ({id: i.Id, played: !!(i.UserData || {}).Played && !at(i), size: ((i.MediaSources || [])[0] || {}).Size || 0}));
+        const have = new Map([...Films.jobs].map(([id]) => [id, {}])); for (const e of Films.map.values()) have.set(e.id, {auto: e.auto && !e.dirty, size: e.size});
+        const plan = Logic.smartPlan(eps, count, have, [...no, ...[...this.failed].filter(([, t]) => Date.now() - t < 864e5).map(([id]) => id)], this.room());
+        if (plan.drop.length) { await Films.remove(plan.drop, true); if (S.user !== user) return; }
+        if (plan.get.length) return Films.add([l.find(i => i.Id === plan.get[0])], true); // the next one when this is here
+      }
+    } catch { /* no server: in an hour again */ } finally { this.busy = false; }
+  },
+};

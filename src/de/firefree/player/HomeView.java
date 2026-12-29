@@ -79,14 +79,15 @@ final class HomeView extends Screen implements Zoner.Host {
         }
         return new RowDef[] {
             new RowDef("resume", "Weiterschauen", true, null),
-            new RowDef(Browse.LATER, "Später ansehen", false, null), // hidden while empty
+            new RowDef(Browse.LATER, "Merkliste", false, null), // hidden while empty
             new RowDef(Top10.rowKey(true), "Top 10 Filme dieser Woche", false, null),
             new RowDef(Top10.rowKey(false), "Top 10 Serien dieser Woche", false, null),
             new RowDef("sim", "Weil du etwas gesehen hast", false, null),
             new RowDef("newMovies", "Neu bei Filmen", false, movies),
             new RowDef("newSeries", "Neu bei Serien", false, series),
+            new RowDef(Browse.STALE, "Liegen geblieben", true, null), // hidden while empty
             new RowDef("fav", "Favoriten", false, null), // hidden by applyRow while empty
-            new RowDef("default", "Empfohlen für Sie", false, null)};
+            new RowDef("default", "Empfohlen für dich", false, null)};
     }
 
     // ---- rows: a def with no items has no view
@@ -147,6 +148,7 @@ final class HomeView extends Screen implements Zoner.Host {
 
     private RowUi[] slots = new RowUi[0];
     private View tail;
+    private FrameLayout rowBox; // the rows of all three tabs, one over the other
 
     // focus memory for the back stack
     private View savedFocus;
@@ -291,6 +293,15 @@ final class HomeView extends Screen implements Zoner.Host {
         hero.addView(offline, new LayoutParams(-2, -2, Gravity.CENTER));
 
         tail = new View(a);
+        rowBox = new FrameLayout(act);
+        for (int i = 0; i < rows.length; i++) {
+            rows[i] = new Near(act, LinearLayout.VERTICAL);
+            rows[i].setVisibility(i == tab ? VISIBLE : INVISIBLE);
+            rowBox.addView(rows[i], new LayoutParams(-1, -2));
+        }
+        rowBox.setClipChildren(false);
+        page.parts = rows;
+        page.content.addView(rowBox, new LinearLayout.LayoutParams(-1, -2));
         page.content.addView(tail, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.U240)));
 
         // ---- header (on top of everything)
@@ -345,38 +356,33 @@ final class HomeView extends Screen implements Zoner.Host {
 
     private void selectTab(int i) {
         if (i == tab) return;
-        final long t0 = android.os.SystemClock.uptimeMillis(); // focus to first frame, logged as "fftab"
-        getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-            @Override public boolean onPreDraw() {
-                getViewTreeObserver().removeOnPreDrawListener(this);
-                post(() -> android.util.Log.i("fftab", "tab " + i + " first frame " + (android.os.SystemClock.uptimeMillis() - t0) + " ms"));
-                return true;
-            }
-        });
+        final long t0 = Marks.now();
         tab = i;
         header.setActive(i);
         rebuild();
+        Marks.step("tab " + i, t0);
     }
 
     /** Page of tab 0/1/2: new rows and a new hero draw. */
     private void rebuild() {
         gen++;
-        for (RowUi r : slots) if (r.section != null) page.content.removeView(r.section);
         if (slotsTab >= 0 && slotsTab != tab) { kept[slotsTab] = slots; keptAt[slotsTab] = loadedAt; }
         loadedAt = System.currentTimeMillis();
         String pref = jf.prefs.getString(RowPrefs.PREF, "");
-        if (!pref.equals(rowsPref)) Arrays.fill(kept, null);
+        if (!pref.equals(rowsPref)) dropKept();
         rowsPref = pref;
         RowUi[] old = slotsTab != tab && loadedAt - keptAt[tab] < KEEP_MS ? kept[tab] : null;
         kept[tab] = null;
         slotsTab = tab;
+        into = rows[tab];
+        if (old == null) into.removeAllViews();
         slots = old != null ? old : newSlots(tab);
-        for (RowUi r : slots) {
-            if (r.section == null) continue;
-            page.content.addView(r.section, new LinearLayout.LayoutParams(-1, -2));
-            r.section.setAlpha(0f);
-            r.section.animate().alpha(1f).setDuration(180).start();
+        for (Near n : rows) {
+            n.animate().cancel();
+            n.setAlpha(n == into ? 0f : 1f);
+            n.setVisibility(n == into ? VISIBLE : INVISIBLE); // laid out long before: showing it is only drawing
         }
+        into.animate().alpha(1f).setDuration(180).start();
         heroItems.clear();
         heroCur = -1;
         heroFails = 0;
@@ -397,15 +403,24 @@ final class HomeView extends Screen implements Zoner.Host {
         if (tab == 1) heroZone.v.add(surprise);
         loadHeroItems();
         final int g = gen;
-        for (int i = 0; i < slots.length && i < 2; i++) if (slots[i].json == null) loadRow(i); // hero and the first visible rows now, the rest after the next frame
-        for (int i = 2; i < slots.length; i++) if (slots[i].json == null) { final int slot = i; ui.post(() -> { if (g == gen && !destroyed) loadRow(slot); }); } // one message each: keys and frames get in between
+        for (int i = 0; i < slots.length && i < 2; i++) if (slots[i].json == null && old == null) loadRow(i); // hero and the first visible rows now, the rest one per frame or two
+        for (int i = old == null ? 2 : 0; i < slots.length; i++) if (slots[i].json == null) { final int slot = i; ui.postDelayed(() -> { if (g == gen && !destroyed) loadRow(slot); }, (old == null ? 0 : 500) + i * 32); } // kept page: only rows that had too few titles, once the switch is over
     }
 
     private static final long KEEP_MS = 10 * 60_000;
     private final RowUi[][] kept = new RowUi[3][]; // built rows of the other two tabs: switching only swaps them in
     private final long[] keptAt = new long[3];
     private int slotsTab = -1; // tab the current slots belong to
-    private boolean offscreen; // applyRow builds for another tab: nothing is added to the page
+    private final Near[] rows = new Near[3]; // the rows of each tab, all attached one over the other, only one visible
+    private RowUi[] building; // what ahead() is at
+    private Near into; // where applyRow puts a new row
+
+    /** Forgets the built rows of the tabs not shown. */
+    private void dropKept() {
+        Arrays.fill(kept, null);
+        building = null;
+        for (Near n : rows) if (n != into) n.removeAllViews();
+    }
 
     private RowUi[] newSlots(int t) {
         RowDef[] defs = rowsShown(t);
@@ -417,16 +432,21 @@ final class HomeView extends Screen implements Zoner.Host {
     /** Builds the rows of the film and series tabs ahead from the disk cache, one row per message and only while no key is pressed. */
     private void ahead(int t, RowUi[] pre, int slot) {
         if (destroyed || t > 2) return;
-        if (t == tab || pre == null && kept[t] != null) { ahead(t + 1, null, 0); return; }
+        if (t == tab || kept[t] != null) { ahead(t + 1, null, 0); return; }
         if (!resumed || !MainActivity.idle()) { ui.postDelayed(() -> ahead(t, pre, slot), 1500); return; }
+        if (pre != null && pre != building) { ahead(t, null, 0); return; } // forgotten meanwhile
         RowUi[] p = pre != null ? pre : newSlots(t);
+        if (pre == null) { building = p; rows[t].removeAllViews(); }
         if (slot >= p.length) { kept[t] = p; keptAt[t] = System.currentTimeMillis(); ahead(t + 1, null, 0); return; }
         String json = jf.cachedRow(p[slot].def.key);
         if (json != null) {
             RowUi[] was = slots;
+            Near wasInto = into;
+            long t0 = Marks.now();
             slots = p;
-            offscreen = true;
-            try { applyRow(slot, json); } finally { slots = was; offscreen = false; }
+            into = rows[t];
+            try { applyRow(slot, json); } finally { slots = was; into = wasInto; }
+            Marks.step("ahead tab " + t + " row " + slot, t0);
             for (int i = 0; slot < 2 && i < 7 && i < p[slot].pics.size(); i++) Img.reload(p[slot].pics.get(i)); // what the first screen shows
         }
         ui.postDelayed(() -> ahead(t, p, slot + 1), 60);
@@ -466,7 +486,7 @@ final class HomeView extends Screen implements Zoner.Host {
         resumed = true;
         if (ratingSeen != RatingFilter.max || tab == 0 && !rowsPref.equals(jf.prefs.getString(RowPrefs.PREF, ""))) { // rows were re-ordered / hidden, or the age limit changed, in the settings
             ratingSeen = RatingFilter.max;
-            Arrays.fill(kept, null);
+            dropKept();
             slotsTab = -1; // build anew
             rebuild();
             ui.removeCallbacks(heroTick);
@@ -478,7 +498,7 @@ final class HomeView extends Screen implements Zoner.Host {
         if (heroCur >= 0) startTrailer(heroCur);
         if (System.currentTimeMillis() - loadedAt > 20000) { // back from the player / a title page: progress and favorites changed
             loadedAt = System.currentTimeMillis();
-            reloadRows("resume", "fav", Browse.LATER, Browse.NEW_EPS);
+            reloadRows("resume", Browse.STALE, "fav", Browse.LATER, Browse.NEW_EPS);
         }
         windowSoon();
     }
@@ -547,7 +567,16 @@ final class HomeView extends Screen implements Zoner.Host {
     private void loadHeroItems() {
         final int g = gen;
         String key = wheelKey();
-        String cached = jf.cachedRow(key);
+        if (heroBack.getDrawable() == null) { heroFrom(key, g, jf.cachedRow(key)); return; } // app start: at once
+        ui.postDelayed(() -> { // not for a tab the user only passes
+            if (g == gen) exec(() -> {
+                String cached = jf.cachedRow(key);
+                ui.post(() -> { if (g == gen) heroFrom(key, g, cached); });
+            });
+        }, 120);
+    }
+
+    private void heroFrom(String key, int g, String cached) {
         if (cached != null) setHeroItems(cached);
         exec(() -> {
             try {
@@ -607,7 +636,7 @@ final class HomeView extends Screen implements Zoner.Host {
         Img.get(act, Jf.backdrop(it, Math.min(1920, Ui.dp(Ui.W))).url, src -> {
             if (src == null || destroyed) { bgDone.set(true); show.run(); return; }
             heroExec.execute(() -> {
-                try { p.bg = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_PIC_H)); p.bg.prepareToDraw(); } catch (Throwable ignored) {} // its 8 MB go to the GPU before the fade, not during it
+                try { p.bg = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_PIC_H), true); p.bg = Img.toGpu(p.bg); } catch (Throwable ignored) {} // its 8 MB go to the GPU before the fade, not during it
                 bgDone.set(true);
                 if (p.bg == null || logoDone.get()) show.run(); else ui.postDelayed(show, 350);
             });
@@ -634,7 +663,9 @@ final class HomeView extends Screen implements Zoner.Host {
             title.setText(it.name);
             title.setVisibility(VISIBLE);
         }
-        meta.setText(metaLine(it));
+        CharSequence line = metaLine(it, 3); // whole genres only: an ellipsis would turn the age box into "OBJ"
+        for (int n = 2; n >= 0 && android.text.Layout.getDesiredWidth(line, meta.getPaint()) > Ui.dp(Dim.HERO_TEXT_W); n--) line = metaLine(it, n);
+        meta.setText(line);
         desc.setText(it.overview == null ? "" : it.overview.replace('\n', ' ').trim());
         plusIcon.setKind(it.isFav ? IconView.CHECK : IconView.PLUS);
         playText.setText(it.posTicks > 0 ? "Fortsetzen" : "Abspielen");
@@ -683,15 +714,17 @@ final class HomeView extends Screen implements Zoner.Host {
     }
 
     /** "2005 · [FSK 12] · 1 Std. 52 Min. · ★ 8,2 · Drama · Krimi · Thriller" */
-    static CharSequence metaLine(Jf.Item it) {
+    static CharSequence metaLine(Jf.Item it) { return metaLine(it, 3); }
+
+    private static CharSequence metaLine(Jf.Item it, int genres) {
         List<String> parts = new ArrayList<>();
         if (it.year > 0) parts.add(String.valueOf(it.year));
-        String fsk = Ui.fskLabel(it.rating);
+        String fsk = ShowLogic.fsk(it.rating);
         if (fsk != null) parts.add("\u0001" + fsk);
         long min = it.runTicks / 600_000_000L;
         if (min > 0 && !"Series".equals(it.type)) parts.add(Ui.duration(min));
         if (it.stars > 0) parts.add(Ui.stars(it.stars));
-        for (int i = 0; i < it.genres.size() && i < 3; i++) parts.add(it.genres.get(i));
+        for (String g : it.shownGenres()) if (genres-- > 0) parts.add(g);
         return Ui.joinMeta(parts);
     }
 
@@ -721,7 +754,8 @@ final class HomeView extends Screen implements Zoner.Host {
         int hadIdx = r.foc.indexOf(had);
         if (Browse.sparse(r.def.key, items.size())) {
             int zi = zones().indexOf(r.zRow);
-            if (r.section != null) { page.content.removeView(r.section); r.section = null; clear(r); }
+            if (r.section != null) { into.removeView(r.section); r.section = null; clear(r); }
+            r.json = null; // the same titles later must show the row again
             if (hadIdx >= 0 && zi >= 0) zoner.focusFirst(zi < zones().size() ? zi : zi - 1); // the focused row vanished: the neighbouring one
             return;
         }
@@ -747,15 +781,15 @@ final class HomeView extends Screen implements Zoner.Host {
             r.scroller.onMove = this::windowSoon;
             sec.addView(r.scroller, new LinearLayout.LayoutParams(-1, -2));
             r.section = sec;
-            int at = 1;
+            int at = 0;
             for (int i = 0; i < slot; i++) if (slots[i].section != null) at++;
-            if (!offscreen) page.content.addView(sec, at, new LinearLayout.LayoutParams(-1, -2));
+            into.addView(sec, at, new LinearLayout.LayoutParams(-1, -2));
         } else {
             r.titleView.setText(r.title);
         }
         boolean top10 = r.def.key.startsWith("top10");
         for (Jf.Item it : items) {
-            Cards.C c = r.def.landscape ? landscapeCard(it, gap) : Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 0, false, gap);
+            Cards.C c = r.def.landscape ? landscapeCard(it, gap, r.def.title) : Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 0, false, gap);
             if (!r.def.landscape) wireOpen(c.focus, it);
             if (top10) { // rank numeral as an outline, the poster covers its right part (preview `.t10`: 250 px, overlap 30)
                 r.scroller.items.addView(new PhoneRows.Numeral(act, items.indexOf(it) + 1, Dim.POSTER_H * 1.4f), new LinearLayout.LayoutParams(-2, Ui.dp(Dim.POSTER_H)));
@@ -819,11 +853,11 @@ final class HomeView extends Screen implements Zoner.Host {
     /** OK opens the title page (a collection opens its films as a grid). */
     private void wireOpen(View f, Jf.Item it) {
         Press.click(f, Focus.SCALE, .94f, () -> openItem(it));
-        f.setOnLongClickListener(v -> { itemMenu(it); return true; });
+        f.setOnLongClickListener(v -> { itemMenu(it, "Weiterschauen"); return true; });
     }
 
     /** Long press (OK held) on a card: details, "Später ansehen", watched flag, "Aus Weiterschauen entfernen", favorite. */
-    private void itemMenu(Jf.Item it) {
+    private void itemMenu(Jf.Item it, String row) {
         List<Overlays.Row> rows = new ArrayList<>();
         final boolean set = "BoxSet".equals(it.type);
         final String tid = Browse.laterId(it);
@@ -831,14 +865,14 @@ final class HomeView extends Screen implements Zoner.Host {
         rows.add(new Overlays.Row("Details", null, () -> openItem(it)).first());
         if (!set) {
             final boolean later = Browse.isLater(jf, tid);
-            rows.add(new Overlays.Row(later ? "Aus „Später ansehen“ entfernen" : "Später ansehen", null, () -> exec(() -> {
+            rows.add(new Overlays.Row(later ? "Von der Merkliste nehmen" : "Merken", null, () -> exec(() -> {
                 try { Browse.setLater(jf, tid, !later); ui.post(() -> reloadRows(Browse.LATER)); } catch (Exception ignored) { failed(); }
             })));
-            rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> exec(() -> {
-                try { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; ui.post(() -> reloadRows("resume", Browse.NEW_EPS, "fav")); } catch (Exception ignored) { failed(); }
-            })));
-            if (it.posTicks > 0) rows.add(new Overlays.Row("Aus Weiterschauen entfernen", null, () -> exec(() -> {
-                try { Browse.clearProgress(jf, it.id); ui.post(() -> reloadRows("resume")); } catch (Exception ignored) { failed(); }
+            rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> Overlays.all(act, nav, it, !it.isPlayed, () -> exec(() -> {
+                try { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; ui.post(() -> reloadRows("resume", Browse.STALE, Browse.NEW_EPS, "fav")); } catch (Exception ignored) { failed(); }
+            }))));
+            if (it.posTicks > 0) rows.add(new Overlays.Row("Aus " + row + " entfernen", null, () -> exec(() -> {
+                try { Browse.clearProgress(jf, it.id); ui.post(() -> reloadRows("resume", Browse.STALE)); } catch (Exception ignored) { failed(); }
             })));
             rows.add(new Overlays.Row(it.isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> exec(() -> {
                 try { jf.setFavorite(tid, !it.isFav); it.isFav = !it.isFav; ui.post(() -> reloadRows("fav")); } catch (Exception ignored) { failed(); }
@@ -856,12 +890,12 @@ final class HomeView extends Screen implements Zoner.Host {
         } else nav.openDetail(it.id);
     }
 
-    private Cards.C landscapeCard(Jf.Item it, int gap) {
+    private Cards.C landscapeCard(Jf.Item it, int gap, String row) {
         String head = it.isEpisode() && it.series != null ? it.series : it.name;
         Cards.C c = Cards.landscape(act, it, Jf.landscape(it, Dim.WIDE_W * 2), Dim.WIDE_W, Dim.WIDE_H, head, subline(it), gap);
         // "Weiterschauen": OK plays at once from the resume position, long press opens the title page
         Press.click(c.focus, Focus.SCALE, .94f, () -> PlayerActivity.play(act, it.id, it.posTicks));
-        c.focus.setOnLongClickListener(v -> { itemMenu(it); return true; });
+        c.focus.setOnLongClickListener(v -> { itemMenu(it, row); return true; });
         return c;
     }
 
@@ -885,7 +919,7 @@ final class HomeView extends Screen implements Zoner.Host {
         if (h == 0) return;
         for (RowUi r : slots) {
             if (r.section == null) continue;
-            int top = r.section.getTop() - y, bottom = r.section.getBottom() - y, x = r.scroller.getScrollX();
+            int off = rowBox.getTop() - y, top = r.section.getTop() + off, bottom = r.section.getBottom() + off, x = r.scroller.getScrollX();
             for (int i = 0; i < r.wraps.size() && i < r.pics.size(); i++) {
                 View card = r.wraps.get(i);
                 RoundImage pic = r.pics.get(i);
@@ -901,7 +935,7 @@ final class HomeView extends Screen implements Zoner.Host {
     /** Memory trim: pictures are dropped, the BlurHash previews stay. */
     @Override void trim() {
         for (RowUi r : slots) for (RoundImage p : r.pics) p.release();
-        Arrays.fill(kept, null); // built again when needed
+        dropKept(); // built again when needed
     }
 
     // ------------------------------------------------------------------ D-pad zones: header, hero buttons, per row "Alle anzeigen" + cards
@@ -928,11 +962,12 @@ final class HomeView extends Screen implements Zoner.Host {
             return;
         }
         RowUi r = (RowUi) z.tag;
-        int shownIdx = 0; // the first visible row keeps the bar; from the second on it slides away (Apple TV / Netflix)
-        for (RowUi o : slots) { if (o == r) break; if (o.section != null) shownIdx++; }
-        header.setHidden(shownIdx >= 1);
-        if (vertical) page.scrollToSection(r.section, Ui.dp(ANCHOR));
-        r.scroller.scrollToCard(r.wraps.get(idx), Ui.dp(MARGIN));
+        header.setHidden(true); // the text of the picture lies under the bar as soon as a row has the focus
+        if (vertical) page.glideTo(rowBox.getTop() + r.section.getTop() - Ui.dp(ANCHOR));
+        View card = r.wraps.get(idx);
+        int at = r.scroller.items.indexOfChild(card);
+        if (at > 0 && r.scroller.items.getChildAt(at - 1) instanceof PhoneRows.Numeral) card = r.scroller.items.getChildAt(at - 1); // Top 10: its number stays in the picture
+        r.scroller.scrollToCard(card, Ui.dp(MARGIN));
     }
 
     /** BACK on the start page away from the hero: scroll up, show the bar, focus "Abspielen". False = already there (the app may close). */
@@ -950,10 +985,10 @@ final class HomeView extends Screen implements Zoner.Host {
         View f = act.getCurrentFocus();
         for (RowUi r : slots) {
             int i = r.foc.indexOf(f);
-            if (i >= 0 && i < r.items.size()) { itemMenu(r.items.get(i)); return true; }
+            if (i >= 0 && i < r.items.size()) { itemMenu(r.items.get(i), r.def.landscape ? r.def.title : "Weiterschauen"); return true; }
         }
         Jf.Item h = heroItem();
-        if (h != null && heroZone.v.contains(f)) { itemMenu(h); return true; }
+        if (h != null && heroZone.v.contains(f)) { itemMenu(h, "Weiterschauen"); return true; }
         return false;
     }
 

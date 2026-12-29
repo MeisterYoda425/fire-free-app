@@ -24,14 +24,14 @@ import org.json.JSONObject;
  * Pushed with a.push(...); the back button at the top left pops it.
  */
 final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
-    static final int ALBUM = 0, ARTIST = 1, PLAYLIST = 2, LIKED = 3, MIX = 4; // LIKED: "Lieblingssongs"; MIX: a smart mix (query in the id)
+    static final int ALBUM = 0, ARTIST = 1, PLAYLIST = 2, LIKED = 3, MIX = 4; // LIKED: "Lieblingslieder"; MIX: a smart mix (query in the id)
 
     /** Smart mixes like Symfonium: name, subtitle, Jellyfin query, two gradient colours. */
     static final String[][] MIXES = {
             {"Meistgehört", "Deine Dauerbrenner", "&Filters=IsPlayed&SortBy=PlayCount&SortOrder=Descending&Limit=100", "FFE0503A", "FFF2A65A"},
             {"Neu hinzugefügt", "Frisch in deiner Sammlung", "&SortBy=DateCreated&SortOrder=Descending&Limit=100", "FF1E8C6E", "FF7ED6B5"},
             {"Nie gehört", "Entdecke deine eigene Musik", "&Filters=IsUnplayed&SortBy=Random&Limit=100", "FF2B5BE0", "FF8FB0F5"},
-            {"Zufallsmix", "100 Songs, jedes Mal neu", "&SortBy=Random&Limit=100", "FF8A2BE0", "FFE07ACF"},
+            {"Zufallsmix", "100 Lieder, jedes Mal neu", "&SortBy=Random&Limit=100", "FF8A2BE0", "FFE07ACF"},
             {"Vergessene Perlen", "Lange nicht mehr gehört", "&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Ascending&Limit=100", "FF5A6270", "FFB8C0CC"},
             {"60er", "Sechziger-Mix", "&Years=1960,1961,1962,1963,1964,1965,1966,1967,1968,1969&SortBy=Random&Limit=100", "FFC97A1E", "FFF0C36A"},
             {"70er", "Siebziger-Mix", "&Years=1970,1971,1972,1973,1974,1975,1976,1977,1978,1979&SortBy=Random&Limit=100", "FFB5562B", "FFE8A06A"},
@@ -51,6 +51,11 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         try { return new JSONObject().put("Id", "mix:" + MIXES[i][2]).put("Name", MIXES[i][0]).put("Type", "Playlist").put("Mix", i); } catch (Exception e) { return new JSONObject(); }
     }
 
+    /** Quiet music for the launcher's "Sonntagmorgen"; not in MIXES, which every library page shows as tiles. */
+    static JSONObject calmItem() {
+        try { return mixItem(DAY).put("Id", "mix:@calm").put("Name", "Ruhige Musik"); } catch (Exception e) { return mixItem(DAY); }
+    }
+
     static android.graphics.drawable.GradientDrawable mixTile(int i, float radiusPx) {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 new int[] {(int) Long.parseLong(MIXES[i][3], 16), (int) Long.parseLong(MIXES[i][4], 16)});
@@ -60,7 +65,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
 
     /** The item that opens the Lieblingssongs page. */
     static JSONObject likedItem() {
-        try { return new JSONObject().put("Id", "liked").put("Name", "Lieblingssongs").put("Type", "Playlist"); } catch (Exception e) { return new JSONObject(); }
+        try { return new JSONObject().put("Id", "liked").put("Name", "Lieblingslieder").put("Type", "Playlist"); } catch (Exception e) { return new JSONObject(); }
     }
 
     final PhoneActivity a;
@@ -75,9 +80,13 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     private final RoundImage cover;
     private final TextView meta, msg, tracksLabel;
     private final Ico plus;
-    private final LinearLayout albumsSec;
-    private final LinearLayout albumsRow;
+    private final LinearLayout albumsSec, guestSec;
     private final List<AudioPlayer.Track> tracks = new ArrayList<>();
+    private List<AudioPlayer.Track> own = new ArrayList<>(); // the server's order while `tracks` flows
+    private boolean flowOn, asked, adding;
+    private TextView flowB; // "Fließend"
+    private LinearLayout foot; // "Passt dazu"
+    private List<AudioPlayer.Track> fits = new ArrayList<>();
     private final Adapter adapter = new Adapter();
     private PhonePick pick;
     private boolean destroyed, shownOnce, coverSet;
@@ -221,27 +230,25 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
         bp.topMargin = Ui.dp(24);
         hd.addView(btns, bp);
+        if (kind == PLAYLIST) {
+            flowB = MusicUi.pill(a, "Fließend", false);
+            flowB.setVisibility(GONE);
+            PhoneNowPlaying.tap(flowB, () -> {
+                Fits.flows(a.jf, ap, listId(), !flowOn);
+                if (shuffle != null) MusicUi.shuffleLook(shuffle, ap.listMode(listId()));
+                List<AudioPlayer.Track> l = flowOn ? own : new ArrayList<>(tracks);
+                tracks.clear();
+                tracks.addAll(l);
+                flow();
+                adapter.notifyDataSetChanged();
+            });
+            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, Ui.dp(40));
+            fl.topMargin = Ui.dp(16);
+            hd.addView(flowB, fl);
+        }
 
-        albumsSec = new LinearLayout(a);
-        albumsSec.setOrientation(LinearLayout.VERTICAL);
-        albumsSec.setClipChildren(false);
-        albumsSec.setVisibility(GONE);
-        TextView al = Ui.text(a, "Alben", P.T_ROW, Ui.TEXT, Ui.BOLD);
-        albumsSec.addView(al, new LinearLayout.LayoutParams(-1, -2));
-        HorizontalScrollView hs = new HorizontalScrollView(a);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setOverScrollMode(OVER_SCROLL_NEVER);
-        albumsRow = new LinearLayout(a);
-        albumsRow.setOrientation(LinearLayout.HORIZONTAL);
-        hs.addView(albumsRow, new FrameLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = Ui.dp(12);
-        hl.leftMargin = hl.rightMargin = -Ui.dp(P.EDGE); // the row runs to the screen edges
-        albumsSec.addView(hs, hl);
-        albumsRow.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
-        LinearLayout.LayoutParams asl = new LinearLayout.LayoutParams(-1, -2);
-        asl.topMargin = Ui.dp(24);
-        hd.addView(albumsSec, asl);
+        albumsSec = albumRow(hd, "Alben");
+        guestSec = albumRow(hd, "Auftritte");
 
         tracksLabel = Ui.text(a, kind == ARTIST ? "Titel" : "", P.T_ROW, Ui.TEXT, Ui.BOLD);
         tracksLabel.setVisibility(kind == ARTIST ? VISIBLE : GONE);
@@ -255,6 +262,9 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         msl.topMargin = Ui.dp(24);
         hd.addView(msg, msl);
         list.addHeaderView(hd, null, false);
+        foot = new LinearLayout(a);
+        foot.setOrientation(LinearLayout.VERTICAL);
+        list.addFooterView(foot, null, false);
         list.setAdapter(adapter);
 
         // ---- back button (floats over the list)
@@ -290,6 +300,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         ap.removeListener(this);
         ui.removeCallbacksAndMessages(null);
         io.shutdownNow();
+        extra.shutdownNow();
     }
 
     @Override void resume() { adapter.notifyDataSetChanged(); }
@@ -352,6 +363,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         tracks.clear();
         long ms = 0;
         for (JSONObject o : t) { AudioPlayer.Track tr = AudioPlayer.Track.of(o); tracks.add(tr); ms += tr.runMs; }
+        flow();
         Jf.Item it = Jf.item(item);
         if (kind == LIKED || kind == MIX) meta.setText(AudioLogic.albumLine(0, tracks.size(), ms));
         else if (kind == PLAYLIST) {
@@ -364,15 +376,101 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             }
         } else if (kind == ARTIST) {
             meta.setText(albums.size() + (albums.size() == 1 ? " Album" : " Alben") + " · " + tracks.size() + " Titel");
-            fillAlbums(albums);
+            fillAlbums(albumsSec, albums);
+            fillAlbums(guestSec, MusicApi.guestAlbums(item.optString("Name"), t, albums));
         } else if (meta.getText().length() == 0 || item.optInt("ChildCount") == 0) {
             meta.setText(AudioLogic.albumLine(it.year, tracks.size(), ms));
         }
-        if (tracks.isEmpty()) { msg.setText(kind == LIKED ? "Noch keine Lieblingssongs. Tippe bei einem Song auf das Herz." : kind == PLAYLIST ? "Diese Playlist ist leer." : "Keine Titel gefunden."); msg.setVisibility(VISIBLE); adapter.notifyDataSetChanged(); return; }
+        if (tracks.isEmpty()) { msg.setText(kind == LIKED ? "Noch keine Lieblingslieder. Tippe bei einem Lied auf das Herz." : kind == PLAYLIST ? "Diese Playlist ist leer." : "Keine Titel gefunden."); msg.setVisibility(VISIBLE); adapter.notifyDataSetChanged(); return; }
         msg.setVisibility(GONE);
         adapter.notifyDataSetChanged(); // same list object, so the scroll position and the highlighted playing track stay
         prefetchCovers();
         if (wish >= 0) { int w = wish; wish = -1; playAll(w == 1); }
+        if (kind != PLAYLIST || asked) return;
+        asked = true;
+        List<AudioPlayer.Track> l = new ArrayList<>(tracks);
+        extra.execute(() -> {
+            Fits.measure(a.jf, l);
+            ui.post(() -> {
+                if (destroyed || dragFrom >= 0) return;
+                boolean can = Fits.flowing(flowOn ? own : tracks) != null;
+                flowB.setVisibility(can ? VISIBLE : GONE);
+                if (can && !flowOn && !pick.active()) { flow(); adapter.notifyDataSetChanged(); }
+            });
+        });
+        findFits();
+    }
+    private final ExecutorService extra = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "ff-pa-extra"); t.setDaemon(true); return t; });
+
+    /** Puts `tracks` into the flowing order when that is chosen and enough songs are measured. */
+    private void flow() {
+        own = new ArrayList<>(tracks);
+        List<AudioPlayer.Track> l = kind == PLAYLIST && Fits.flows(a.jf, listId()) ? Fits.flowing(tracks) : null;
+        flowOn = l != null;
+        if (flowB != null) MusicUi.style(flowB, flowOn);
+        if (l == null) return;
+        tracks.clear();
+        tracks.addAll(l);
+    }
+
+    private void findFits() {
+        List<AudioPlayer.Track> l = new ArrayList<>(tracks);
+        extra.execute(() -> {
+            try {
+                List<AudioPlayer.Track> r = Fits.find(a.jf, api, l);
+                ui.post(() -> { if (!destroyed && !r.isEmpty()) { fits = r; drawFits(); } });
+            } catch (Exception e) { android.util.Log.w("FireFree", "fits: " + e.getClass().getSimpleName()); } // the page works without it
+        });
+    }
+
+    private void drawFits() {
+        foot.removeAllViews();
+        LinearLayout head = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(P.EDGE), Ui.dp(24), Ui.dp(P.EDGE), Ui.dp(8));
+        head.addView(Ui.text(a, "Passt dazu", P.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView other = MusicUi.pill(a, "Andere vorschlagen", false);
+        PhoneNowPlaying.tap(other, this::findFits);
+        head.addView(other, new LinearLayout.LayoutParams(-2, Ui.dp(40)));
+        foot.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < fits.size(); i++) {
+            final int n = i;
+            AudioPlayer.Track t = fits.get(i);
+            LinearLayout r = new LinearLayout(a);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
+            RoundImage pic = new RoundImage(a, Ui.dp(6));
+            Img.into(pic, MusicUi.pic(t.it, 88));
+            r.addView(pic, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+            LinearLayout tx = new LinearLayout(a);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.addView(MusicUi.text(a, t.title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+            tx.addView(MusicUi.text(a, t.artist, P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
+            xl.leftMargin = Ui.dp(12);
+            r.addView(tx, xl);
+            Ico add = round(Ico.PLUS);
+            add.setContentDescription("„" + t.title + "“ zu dieser Playlist hinzufügen");
+            PhoneNowPlaying.tap(add, () -> addFit(t));
+            r.addView(add, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
+            PhoneNowPlaying.tap(r, () -> ap.playList(new ArrayList<>(fits), n, false));
+            foot.addView(r, new LinearLayout.LayoutParams(-1, Ui.dp(56)));
+        }
+    }
+
+    private void addFit(AudioPlayer.Track t) {
+        if (adding) return;
+        adding = true;
+        MusicApi.EDITS.execute(() -> {
+            boolean ok = AlbumView.add(a, a.jf, item.optString("Id"), item.optString("Name"), java.util.Collections.singletonList(t.id()));
+            ui.post(() -> {
+                adding = false;
+                if (destroyed || !ok) return;
+                fits.remove(t);
+                drawFits();
+                load(); // with its place in the playlist
+            });
+        });
     }
 
     /** Covers of the rows below the first screen are fetched ahead (playlists and artists show one per row; an album has only its own). */
@@ -385,8 +483,33 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         }
     }
 
-    private void fillAlbums(List<JSONObject> albums) {
-        albumsRow.removeAllViews();
+    private LinearLayout albumRow(LinearLayout hd, String title) {
+        LinearLayout sec = new LinearLayout(a);
+        sec.setOrientation(LinearLayout.VERTICAL);
+        sec.setClipChildren(false);
+        sec.setVisibility(GONE);
+        TextView al = Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD);
+        sec.addView(al, new LinearLayout.LayoutParams(-1, -2));
+        HorizontalScrollView hs = new HorizontalScrollView(a);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(OVER_SCROLL_NEVER);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.topMargin = Ui.dp(12);
+        hl.leftMargin = hl.rightMargin = -Ui.dp(P.EDGE); // the row runs to the screen edges
+        sec.addView(hs, hl);
+        row.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
+        LinearLayout.LayoutParams asl = new LinearLayout.LayoutParams(-1, -2);
+        asl.topMargin = Ui.dp(24);
+        hd.addView(sec, asl);
+        return sec;
+    }
+
+    private void fillAlbums(LinearLayout sec, List<JSONObject> albums) {
+        LinearLayout row = (LinearLayout) ((HorizontalScrollView) sec.getChildAt(1)).getChildAt(0);
+        row.removeAllViews();
         if (albums.isEmpty()) return;
         int size = 132;
         for (JSONObject al : albums) {
@@ -400,13 +523,14 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(size), -2);
             nl.topMargin = Ui.dp(8);
             card.addView(n, nl);
-            if (it.year > 0) card.addView(MusicUi.text(a, String.valueOf(it.year), P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(size), -2));
+            String sub = it.year > 0 ? String.valueOf(it.year) : sec == guestSec ? it.artist : null;
+            if (sub != null) card.addView(MusicUi.text(a, sub, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(size), -2));
             PhoneNowPlaying.tap(card, () -> a.push(new PhoneAlbum(a, ALBUM, al)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            if (albumsRow.getChildCount() > 0) lp.leftMargin = Ui.dp(12);
-            albumsRow.addView(card, lp);
+            if (row.getChildCount() > 0) lp.leftMargin = Ui.dp(12);
+            row.addView(card, lp);
         }
-        albumsSec.setVisibility(VISIBLE);
+        sec.setVisibility(VISIBLE);
     }
 
     // ------------------------------------------------------------------ actions
@@ -457,7 +581,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
     private boolean sort(ListView l, android.view.MotionEvent e) {
         switch (e.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN: {
-                if (kind != PLAYLIST || pick.active() || e.getX() < l.getWidth() - Ui.dp(P.EDGE + 36)) return false;
+                if (kind != PLAYLIST || flowOn || pick.active() || e.getX() < l.getWidth() - Ui.dp(P.EDGE + 36)) return false;
                 int i = l.pointToPosition(l.getWidth() / 2, (int) e.getY()) - l.getHeaderViewsCount();
                 if (i < 0 || i >= tracks.size() || entryOf(tracks.get(i)).isEmpty()) return false;
                 dragFrom = dragAt = i;
@@ -527,6 +651,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         final Ico now;
         final DlButton saved;
         final RoundImage pic;
+        PhoneNowIcon grip;
         int index;
 
         Row() {
@@ -562,7 +687,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
             dur.setGravity(Gravity.END);
             addView(dur, new LayoutParams(-2, -2));
             if (kind == PLAYLIST) {
-                PhoneNowIcon grip = new PhoneNowIcon(a, PhoneNowIcon.HANDLE, 20);
+                grip = new PhoneNowIcon(a, PhoneNowIcon.HANDLE, 20);
                 grip.setColor(0x99FFFFFF);
                 grip.setContentDescription("Verschieben");
                 LayoutParams gl = new LayoutParams(Ui.dp(28), Ui.dp(56));
@@ -593,7 +718,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
                     try {
                         a.jf.http("DELETE", "/Playlists/" + item.optString("Id") + "/Items?entryIds=" + java.net.URLEncoder.encode(entry, "UTF-8"), null);
                         api.dc().remove(api.pageKey(kind, item.optString("Id")));
-                        ui.post(() -> { edits++; dragFrom = dragAt = -1; if (tracks.remove(t)) adapter.notifyDataSetChanged(); PhoneTrackMenu.say(a, "Aus der Playlist entfernt"); });
+                        ui.post(() -> { edits++; dragFrom = dragAt = -1; own.remove(t); if (tracks.remove(t)) adapter.notifyDataSetChanged(); PhoneTrackMenu.say(a, "Aus der Playlist entfernt"); });
                     } catch (Exception e) { ui.post(() -> PhoneTrackMenu.say(a, "Das darfst du hier nicht oder der Server antwortet nicht.")); }
                 }));
                 });
@@ -604,6 +729,7 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
         void bind(AudioPlayer.Track t, int i) {
             pick.paint(this, i);
             index = i;
+            if (grip != null) grip.setVisibility(flowOn ? GONE : VISIBLE); // places on the server are those of its own order
             setBackgroundColor(i == dragAt ? 0x26FFFFFF : 0);
             if (kind == ALBUM) num.setText(String.valueOf(t.it.episode > 0 ? t.it.episode : i + 1));
             else Img.into(pic, MusicUi.pic(t.it, 88));

@@ -89,11 +89,13 @@ final class SettingsView extends Screen implements Zoner.Host {
         // ---- app update (GitHub release): value = "Update verfügbar · x" / status, OK checks or opens the install menu
         label("App");
         choice("Updates", () -> PlayerUpdater.summary(act), this::updateTap);
-        TextView updNote = Ui.text(act, "", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        TextView updNote = Ui.text(act, "", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
         updNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
         box.addView(updNote, new LinearLayout.LayoutParams(rowW, -2));
         painters.add(() -> { updNote.setText(PlayerUpdater.desc); updNote.setVisibility(PlayerUpdater.desc.isEmpty() ? GONE : VISIBLE); });
         PlayerUpdater.hook = () -> ui.post(() -> { if (!destroyed) paint(); });
+        choice("Einstellungen abgleichen", () -> Sync.on(jf) ? "An" : "Aus", () -> Sync.toggle(act, jf, () -> { if (!destroyed) paint(); }));
+        Sync.hook = () -> { if (destroyed) return; paint(); View f = act.getCurrentFocus(); buildRows(f != null && f.getTag() instanceof RowTag ? ((RowTag) f.getTag()).key : null); };
 
         // ---- playback
         label("Wiedergabe");
@@ -106,6 +108,10 @@ final class SettingsView extends Screen implements Zoner.Host {
         choice("Audiosprache", () -> PhoneSettings.langLabel(jf.prefs.getString(PhoneSettings.AUDIO_LANG, "")), () -> pickLang(PhoneSettings.AUDIO_LANG, "Audiosprache"));
         choice("Untertitelsprache", () -> PhoneSettings.langLabel(jf.prefs.getString(PhoneSettings.SUB_LANG, "")), () -> pickLang(PhoneSettings.SUB_LANG, "Untertitelsprache"));
         toggle("Nächste Folge automatisch", PhoneSettings.AUTOPLAY_NEXT, true);
+        choice("„Schaust du noch?“", () -> PhoneSettings.STILL_NAMES[PhoneSettings.indexOf(PhoneSettings.STILL_VALUES, jf.prefs.getInt(PhoneSettings.STILL, 4))],
+                () -> pickInt("„Schaust du noch?“", PhoneSettings.STILL_NAMES, PhoneSettings.STILL_VALUES, PhoneSettings.STILL, 4));
+        choice("Springen im Film", () -> jf.prefs.getInt(PhoneSettings.JUMP, 10) + " Sekunden",
+                () -> pickInt("Springen im Film", PhoneSettings.JUMP_NAMES, PhoneSettings.JUMP_VALUES, PhoneSettings.JUMP, 10));
         toggle("Untertitel beim Zurückspringen", PhoneSettings.ECHO, true);
         choice("Intro überspringen", () -> PhoneSettings.INTRO_NAMES[clamp(jf.prefs.getInt(PhoneSettings.SKIP_INTRO, 0), 2)],
                 () -> pickInt("Intro überspringen", PhoneSettings.INTRO_NAMES, null, PhoneSettings.SKIP_INTRO, 0));
@@ -116,9 +122,12 @@ final class SettingsView extends Screen implements Zoner.Host {
                 () -> pickInt("Überblenden", PhoneSettings.CROSSFADE_NAMES, PhoneSettings.CROSSFADE_VALUES, PhoneSettings.CROSSFADE, 0));
         choice("Gleiche Lautstärke", () -> PhoneSettings.RG_NAMES[PhoneSettings.indexOf(PhoneSettings.RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))],
                 () -> pickInt("Gleiche Lautstärke", PhoneSettings.RG_NAMES, PhoneSettings.RG_VALUES, AudioPlayer.RG, 2));
+        choice("Springen im Hörbuch", () -> jf.prefs.getInt(AudioPlayer.JUMP_BOOK, 30) + " Sekunden",
+                () -> pickInt("Springen im Hörbuch", PhoneSettings.JUMP_BOOK_NAMES, PhoneSettings.JUMP_BOOK_VALUES, AudioPlayer.JUMP_BOOK, 30));
         toggle("Smart Shuffle", AudioPlayer.SMART_SHUFFLE, true);
         toggle("Lückenlos", PhoneSettings.GAPLESS, true);
         toggle("Danach ähnliche Titel", PhoneSettings.AUTOMIX, true);
+        toggle("Neues von deinen Künstlern", Fresh.ON, true);
         choice("Stimme des DJs", () -> DjVoice.label(jf.prefs),
                 this::pickVoice);
         choice("DJ erzählt", () -> TasteLogic.TELLS[clamp(jf.prefs.getInt(Dj.TELLS, 0), TasteLogic.TELLS.length - 1)],
@@ -135,7 +144,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         choice("Gemini-Schlüssel", () -> Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an", // never shown; OK with an empty line removes it
                 () -> TvKeyboard.ask(act, "Gemini-API-Schlüssel (aistudio.google.com)", "", k -> { jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k.trim()).apply(); paint(); }));
         TextView gemNote = Ui.text(act, "Für Liedtexte, Untertitel, Film-Berater, Fragen und den DJ. An Google gehen dafür der Text selbst und Angaben zum Titel; beim DJ, was du ihm sagst, die Genres "
-                + "und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, der Text der Ansagen. Mit der eigenen Stimme bleiben sie auf deinem Server. Für Hintergründe zu Liedern gehen Titel und Künstler an Wikipedia, dazu kurze Auszüge der Artikel an Google.", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+                + "und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, der Text der Ansagen. Mit der eigenen Stimme bleiben sie auf deinem Server. Für Hintergründe zu Liedern gehen Titel und Künstler an Wikipedia, dazu kurze Auszüge der Artikel an Google.", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
         gemNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
         box.addView(gemNote, new LinearLayout.LayoutParams(rowW, -2));
 
@@ -182,7 +191,7 @@ final class SettingsView extends Screen implements Zoner.Host {
     // ------------------------------------------------------------------ building blocks
 
     private void label(String text) {
-        TextView v = Ui.text(act, text, Dim.T_CAPTION, Ui.INK3, Ui.BOLD);
+        TextView v = Ui.text(act, text, Dim.T_CAPTION, Dim.INK3, Ui.BOLD);
         v.setAllCaps(true);
         v.setLetterSpacing(.06f);
         v.setPadding(Ui.dp(Dim.U4), Ui.dp(Dim.S3), 0, Ui.dp(Dim.S1));
@@ -215,14 +224,14 @@ final class SettingsView extends Screen implements Zoner.Host {
     /** Row with the current value on the right; returns the value view. */
     private TextView choice(String title, java.util.function.Supplier<String> value, Runnable action) {
         LinearLayout r = rowShell(title, action);
-        TextView v = Ui.text(act, "", Dim.T_META, Ui.INK3, Ui.REGULAR);
+        TextView v = Ui.text(act, "", Dim.T_META, Dim.INK3, Ui.REGULAR);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setMaxWidth(Ui.dp(Dim.U200));
         r.addView(v, new LinearLayout.LayoutParams(-2, -2));
         if (action != null) {
             IconView ch = new IconView(act, IconView.CHEVRON, Dim.U16);
-            ch.setColor(Ui.INK3);
+            ch.setColor(Dim.INK3);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(Dim.U16), Ui.dp(Dim.U16));
             cl.leftMargin = Ui.dp(Dim.S0);
             r.addView(ch, cl);
@@ -236,6 +245,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         Switch sw = new Switch(act, jf.prefs.getBoolean(key, def));
         LinearLayout r = rowShell(title, () -> { boolean on = !sw.on; sw.set(on); jf.prefs.edit().putBoolean(key, on).apply(); });
         r.addView(sw, new LinearLayout.LayoutParams(Ui.dp(Dim.U44), Ui.dp(Dim.U24)));
+        painters.add(() -> { boolean on = jf.prefs.getBoolean(key, def); if (on != sw.on) sw.set(on); });
         add(r, box, listZone.v, -1);
     }
 
@@ -288,12 +298,12 @@ final class SettingsView extends Screen implements Zoner.Host {
                 buildRows(e.key);
             });
             r.setTag(new RowTag(e.key));
-            TextView arrows = Ui.text(act, "‹ ›", Dim.T_BODY, Ui.INK3, Ui.MEDIUM);
+            TextView arrows = Ui.text(act, "‹ ›", Dim.T_BODY, Dim.INK3, Ui.MEDIUM);
             LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, -2);
             al.rightMargin = Ui.dp(Dim.U16);
             r.addView(arrows, al);
             r.addView(sw, new LinearLayout.LayoutParams(Ui.dp(Dim.U44), Ui.dp(Dim.U24)));
-            ((TextView) r.getChildAt(0)).setTextColor(e.visible ? Ui.TEXT : Ui.INK3);
+            ((TextView) r.getChildAt(0)).setTextColor(e.visible ? Ui.TEXT : Dim.INK3);
             add(r, rowsBox, listZone.v, rowsAt + i);
             if (e.key.equals(focusKey)) focus = r;
         }
@@ -467,7 +477,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         panel.setPadding(Ui.dp(Dim.S3), Ui.dp(Dim.S3), Ui.dp(Dim.S3), Ui.dp(Dim.S3));
         panel.setBackground(Glass.menu(Dim.R_PANEL));
         panel.addView(Ui.text(act, "TMDB-API-Schlüssel", Dim.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
-        TextView sub = Ui.text(act, "Für die Reihen „Top 10 dieser Woche“. Der Schlüssel bleibt nur auf diesem Gerät; leer speichern entfernt ihn.", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        TextView sub = Ui.text(act, "Für die Reihen „Top 10 dieser Woche“. Der Schlüssel bleibt nur auf diesem Gerät; leer speichern entfernt ihn.", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
         sub.setLineSpacing(0, 1.25f);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
         sl.topMargin = Ui.dp(Dim.U6);
@@ -476,7 +486,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         in.setSingleLine(true);
         in.setHint(Top10.key(jf).isEmpty() ? "Schlüssel einfügen" : "Neuen Schlüssel einfügen");
-        in.setHintTextColor(Ui.INK3);
+        in.setHintTextColor(Dim.INK3);
         in.setTextColor(Ui.TEXT);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(Dim.T_BODY));
         in.setIncludeFontPadding(false);
@@ -547,7 +557,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         paint();
         post(() -> { if (!destroyed && (act.getCurrentFocus() == null || !listZone.v.contains(act.getCurrentFocus()) && !headerZone.v.contains(act.getCurrentFocus())) && !listZone.v.isEmpty()) listZone.v.get(0).requestFocus(); });
     }
-    @Override void destroy() { destroyed = true; PlayerUpdater.hook = null; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override void destroy() { destroyed = true; PlayerUpdater.hook = null; Sync.hook = null; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override void rememberFocus() { savedFocus = act.getCurrentFocus(); }
     @Override void restoreFocus() {
         if (savedFocus != null && savedFocus.isAttachedToWindow() && savedFocus.getVisibility() == VISIBLE) savedFocus.requestFocus();

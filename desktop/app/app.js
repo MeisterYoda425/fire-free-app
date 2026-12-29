@@ -6,7 +6,8 @@ function h(tag, props, ...kids) {
   e.append(...kids.filter(k => k || k === 0));
   return e;
 }
-const ICONS = {save: 'M11 3h2v10l3.500-3.500L18 11l-6 6-6-6 1.500-1.500L11 13zM4 19h16v2H4z', marks: 'M6 3h12v18l-6-4.5L6 21zM8 5v12l4-3 4 3V5z', audio: 'M4 10v4h2v-4zM8 6v12h2V6zM12 3v18h2V3zM16 7v10h2V7zM20 10v4h2v-4z', subs: 'M3 4h18v16H3zM5 6v12h14V6zM7 11h4v2H7zM13 11h4v2h-4zM7 14h7v2H7zM16 14h1v2h-1z', play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', next: 'M5 4v16l10-8zM17 4h3v16h-3z', prev: 'M19 4v16L9 12zM4 4h3v16H4z', back: 'M15 4l-8 8 8 8 2-2-6-6 6-6z', down: 'M4 9l8 8 8-8-2-2-6 6-6-6z',
+const ICONS = {house: 'M12 2L21.4 10.6V21.4H2.6V10.6zM12 4.44L4.4 11.39V19.6H19.6V11.39zM11.2 10H12.8V20H11.2zM8.77 14.23L12.57 18.03 11.43 19.17 7.63 15.37zM11.43 15.83L15.23 12.03 16.37 13.17 12.57 16.97zM12 7.85a1.75 1.75 0 1 1 0 3.5 1.75 1.75 0 1 1 0-3.5zM8 12.65a1.75 1.75 0 1 1 0 3.5 1.75 1.75 0 1 1 0-3.5zM16 10.65a1.75 1.75 0 1 1 0 3.5 1.75 1.75 0 1 1 0-3.5z', save: 'M11 3h2v10l3.500-3.500L18 11l-6 6-6-6 1.500-1.500L11 13zM4 19h16v2H4z', marks: 'M6 3h12v18l-6-4.5L6 21zM8 5v12l4-3 4 3V5z', audio: 'M4 10v4h2v-4zM8 6v12h2V6zM12 3v18h2V3zM16 7v10h2V7zM20 10v4h2v-4z', subs: 'M3 4h18v16H3zM5 6v12h14V6zM7 11h4v2H7zM13 11h4v2h-4zM7 14h7v2H7zM16 14h1v2h-1z', play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z', next: 'M5 4v16l10-8zM17 4h3v16h-3z', prev: 'M19 4v16L9 12zM4 4h3v16H4z', back: 'M15 4l-8 8 8 8 2-2-6-6 6-6z', down: 'M4 9l8 8 8-8-2-2-6 6-6-6z',
+  people: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 13c-2.700 0-7 1.300-7 4v2h14v-2c0-2.700-4.300-4-7-4zM16 13l-1 .1c1.200.9 2 2.100 2 3.900v2h6v-2c0-2.700-4.300-4-7-4z',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.900V21h-2v-3.100A7 7 0 0 1 5 11z',
   search: 'M10 3a7 7 0 1 0 4.2 12.6L19.6 21 21 19.6l-5.4-5.4A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z', full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   smart: 'M12 0l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM16 7l5 3-5 3v-2h-2l-7 9H3v-2h3l7-9h3zM3 9h4l2 2-1.500 2L6 11H3zM16 15l5 3-5 4v-3h-3l-2.500-2 1.500-2L14 17h2z', shuffle: 'M16 4l5 4-5 4V9h-2l-7 9H3v-2h3l7-9h3zM3 6h4l3 3-1.500 2L6 8H3zM16 12l5 4-5 4v-3h-3l-2.500-2.500 1.500-2L14 15h2z', heart: 'M12 21C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 6a4.500 4.500 0 0 1 9 2.500C21 12 19 15 12 21z', check: 'M9 19l-6-6 2-2 4 4L19 5l2 2z',
@@ -31,25 +32,28 @@ function toast(s, sign) { const t = document.getElementById('toast'); t.replaceC
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.5.8', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.5.9', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
-const DEFAULTS = {updates: true, djVoice: 'own', quality: -1, audio: '', subs: '', subLang: '', subSize: '', subColor: '', subBack: '', subPos: '', outro: 'button', tray: false, echo: true, autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: false, clip: false, clipSound: false, rows: [], hidden: [], still: true, alarm: '', alarmDays: 'all', alarmList: '', djTells: 0};
+const DEFAULTS = {jump: 10, jumpBook: 30, recap: '', updates: true, djVoice: 'own', quality: -1, audio: '', subs: '', subLang: '', subSize: '', subColor: '', subBack: '', subPos: '', outro: 'button', tray: false, echo: true, autoplay: true, intro: 'button', similar: true, slides: true, gain: 'album', fade: 0, age: 99, spoiler: false, theme: true, clip: true, clipSound: true, news: true, rows: [], hidden: [], musicRows: [], musicHidden: [], autoGb: 20, song: 0, still: 4, alarm: '', alarmDays: 'all', alarmList: '', djTells: 0};
+if (S.set && typeof S.set.still === 'boolean') S.set.still = S.set.still ? 4 : 0; // was a switch
 const opt = k => ((S.set || {})[k]) ?? DEFAULTS[k];
-const put = (k, v) => { S.set = {...S.set, [k]: v}; save(); if (k === 'tray') Tray.send(); };
+const put = (k, v) => { S.set = {...S.set, [k]: v}; S.setAt = {...S.setAt, [k]: Date.now()}; save(); Sync.soon(k); if (k === 'tray') Tray.send(); };
 
 async function api(path, {method = 'GET', body, server = S.server, text, raw, who = auth(), signal = AbortSignal.timeout(60000)} = {}) {
   const r = await fetch(server + path, {method, signal, headers: {Authorization: who, ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body)});
   if (r.status === 401 && S.token && who === auth()) { S.token = ''; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
   if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status});
+  if (method !== 'GET' && /^\/(User(PlayedItems|FavoriteItems|Items)\/|Sessions\/Playing\/Stopped)/.test(path)) { pages.wrote = (pages.wrote || 0) + 1; pages.ixAt = 0; } // seen, favourite or place changed: the search asks again
   const t = await r.text();
   if (text || !t) return text ? t : null;
   const j = JSON.parse(t);
+  if (method !== 'GET' && j && /^\/User(Played|Favorite)?Items\//.test(path)) for (const e of pages.ix || []) if (path.includes(e.item.Id)) e.item.UserData = {...e.item.UserData, ...j}; // the answer is the new state: the search shows it at once
   if (Kids.max < 99 && !raw && j && Array.isArray(j.Items)) j.Items = await Kids.filter(j.Items);
   return j;
 }
-const FIELDS = '&fields=Overview,Genres,OriginalTitle,ChildCount&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1';
+const FIELDS = '&fields=Overview,Genres,OriginalTitle,ChildCount,SortName&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1';
 const items = async q => (await api(`/Items?userId=${S.user}&recursive=true${FIELDS}&${q}`)).Items;
 
 /** Like Jf.musicScope: only the real music library, without the store of the playlist songs. For lists of albums and artists only: songs count from everywhere. */
@@ -74,7 +78,7 @@ const sub = i => i.Type === 'Episode' ? `S${i.ParentIndexNumber ?? '?'} F${i.Ind
 
 function card(i, shape) {
   const pct = i.Type !== 'Series' && (i.UserData || {}).PlayedPercentage, big = shape.startsWith('wide'), left = i.Type === 'Series' && (i.UserData || {}).UnplayedItemCount;
-  const b = h('button', {className: 'card ' + shape, oncontextmenu: e => { e.preventDefault(); itemMenu(i); }, onclick: () => big && i.Type !== 'Series' ? Video.play(i, at(i)) : open(i)},
+  const b = h('button', {className: 'card ' + shape, oncontextmenu: e => { e.preventDefault(); itemMenu(i); }, onclick: () => { if (big && i.Type !== 'Series') return Video.play(i, at(i)); if (shape === 'poster') Move.from(i, b.firstChild); open(i); }},
     h('span', {className: 'pic'}, img(shape === 'wide' ? scene(i) : big ? wide(i) : poster(i)), left > 0 && h('span', {className: 'left', title: left + ' ungesehene Folgen'}, left), pct > 0 && h('span', {className: 'prog'}, bar(pct)), !pct && (i.UserData || {}).Played && h('span', {className: 'seen', title: 'Gesehen'}, svg('check'))),
     h('b', {}, i.SeriesName && i.Type === 'Episode' ? i.SeriesName : i.Name), h('small', {}, sub(i)));
   if (shape === 'wide still' && veiled(i)) b.classList.add('veil');
@@ -86,15 +90,54 @@ function bar(pct) { const s = h('i'); s.style.width = pct + '%'; return s; }
 const veiled = e => opt('spoiler') && e.Type === 'Episode' && !(e.UserData || {}).Played && !at(e); // spoiler protection
 function row(title, list, shape) {
   if (!list || !list.length) return null;
-  const s = h('div', {className: 'scroll'}, ...list.map(i => card(i, shape)));
+  const s = h('div', {className: 'scroll'}, ...list.map(i => i instanceof Node ? i : card(i, shape)));
   // a mouse has no sideways wheel: arrows at the title
   const by = d => s.scrollBy({left: d * s.clientWidth * .8, behavior: 'smooth'});
   return h('section', {className: 'row'}, h('div', {className: 'row-head'}, h('h2', {}, title), icon('back', 'Zurückblättern', () => by(-1)), icon('fwd', 'Weiterblättern', () => by(1))), s);
 }
 
 // What a page looks like before its content is there: grey shapes in the places of the later ones
+/** A clicked poster travels to its place on the film's page and back again (view transitions of the browser). Without them, without a loaded poster in sight or with reduced motion the poster stays where it is. */
+const Move = {
+  /** The place of the poster on the page of a film or series; after a click it is the very element that travels. */
+  place(i) {
+    if (!/^(Movie|Series)$/.test(i.Type) || !poster(i)) return null;
+    return this.id === i.Id && this.cover || h('span', {className: 'pic cover'}, img(poster(i)));
+  },
+  from(i, pic) {
+    const p = pic.querySelector('img');
+    this.next = /^(Movie|Series)$/.test(i.Type) && p && p.complete && p.naturalWidth && innerWidth > 760 ? {to: '#/item/' + i.Id, id: i.Id, pic, src: p.src} : null;
+  },
+  /** Changes the page through `run`; a: the poster now, b: afterwards. */
+  swap(a, b, run, home) {
+    const r = a.getBoundingClientRect(), name = (e, n) => { e.style.viewTransitionName = n; };
+    if (!document.startViewTransition || r.bottom <= 0 || r.top >= innerHeight) return run();
+    const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    document.documentElement.classList.toggle('homeward', home);
+    if (!calm) name(a, 'poster');
+    const t = this.t = document.startViewTransition(() => { name(a, ''); run(); if (!calm) name(b, 'poster'); }), end = () => { if (this.t === t) { name(b, ''); this.t = null; } };
+    t.ready.catch(() => {}); t.finished.then(end, end);
+  },
+  /** Called with every change of page: true when the new page is already on show. */
+  go(page, g) {
+    const n = this.next, k = this.kept, at = location.hash;
+    this.next = null; page.classList.remove('again');
+    if (page.dataset.at === at) return false; // the same page, drawn afresh
+    if (n && n.to === at && n.pic.isConnected) {
+      const cover = h('span', {className: 'pic cover'}, h('img', {src: n.src, alt: '', decoding: 'sync'}));
+      this.kept = {at: page.dataset.at, to: at, nodes: [...page.childNodes], y: scrollY, pic: n.pic}; this.id = n.id; this.cover = cover;
+      this.swap(n.pic, cover, () => { if (g === turn) { page.replaceChildren(bones.hero(cover)); page.dataset.at = ''; scrollTo(0, 0); } }, false);
+      return true;
+    }
+    const cover = this.cover; this.kept = this.cover = null;
+    if (!k || k.at !== at || !cover.isConnected) return false;
+    page.classList.add('again'); page.dataset.at = at; // at once: pages.home then sends no grey shapes
+    this.swap(cover, k.pic, () => { if (g === turn) { page.replaceChildren(...k.nodes); scrollTo(0, k.y); } }, true);
+    return true;
+  },
+};
 const bones = {
-  hero: () => h('div', {className: 'hero bone', ariaHidden: 'true'}, h('div', {}, ...['title', 'line short', 'line', 'line', 'line mid'].map(c => h('i', {className: c})), h('div', {className: 'head'}, h('i', {className: 'btn'}), h('i', {className: 'dot'}), h('i', {className: 'dot'})))),
+  hero: cover => h('div', {className: 'hero bone', ariaHidden: 'true'}, cover, h('div', {}, ...['title', 'line short', 'line', 'line', 'line mid'].map(c => h('i', {className: c})), h('div', {className: 'head'}, h('i', {className: 'btn'}), h('i', {className: 'dot'}), h('i', {className: 'dot'})))),
   cards: (shape, n) => Array.from({length: n}, () => h('span', {className: 'card ' + shape}, h('span', {className: 'pic'}))),
   row: (title, shape) => h('section', {className: 'row bone', ariaHidden: 'true'}, h('div', {className: 'row-head'}, h('h2', {}, title)), h('div', {className: 'scroll'}, ...bones.cards(shape, 14))),
   grid: shape => h('div', {className: 'grid bone ' + shape, ariaHidden: 'true'}, ...bones.cards(shape, 36)),
@@ -106,12 +149,17 @@ const troubled = e => h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das
 /** Long lists: 120 cards at a time, more when the end comes into view. */
 function grid(list, shape, tap) {
   const g = h('div', {className: 'grid ' + shape}), end = h('div');
-  let n = 0;
-  const more = () => { end.before(...list.slice(n, n += 120).map(i => { const c = card(i, shape); if (tap) c.onclick = () => tap(i); return c; })); if (n >= list.length) { eye.disconnect(); end.remove(); } };
+  let n = 0, had = document.querySelectorAll('#page.again .grid .card').length; // on the way back at least as many as before, so that the place stays
+  const more = () => { end.before(...list.slice(n, n += Math.max(120, had)).map(i => { const c = card(i, shape); if (tap) c.onclick = () => tap(i); return c; })); if (n >= list.length) { eye.disconnect(); end.remove(); } };
   const eye = new IntersectionObserver(e => e.some(x => x.isIntersecting) && more(), {rootMargin: '800px'});
+  g.jump = k => { while (n <= k) more(); g.children[k].scrollIntoView(); g.children[k].focus({preventScroll: true}); };
   g.append(end); more(); if (end.isConnected || n < list.length) eye.observe(end);
   return list.length ? g : h('p', {className: 'mute'}, 'Hier ist noch nichts.');
 }
+/** For a long list sorted by name: straight to a letter. */
+const toLetter = (list, g) => list.length > 40 && pill('A–Z', () => {
+  const d = panel('Zum Buchstaben', h('div', {className: 'head letters'}, ...Logic.letters(list).map(([l, k]) => pill(l, () => { d.close(); g.jump(k); }))));
+});
 /** One song; `extra`: more menu entries, `only`: nothing but those. */
 function trackRow(t, onclick, n, extra, only) {
   const more = () => menu(t.Name, by(t), [...(only ? [] : [...trackActions(t), ['Auswählen', () => Picked.toggle(row)]]), ...(extra || [])]);
@@ -149,7 +197,7 @@ const Free = {
     const facts = [[live ? 'Aufgenommen' : 'Veröffentlicht', /^\d{4}-\d\d-\d\d/.test(date) ? date.slice(0, 10).split('-').reverse().join('.') : date], ['Ort', [t(m.venue), t(m.coverage)].filter(Boolean).join(', ')], ['Label', t(m.publisher)], ['Stil', live ? '' : t(m.subject).slice(0, 90)], ['Freigabe', cc ? 'Creative Commons ' + cc[1].toUpperCase() : live ? 'Vom Künstler freigegebenes Konzert' : 'Creative Commons']].filter(f => f[1]);
     const about = new DOMParser().parseFromString(t(m.description), 'text/html').body.textContent.trim(), all = this.tracks(a), go = x => { d.close(); this.target(x); };
     const d = panel(i.titel, h('div', {className: 'freehead'}, this.pic(i, a.m), h('div', {}, h('p', {}, [i.von, i.file && i.album].filter(Boolean).join(' · ')), ...facts.map(f => h('p', {className: 'mute'}, f[0] + ': ' + f[1])), !live && about && h('p', {className: 'mute'}, about.slice(0, 220) + (about.length > 220 ? '…' : '')))),
-      h('div', {className: 'head'}, i.file && pill('Diesen Song laden', () => go(i), true), pill(live ? 'Ganzes Konzert laden' : 'Ganzes Album laden', () => go(a), !i.file)),
+      h('div', {className: 'head'}, i.file && pill('Dieses Lied laden', () => go(i), true), pill(live ? 'Ganzes Konzert laden' : 'Ganzes Album laden', () => go(a), !i.file)),
       h('div', {className: 'rows'}, ...all.map(x => h('button', {className: 'set', title: 'Laden', onclick: () => go(x)}, h('span', {}, x.titel), h('small', {}, x.dauer)))));
   },
   /** Where to: the library, or one of the playlists. */
@@ -169,7 +217,7 @@ const Free = {
 };
 const pill = (label, onclick, on, ic) => h('button', {className: 'pill' + (on ? ' on' : ''), ariaPressed: on == null ? null : String(!!on), onclick}, ic && svg(ic), label);
 const length = m => m < 60 ? m + ' Min.' : Math.floor(m / 60) + ' Std. ' + (m % 60 ? m % 60 + ' Min.' : '');
-const meta = i => [i.ProductionYear, i.OfficialRating && h('span', {className: 'fsk'}, i.OfficialRating.replace('-', ' ')), i.RunTimeTicks && i.Type !== 'Series' && length(Math.round(i.RunTimeTicks / TICKS / 60)), i.CommunityRating && '★ ' + i.CommunityRating.toFixed(1).replace('.', ','), ...(i.Genres || []).slice(0, 3)]
+const meta = i => [i.ProductionYear, Logic.fsk(i.OfficialRating) && h('span', {className: 'fsk'}, Logic.fsk(i.OfficialRating)), i.RunTimeTicks && i.Type !== 'Series' && length(Math.round(i.RunTimeTicks / TICKS / 60)), i.CommunityRating && '★ ' + i.CommunityRating.toFixed(1).replace('.', ','), ...Logic.genreNames(i.Genres || []).slice(0, 3)]
   .filter(Boolean).flatMap((x, k) => k ? [' · ', x] : [x]);
 /** Round switch: on the list / seen. */
 function flag(i, label, ic, on, path) {
@@ -226,11 +274,19 @@ const quick = () => enter('Quick Connect', {note: 'Gib den 6-stelligen Code ein,
   catch (e) { toast(e.status === 400 || e.status === 404 ? 'Code ungültig oder abgelaufen.' : e.status ? 'Quick Connect ist auf dem Server ausgeschaltet.' : 'Server nicht erreichbar.'); }
 });
 
+/** The hit of the search whose name fits best, large above the lists. */
+function bestHit(i, songs) {
+  const kind = {MusicArtist: 'Künstler', Movie: 'Film', Series: 'Serie', MusicAlbum: 'Album', Audio: 'Lied', Playlist: 'Playlist', Episode: 'Folge'}[i.Type];
+  const note = i.Type === 'Audio' ? (i.Artists || []).join(', ') : i.Type === 'Episode' ? `${i.SeriesName || ''} S${i.ParentIndexNumber ?? '?'} F${i.IndexNumber ?? '?'}` : /^(Movie|Series|MusicAlbum)$/.test(i.Type) ? sub(i) : '';
+  return h('section', {className: 'lead'}, h('h2', {}, 'Bester Treffer'), h('button', {className: 'best', oncontextmenu: e => { e.preventDefault(); itemMenu(i); }, onclick: () => i.Type === 'Audio' ? Music.start([i, ...songs], 0) : open(i)},
+    img(i.Type === 'Episode' ? wide(i) : poster(i)), h('span', {}, h('b', {}, i.Name), h('small', {}, [kind, note].filter(Boolean).join(' · ')))));
+}
+
 // ------------------------------------------------------------------ pages: each returns its elements
 const byName = 'sortBy=SortName', SORT = {Name: byName, Neu: 'sortBy=DateCreated&sortOrder=Descending', Bewertung: 'sortBy=CommunityRating&sortOrder=Descending'};
 const pages = {
   async music(tab, sort = 'Name') {
-    const tabs = ['Für dich', 'Lieder', 'Alben', 'Künstler', 'Playlists', 'Genres', 'Musikvideos', 'Hörbücher', 'Radio', ...(shell ? ['Podcasts'] : []), 'Offline'], scope = tab === 'Offline' || tab === 'Podcasts' ? '' : await musicScope();
+    const tabs = ['Übersicht', 'Lieder', 'Alben', 'Künstler', 'Playlists', 'Genres', 'Musikvideos', 'Hörbücher', 'Radio', ...(shell ? ['Podcasts'] : []), 'Offline'], scope = tab === 'Offline' || tab === 'Podcasts' ? '' : await musicScope();
     tab = tabs.includes(tab) ? tab : tabs[0];
     const go = (...p) => { location.hash = '#/music/' + p.map(encodeURIComponent).join('/'); }, all = async () => { const l = await Taste.songs('sortBy=Random&limit=300').catch(() => null); l ? Music.start(l, 0, true) : toast('Der Server antwortet nicht.'); };
     const frame = (n, ...el) => [h('div', {className: 'head'}, h('h1', {}, 'Musik'), h('small', {}, n || ''), ...tabs.map(k => pill(k, () => go(k), k === tab))), ...el.flat()];
@@ -238,21 +294,16 @@ const pages = {
     if (tab === 'Lieder') return frame(0, await songPage(scope));
     if (tab === 'Radio') return frame(0, radioPage());
     if (tab === 'Podcasts') return frame(0, Podcasts.tab());
-    if (tab === 'Für dich') {
-      const [last, fresh, lists] = await Promise.all([songs('filters=IsPlayed&sortBy=DatePlayed&sortOrder=Descending&limit=60', scope), items('includeItemTypes=MusicAlbum&limit=24&' + SORT.Neu + scope), items('includeItemTypes=Playlist&limit=24&sortBy=DateLastContentAdded&sortOrder=Descending')]);
-      const seen = new Set(), heard = last.filter(t => t.AlbumId && !seen.has(t.AlbumId) && seen.add(t.AlbumId)).slice(0, 20).map(t => ({...t, Type: 'MusicAlbum', Id: t.AlbumId, Name: t.Album, ImageTags: {Primary: t.AlbumPrimaryImageTag}, UserData: {}}));
-      return frame(0, h('div', {className: 'head'}, pill('Alles mischen', all, true, 'shuffle'), pill('Klang-Reise', journeyPanel, null, 'play')),
-        strip('Für dich gemacht', [tile('DJ', 'Spielt und erzählt', ['#C0266B', '#5A2BD0'], () => Dj.open()), tile('Mix der Woche', 'Neu für dich', ['#1E8C6E', '#1E6BD0'], () => { location.hash = '#/mix/week'; }),
-          tile('Mix zur Tageszeit', Logic.greeting(Taste.part()), ['#E0A82B', '#C0266B'], () => { location.hash = '#/mix/day'; }),
-          ...Taste.rules().map(r => Object.assign(tile(r.name, Logic.ruleText(r), ['#2B5BE0', '#7A3BD6'], () => { location.hash = '#/mix/rule-' + r.id; }), {oncontextmenu: e => { e.preventDefault(); Taste.editRule(r); }})),
-          tile('Auto-Playlist', 'Neu nach deinen Regeln', ['#3A3A40', '#5A6270'], () => Taste.editRule())]),
-        strip('Mixe', MIXES.map((m, k) => tile(m[0], m[1], m.slice(3), () => { location.hash = '#/mix/' + k; }))), Past.strip(), row('Zuletzt gehört', heard, 'square'), row('Neue Alben', fresh, 'square'), row('Deine Playlists', lists, 'square'));
+    if (tab === 'Übersicht') {
+      const rows = rowOrder(MUSIC_ROWS, 'musicRows').filter(k => rowOn(k, 'musicHidden'));
+      return frame(0, h('div', {className: 'head'}, pill('Alles mischen', all, true, 'shuffle'), pill('Klang-Reise', journeyPanel, null, 'play')), ...await Promise.all(rows.map(k => MUSIC_ROWS[k][1](scope))));
     }
     if (tab === 'Genres') { const l = Logic.genreGroups((await api(`/MusicGenres?userId=${S.user}&${byName}`)).Items); return frame(l.length, h('div', {className: 'head'}, ...l.map(g => pill(g.name, () => { location.hash = `#/genre/Audio/${g.ids.join(',')}/${encodeURIComponent(g.name)}`; })))); }
     if (tab === 'Hörbücher') { const l = await items(`includeItemTypes=AudioBook&${byName}`), on = l.filter(i => at(i) > 0); return frame(l.length, row('Weiterhören', on, 'square'), grid(l, 'square')); }
     const by = {...SORT, Künstler: 'sortBy=AlbumArtist,SortName', Jahr: 'sortBy=ProductionYear,SortName&sortOrder=Descending'}, sorts = {Alben: ['Name', 'Neu', 'Künstler', 'Jahr'], Playlists: ['Name', 'Neu'], Musikvideos: ['Name', 'Neu']}[tab] || [];
-    const type = {Alben: 'MusicAlbum' + '&' + by[sort] + scope, Playlists: 'Playlist&' + by[sort], Musikvideos: 'MusicVideo&' + by[sort]}[tab], list = type ? await items('includeItemTypes=' + type) : (await api(`/Artists/AlbumArtists?userId=${S.user}&${byName}${scope}`)).Items;
-    return frame(list.length, h('div', {className: 'head'}, ...sorts.map(k => pill(k, () => go(tab, k), k === sort)), tab === 'Playlists' && pill('Neue Playlist', () => toPlaylist([]), null, 'plus'), tab === 'Musikvideos' && list.length > 0 && pill('Alle zufällig abspielen', () => Video.queue(Logic.shuffle([...list]), 0), true, 'shuffle')), grid(list, tab === 'Musikvideos' ? 'wide still' : 'square', tab === 'Musikvideos' && (i => Video.queue(list, list.indexOf(i)))));
+    const type = {Alben: 'MusicAlbum' + '&' + by[sort] + scope, Playlists: 'Playlist&' + by[sort], Musikvideos: 'MusicVideo&' + by[sort]}[tab], list = type ? await items('includeItemTypes=' + type) : (await api(`/Artists/AlbumArtists?userId=${S.user}&${byName}${scope}&fields=SortName`)).Items;
+    const cards = grid(list, tab === 'Musikvideos' ? 'wide still' : 'square', tab === 'Musikvideos' && (i => Video.queue(list, list.indexOf(i))));
+    return frame(list.length, h('div', {className: 'head'}, ...sorts.map(k => pill(k, () => go(tab, k), k === sort)), (!type || sort === 'Name') && toLetter(list, cards), tab === 'Playlists' && pill('Neue Playlist', () => toPlaylist([]), null, 'plus'), tab === 'Musikvideos' && list.length > 0 && pill('Alle zufällig abspielen', () => Video.queue(Logic.shuffle([...list]), 0), true, 'shuffle')), cards);
   },
 
   async mix(k) {
@@ -264,13 +315,12 @@ const pages = {
   },
 
   async genre(type, id, name) {
-    if (type !== 'Audio') { const l = await items(`includeItemTypes=Movie,Series&genreIds=${id}&${SORT.Bewertung}`); return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, l.length)), grid(l, 'poster')]; }
+    if (type !== 'Audio') { const l = await items(`includeItemTypes=Movie,Series&genreIds=${id.replaceAll(',', '%7C')}&${SORT.Bewertung}`); return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, l.length)), grid(l, 'poster')]; }
     const scope = await musicScope(), [l, a] = await Promise.all([Taste.songs(`genreIds=${id.replaceAll(',', '%7C')}&sortBy=Random&limit=200`), items(`includeItemTypes=MusicAlbum&genreIds=${id.replaceAll(',', '%7C')}&${byName}${scope}`)]);
     return [h('div', {className: 'head'}, h('h1', {}, name), h('small', {}, [a.length === 1 ? '1 Album' : a.length > 1 && a.length + ' Alben', l.length === 1 ? '1 Lied' : (l.length < 190 ? l.length : 'viele') + ' Lieder'].filter(Boolean).join(' · ')), pill('Zufall', () => Music.start(l, 0, true), true, 'shuffle')), a.length > 0 && row('Alben', a, 'square'), h('h2', {}, 'Lieder'), trackList(l.slice(0, 60))];
   },
 
   async search() {
-    const scope = await musicScope();
     const out = h('div'), box = h('input', {type: 'search', className: 'field', placeholder: 'Filme, Serien, Musik', ariaLabel: 'Suche', value: S.term || '', oninput: () => run()});
     let ix, n = 0, mode = 'lib';
     const tabs = h('div', {className: 'head'}), tab = () => tabs.replaceChildren(...[['Bibliothek', 'lib'], ['Neu', 'new'], ['Berater', 'ask']].map(([t, v]) => pill(t, () => { mode = v; box.placeholder = v === 'ask' ? 'z. B. lustiger Film unter 100 Minuten' : 'Filme, Serien, Musik'; tab(); run(); if (v === 'ask') box.focus(); }, mode === v)));
@@ -282,43 +332,50 @@ const pages = {
       if (g === n) out.replaceChildren(...[a.note && h('p', {className: 'mute', role: 'status'}, a.note), h('div', {className: 'rows'}, ...a.hits.map(x => Ai.hit(x)))].filter(Boolean));
     };
     box.onkeydown = e => { if (e.key === 'Enter' && mode === 'ask') { e.preventDefault(); if (!e.repeat) advise(); } };
-    const said = S.said || [], genres = await api(`/Genres?userId=${S.user}&includeItemTypes=Movie,Series&${byName}`).then(r => r.Items, () => []), again = t => pill(t, () => { box.value = t; run(); });
-    const start = [said.length && h('section', {}, h('h2', {}, 'Zuletzt gesucht'), h('div', {className: 'head'}, ...said.map(again), icon('close', 'Verlauf löschen', () => { S.said = []; save(); route(); }))), h('section', {}, h('h2', {}, 'Genres'), h('div', {className: 'head'}, ...genres.map(g => pill(g.Name, () => { location.hash = `#/genre/Video/${g.Id}/${encodeURIComponent(g.Name)}`; }))))].filter(Boolean);
+    let genres = []; // the page does not wait for them
+    api(`/Genres?userId=${S.user}&includeItemTypes=Movie,Series&${byName}`).then(r => { genres = r.Items; if (!box.value.trim()) refresh(); }, () => {});
+    const again = t => pill(t, () => { box.value = t; run(); });
+    const start = () => [(S.said || []).length && h('section', {}, h('h2', {}, 'Zuletzt gesucht'), h('div', {className: 'head'}, ...S.said.map(again), icon('close', 'Verlauf löschen', () => { S.said = []; save(); route(); }))), genres.length && h('section', {}, h('h2', {}, 'Genres'), h('div', {className: 'head'}, ...Logic.genres(genres).map(g => pill(g.name, () => { location.hash = `#/genre/Video/${g.ids.join(',')}/${encodeURIComponent(g.name)}`; }))))].filter(Boolean);
     out.addEventListener('click', () => { const t = box.value.trim(); if (t.length > 1 && mode !== 'ask') { S.said = [t, ...(S.said || []).filter(x => x !== t)].slice(0, 8); save(); } }, true); // remembered once a hit was opened
-    const load = Promise.all([items('includeItemTypes=Movie,Series&collapseBoxSetItems=false'), items('includeItemTypes=MusicAlbum,Audio' + scope), items('includeItemTypes=Playlist'), api(`/Artists/AlbumArtists?userId=${S.user}`).then(r => r.Items.map(i => ({...i, Type: 'MusicArtist'})))]) // artists from everywhere, like the songs
-      .then(async l => {
-        ix = pages.ix = Logic.index(l.flat()); refresh();
-        if (!scope) return;
-        const stores = (await api(`/UserViews?userId=${S.user}`)).Items.filter(v => v.CollectionType === 'music' && /playlist/i.test(v.Name)); // songs that only live there
-        const more = (await Promise.all(stores.map(v => items('includeItemTypes=Audio&parentId=' + v.Id)))).flat();
-        ix = pages.ix = Logic.index([...l.flat(), ...Logic.extra(l.flat(), more)]); refresh();
-      }).catch(() => ix || mode === 'ask' || out.replaceChildren(h('p', {className: 'mute'}, 'Der Server antwortet nicht.')));
-    const refresh = () => { if (mode !== 'ask') run(); }; // never over the advisor's answer
+    const age = Kids.max, who = S.token, wrote = pages.wrote;
+    if (!pages.ix || Date.now() - pages.ixAt > 6e5) musicScope().then(scope => Promise.all([scope ? api(`/UserViews?userId=${S.user}`).then(r => Promise.all(r.Items.filter(v => v.CollectionType === 'music' && /playlist/i.test(v.Name)).map(v => items('includeItemTypes=Audio&parentId=' + v.Id)))).then(x => x.flat(), () => []) : [], // songs that only live there
+      items('includeItemTypes=Movie,Series&collapseBoxSetItems=false'), items('includeItemTypes=MusicAlbum,Audio' + scope), items('includeItemTypes=Playlist'), api(`/Artists/AlbumArtists?userId=${S.user}`).then(r => r.Items.map(i => ({...i, Type: 'MusicArtist'})))]) // artists from everywhere, like the songs
+      .then(([more, ...l]) => { // a large answer (11 MB for 8000 songs): good for ten minutes
+        if (age !== Kids.max || who !== S.token) return; // asked for someone else
+        ix = pages.ix = Logic.index([...l.flat(), ...Logic.extra(l.flat(), more)]); pages.ixAt = wrote === pages.wrote ? Date.now() : 0; refresh();
+      }).catch(() => { pages.ixAt = 0; if (!ix && mode !== 'ask') out.replaceChildren(h('p', {className: 'mute'}, 'Der Server antwortet nicht.')); }));
+    // never over the advisor's answer, and hits that are on the screen stay where they are: a fresh index counts from the next letter on
+    const refresh = () => { if (mode === 'lib' && !out.querySelector('.hits section')) run(); };
     const run = () => {
       const q = S.term = box.value.trim(), g = ++n;
       if (mode === 'ask') return out.replaceChildren(...(q ? [h('div', {className: 'head'}, pill('Vorschlagen', advise, true))] : [])); // asks only on demand
-      if (!q) return out.replaceChildren(...start);
+      if (!q) return out.replaceChildren(...start());
       if (mode === 'new') { // tab "Neu": only what is not on the server yet
         out.replaceChildren(h('p', {className: 'mute'}, 'Sucht kostenlose Musik im Internet …'));
         return setTimeout(async () => {
           if (g !== n) return;
           const l = await Free.find(q).catch(() => null);
           if (g !== n) return;
-          const part = (t, x) => x.length && h('section', {}, h('h2', {}, t), ...x.map(i => Free.row(i, () => Free.open(i)))), r = l && [part('Songs', l.songs), part('Alben und Konzerte', l.albums)].filter(Boolean);
+          const part = (t, x) => x.length && h('section', {}, h('h2', {}, t), ...x.map(i => Free.row(i, () => Free.open(i)))), r = l && [part('Lieder', l.songs), part('Alben und Konzerte', l.albums)].filter(Boolean);
           out.replaceChildren(...(r && r.length ? r : [h('p', {className: 'mute'}, l ? 'Nichts Kostenloses gefunden. Bekannte Hits gibt es dort selten, freie Künstler und Konzerte schon.' : 'Das Internet Archive antwortet nicht.')]));
         }, 600);
       }
       if (!ix) return out.replaceChildren(h('p', {className: 'mute'}, 'Suche wird vorbereitet'));
-      const find = (t, k) => Logic.search(ix, q, t, k), songs = find(['Audio'], 12);
-      const r = [row('Filme und Serien', find(['Movie', 'Series'], 20), 'poster'), songs.length && h('section', {}, h('h2', {}, 'Lieder'), ...songs.map((t, i) => trackRow(t, () => Music.start(songs, i)))),
-        row('Alben und Playlists', find(['MusicAlbum', 'Playlist'], 20), 'square'), row('Künstler', find(['MusicArtist'], 20), 'square')].filter(Boolean);
-      const eps = h('div');
-      out.replaceChildren(...(r.length ? r : [h('p', {className: 'mute'}, 'Keine Treffer.')]), eps);
+      const all = [['Movie', 'Series'], ['Audio'], ['MusicAlbum', 'Playlist'], ['MusicArtist']].map(t => Logic.search(ix, q, t, 200));
+      const top = Logic.best(all.flat(), q), [films, songs, albums, artists] = all.map((l, k) => l.filter(i => i !== top).slice(0, k === 1 ? 12 : 20));
+      const r = [top && bestHit(top, songs), row('Filme und Serien', films, 'poster'), row('Alben und Playlists', albums, 'square'), row('Künstler', artists, 'square'), songs.length && h('section', {className: 'list'}, h('h2', {}, 'Lieder'), ...songs.map((t, i) => trackRow(t, () => Music.start(songs, i))))].filter(Boolean);
+      const found = h('div', {className: 'hits'}, ...r);
+      out.replaceChildren(r.length ? found : h('p', {className: 'mute'}, 'Keine Treffer.'));
       if (q.length > 2) setTimeout(async () => { // episodes: too many for the index, the server looks for them
         if (g !== n) return;
-        const e = await items(`includeItemTypes=Episode&isMissing=false&limit=16&searchTerm=${encodeURIComponent(q)}`).catch(() => []);
-        const who = await api(`/Persons?userId=${S.user}&searchTerm=${encodeURIComponent(q)}&limit=16`).then(x => x.Items, () => []);
-        if (g === n && (e.length || who.length)) { eps.replaceChildren(...[who.length && strip('Personen', who.map(p => circle({...p, PrimaryImageTag: (p.ImageTags || {}).Primary}))), row('Folgen', e, 'wide still')].filter(Boolean)); if (!r.length) out.firstChild.hidden = true; }
+        const said = quoted(q, () => g === n);
+        const [e, who] = await Promise.all([items(`includeItemTypes=Episode&isMissing=false&limit=16&searchTerm=${encodeURIComponent(q)}`).catch(() => []), api(`/Persons?userId=${S.user}&searchTerm=${encodeURIComponent(q)}&limit=16`).then(x => x.Items, () => [])]);
+        if (g === n && (e.length || who.length)) { // always behind what is there, which keeps its place; so an episode is shown large only if nothing else was found
+          const b = r.length ? null : Logic.best(e, q);
+          found.append(...[b && bestHit(b, []), row('Folgen', e.filter(i => i !== b), 'wide still'), strip('Personen', who.map(p => circle({...p, PrimaryImageTag: (p.ImageTags || {}).Primary})))].filter(Boolean)); out.replaceChildren(found);
+        }
+        const scenes = await said; // last, below all the others
+        if (g === n && scenes) { const none = !found.children.length && !scenes.querySelector('.card') && h('p', {className: 'mute'}, 'Keine Treffer.'); found.append(scenes); out.replaceChildren(...[none, found].filter(Boolean)); }
       }, 300);
     };
     if (pages.ix) ix = pages.ix;
@@ -340,7 +397,17 @@ const pages = {
     const toggle = (k, title, note) => { const c = h('input', {type: 'checkbox', className: 'switch', checked: opt(k), onchange: () => put(k, c.checked)}); return line(title, note, c); };
     const SKIP = [['button', 'Knopf zeigen'], ['auto', 'Automatisch'], ['off', 'Aus']];
     const langs = first => [['', first], ['de', 'Deutsch'], ['en', 'Englisch'], ['ja', 'Japanisch'], ['fr', 'Französisch'], ['es', 'Spanisch'], ['it', 'Italienisch'], ['tr', 'Türkisch'], ['ar', 'Arabisch']];
-    return [h('div', {className: 'settings'}, h('h1', {}, 'Einstellungen'),
+    const none = h('p', {className: 'mute', role: 'status', hidden: true}, 'Dazu gibt es keine Einstellung.');
+    const find = h('input', {type: 'search', className: 'field', placeholder: 'Einstellung suchen', ariaLabel: 'Einstellung suchen', oninput() {
+      const words = this.value.split(/\s+/).map(Logic.fold).filter(Boolean), parts = [...this.parentNode.querySelectorAll('.part')];
+      for (const p of parts) {
+        const rows = [...p.querySelectorAll('.set')], head = Logic.fold(p.querySelector('h2').textContent);
+        for (const r of rows) { const t = head + ' ' + Logic.fold(r.textContent); r.hidden = !words.every(w => t.includes(w)); }
+        p.hidden = rows.every(r => r.hidden);
+      }
+      none.hidden = parts.some(p => !p.hidden);
+    }});
+    return [h('div', {className: 'settings'}, h('h1', {}, 'Einstellungen'), find, none,
       part('Video', choice('quality', 'Qualität', [[-1, 'Automatisch'], [0, 'Original'], [1080, 'Bis 1080p'], [720, 'Bis 720p'], [480, 'Bis 480p']], 'Automatisch misst unterwegs die Leitung. Kleiner hilft bei langsamer Verbindung, der Server rechnet dann um'),
         choice('audio', 'Audiosprache', langs('Wie am Server eingestellt')),
         choice('subs', 'Untertitel', [['', 'Wie am Server eingestellt'], ['forced', 'Nur erzwungene'], ['always', 'Immer'], ['off', 'Aus']]),
@@ -349,30 +416,37 @@ const pages = {
         choice('subColor', 'Farbe der Untertitel', [['', 'Weiß'], ['yellow', 'Gelb']]),
         choice('subBack', 'Hintergrund der Untertitel', [['', 'Abgedunkelt'], ['none', 'Keiner'], ['solid', 'Schwarz']]),
         choice('subPos', 'Position der Untertitel', [['', 'Unten'], ['high', 'Etwas höher'], ['top', 'Oben']]),
-        toggle('echo', 'Untertitel beim Zurückspringen', '10 Sekunden zurück zeigt für diese Stelle, was gesagt wurde'),
+        toggle('echo', 'Untertitel beim Zurückspringen', 'Zeigt für die Stelle, zu der du zurückspringst, was gesagt wurde'),
         toggle('autoplay', 'Nächste Folge automatisch', 'Am Ende einer Folge startet die nächste von allein'),
-        toggle('still', '„Schaust du noch?“', 'Fragt nach vier Folgen ohne Tastendruck nach'),
+        choice('still', '„Schaust du noch?“', [[2, 'Nach 2 Folgen'], [4, 'Nach 4 Folgen'], [6, 'Nach 6 Folgen'], [0, 'Nie']], 'Fragt nach, wenn so lange niemand etwas gedrückt hat'),
+        choice('jump', 'Springen im Film', [5, 10, 15, 30].map(n => [n, n + ' Sekunden'])),
         choice('intro', 'Intro überspringen', SKIP),
         line('Rückblick überspringen', null, select(opt('recap') || opt('intro'), SKIP, v => put('recap', v))),
-        choice('outro', 'Abspann überspringen', SKIP)),
-      part('Musik', h('button', {className: 'set', onclick: () => Dj.open()}, h('span', {}, 'DJ', h('small', {}, 'Spielt aus deiner Sammlung und erzählt')), svg('fwd')), choice('fade', 'Überblenden', [[0, 'Aus'], [3, '3 Sekunden'], [6, '6 Sekunden'], [9, '9 Sekunden'], [12, '12 Sekunden']], 'Nie innerhalb eines Albums, dort geht es immer lückenlos weiter'),
+        choice('outro', 'Abspann überspringen', SKIP),
+        choice('autoGb', 'Platz für automatisch geladene Folgen', [5, 10, 20, 50, 100].map(n => [n, n + ' GB']), 'Automatisch laden schaltest du bei jeder Serie unter „Mehr“ ein')),
+      part('Musik', h('button', {className: 'set', onclick: () => Dj.open()}, h('span', {}, 'DJ', h('small', {}, 'Spielt aus deiner Sammlung und erzählt')), svg('fwd')), choice('jumpBook', 'Springen im Hörbuch', [10, 15, 30, 60].map(n => [n, n + ' Sekunden']), 'Auch in Podcasts'),
+        line('Musikqualität', 'Kleiner spart unterwegs Daten, der Server rechnet dann um', select(opt('song'), [[0, 'Original'], [320, 'Hoch (320 kbit/s)'], [192, 'Mittel (192 kbit/s)'], [128, 'Klein (128 kbit/s)']], v => { put('song', +v); Music.els[1].track = null; })), // the next song may lie ready in the old one
+        choice('fade', 'Überblenden', [...new Set([0, 2, 4, 6, 8, 12, opt('fade')])].sort((a, b) => a - b).map(n => [n, n ? n + ' Sekunden' : 'Aus']), 'Nie innerhalb eines Albums, dort geht es immer lückenlos weiter'),
         !!S.djOwnSeen && choice('djVoice', 'Stimme des DJs', [['own', 'Eigene Stimme (kostenlos)'], ['gemini', 'Google Gemini']], 'Die eigene Stimme kommt von deinem Server und spricht dann allein; hat er keine, übernimmt Gemini oder dein Gerät'),
         choice('djTells', 'DJ erzählt', DjLogic.TELLS.map((t, i) => [i, t]), 'Etwas über das Lied, während es beginnt. Dafür gehen Titel und Künstler an Wikipedia, mit Gemini-Schlüssel auch kurze Auszüge der Artikel an Google'),
         choice('gain', 'Gleiche Lautstärke', [['', 'Aus'], ['track', 'Jedes Lied'], ['album', 'Ganzes Album']], 'Laute Lieder werden leiser'),
         h('button', {className: 'set', onclick: soundPanel}, h('span', {}, 'Klang', h('small', {}, 'Equalizer mit fünf Reglern')), svg('fwd')),
         Out.can() && h('button', {className: 'set', onclick: () => Out.panel()}, h('span', {}, 'Ausgabegerät', h('small', {}, 'Lautsprecher oder Kopfhörer für den Ton von Fire Free')), svg('fwd')),
         toggle('similar', 'Danach ähnliche Titel', 'Nach der Warteschlange läuft ein passender Mix weiter'),
+        !!shell && toggle('news', 'Neues von deinen Künstlern', 'Fragt einmal in der Woche Deezer nach neuen Alben und Singles. Dorthin gehen nur Künstlernamen, auch für ähnliche Künstler bei „Passt dazu“'),
         h('button', {className: 'set', onclick: () => enter('Gemini-Schlüssel', {note: 'Damit übersetzt Google Gemini Liedtexte und Untertitel, berät bei der Filmwahl, beantwortet Fragen zum Film macht den DJ gesprächiger und gibt ihm eine natürliche Stimme. Den kostenlosen Schlüssel gibt es bei aistudio.google.com. Gesendet werden je nach Funktion Liedzeilen, Untertitel, Titel, Künstler, Darsteller, Genres und dein Wunsch oder deine Frage; beim DJ, was du ihm sagst, die Genres und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, seine Sätze. Nie Serveradresse oder Anmeldung. Leer lassen schaltet es aus.', type: 'password', max: 200, empty: true}, k => { S.gemini = k.trim(); save(); route(); })}, h('span', {}, 'Gemini', h('small', {}, S.gemini ? 'An' : 'Aus, Liedtexte übersetzt Google')), svg('fwd')),
         line('Einschlaftimer', 'Hält Musik und Video nach dieser Zeit an', select(sleep.min, [[0, 'Aus'], [15, '15 Minuten'], [30, '30 Minuten'], [45, '45 Minuten'], [60, '1 Stunde'], [90, '1½ Stunden']], v => sleep(+v))),
         h('button', {className: 'set', onclick: () => Alarm.panel()}, h('span', {}, 'Wecker', h('small', {}, opt('alarm') ? `${opt('alarm')} Uhr · ${Alarm.days[opt('alarmDays')]}` : 'Aus')), svg('fwd'))),
       part('Kinder und Spoiler', line('Altersfreigabe', 'Zeigt nur Filme und Serien bis zu diesem Alter. Lockern geht nur mit der PIN.', select(Kids.max, Kids.LEVELS, v => Kids.set(+v))),
         S.pin && h('button', {className: 'set', onclick: () => Kids.change()}, h('span', {}, 'PIN ändern'), svg('fwd')),
         toggle('spoiler', 'Spoilerschutz', 'Ungesehene Folgen: unscharfes Bild, keine Beschreibung')),
-      part('Darstellung', h('div', {className: 'set'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'set', onclick: rowPanel}, h('span', {}, 'Reihen der Startseite', h('small', {}, 'Ein- und ausschalten, sortieren')), svg('fwd')),
+      part('Darstellung', h('div', {className: 'set'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'set', onclick: () => rowPanel('Reihen der Startseite', ROWS, 'rows', 'hidden')}, h('span', {}, 'Reihen der Startseite', h('small', {}, 'Ein- und ausschalten, sortieren')), svg('fwd')),
+        h('button', {className: 'set', onclick: () => rowPanel('Reihen der Musik', MUSIC_ROWS, 'musicRows', 'musicHidden')}, h('span', {}, 'Reihen der Musik', h('small', {}, 'Die Übersicht: ein- und ausschalten, sortieren')), svg('fwd')),
         h('button', {className: 'set', onclick: tmdbKey}, h('span', {}, 'TMDB-Schlüssel', h('small', {}, 'Für die Reihen Top 10 Filme und Serien')), svg('fwd')),
         toggle('clip', 'Trailer im Hintergrund', 'Spielt auf der Seite eines Titels seinen Trailer, wenn der Server einen hat'), toggle('clipSound', 'Trailer mit Ton'),
         toggle('theme', 'Titelmusik', 'Spielt auf der Seite eines Films oder einer Serie leise deren Musik, wenn es sie gibt'), toggle('slides', 'Großes Bild wechselt', 'Die Startseite zeigt alle neun Sekunden einen anderen Titel')),
       part('Konto', h('div', {className: 'set'}, h('span', {}, S.name || '', h('small', {}, S.server.replace(/^https?:\/\//, ''))), h('button', {className: 'pill', onclick: logout}, 'Abmelden')),
+        Sync.line(), h('button', {className: 'set', onclick: pickFace}, h('span', {}, 'Profilbild ändern', h('small', {}, 'Sehen alle, die sich an diesem Server anmelden')), svg('fwd')),
         h('button', {className: 'set', onclick: quick}, h('span', {}, 'Quick Connect', h('small', {}, 'Ein anderes Gerät mit seinem Code anmelden')), svg('fwd')),
         admin && h('a', {className: 'set', href: '#/admin'}, h('span', {}, 'Server verwalten', h('small', {}, 'Bibliotheken, Benutzer, Plugins, Aufgaben')), svg('fwd'))),
       part('Zusatzdienst', h('button', {className: 'set', onclick: () => Ext.settings()}, h('span', {}, 'Adresse', h('small', {}, (S.ext || {})[S.server] || 'Automatisch: ' + Ext.base)), svg('fwd'))),
@@ -383,15 +457,18 @@ const pages = {
     const i = await api(`/Items/${id}?userId=${S.user}`), u = i.UserData || {};
     const fav = liked(i), seen = flag(i, 'Gesehen', 'check', !!u.Played, '/UserPlayedItems');
     if (['MusicAlbum', 'Playlist'].includes(i.Type)) {
-      const l = i.Type === 'Playlist' ? (await api(`/Playlists/${id}/Items?userId=${S.user}`)).Items : await items(`parentId=${id}&includeItemTypes=Audio&sortBy=ParentIndexNumber,IndexNumber,SortName`);
+      const list = i.Type === 'Playlist', own = list ? (await api(`/Playlists/${id}/Items?userId=${S.user}${TRACKS}`)).Items : await items(`parentId=${id}&includeItemTypes=Audio&sortBy=ParentIndexNumber,IndexNumber,SortName`);
+      const order = list && Flow.order(own), l = list && Flow.on(id) && await Promise.race([order, new Promise(ok => setTimeout(ok, 3000))]) || own; // a slow service holds nothing up
       const drop = t => [['Aus dieser Playlist entfernen', async () => { if (await change('DELETE', `/Playlists/${id}/Items?entryIds=${t.PlaylistItemId}`, 'Entfernt')) route(); }, 'bad']];
-      const songs = trackList(l, i.Type !== 'Playlist', i.Type === 'Playlist' && drop, i.Type === 'Playlist' && id);
-      if (i.Type === 'Playlist') [...songs.children].forEach((e, k) => dragRow(e, k, async (from, to) => { if (from !== to && await change('POST', `/Playlists/${id}/Items/${l[from].PlaylistItemId}/Move/${to}`)) route(); }));
-      return [album(i, sub(i), l, fav), songs];
+      const songs = trackList(l, !list, list && drop, list && id);
+      if (l === own && list) [...songs.children].forEach((e, k) => dragRow(e, k, async (from, to) => { if (from !== to && await change('POST', `/Playlists/${id}/Items/${l[from].PlaylistItemId}/Move/${to}`)) route(); }));
+      const top = album(i, sub(i), l, fav);
+      if (list) top.querySelector('.head').append(Flow.choice(id, order, l !== own));
+      return [top, songs, list && Fits.box(id, own)];
     }
     if (i.Type === 'MusicArtist') {
       const [l, songs] = await Promise.all([items(`albumArtistIds=${id}&includeItemTypes=MusicAlbum&sortBy=ProductionYear&sortOrder=Descending`), items(`artistIds=${id}&includeItemTypes=Audio&${byName}&limit=500`)]);
-      return [album(i, 'Künstler', songs, fav), row('Alben', l, 'square'), i.Overview && h('section', {}, h('h2', {}, 'Über ' + i.Name), h('p', {className: 'about'}, i.Overview)), h('section', {}, h('h2', {}, 'Lieder'), trackList(songs))];
+      return [album(i, 'Künstler', songs, fav), row('Alben', l, 'square'), row('Auftritte', Logic.guestAlbums(songs, l), 'square'), i.Overview && h('section', {}, h('h2', {}, 'Über ' + i.Name), h('p', {className: 'about'}, i.Overview)), h('section', {}, h('h2', {}, 'Lieder'), trackList(songs))];
     }
     if (i.Type === 'AudioBook') {
       const c = i.Chapters || [], go = s => { Music.start([i], 0); if (s) Music.a.currentTime = s; };
@@ -402,36 +479,66 @@ const pages = {
     if (!(await Kids.filter([i])).length) return [h('div', {className: 'empty'}, h('h2', {}, 'Dieser Titel ist gesperrt'), h('p', {className: 'mute'}, 'Er passt nicht zur eingestellten Altersfreigabe.'))];
     if (/^(Movie|Series)$/.test(i.Type)) { clip(i); if (!(opt('clip') && opt('clipSound') && i.LocalTrailerCount)) Theme.play(i); }
     if (i.Type === 'Series') {
-      const [eps, next, like] = await Promise.all([episodes(id), upNext(id), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => [])]);
+      const [[eps, holes], next, like, bonus] = await Promise.all([whole(id), upNext(id), api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []), extras(i)]);
       const now = next || eps.find(e => !e.UserData.Played) || eps[0];
-      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, now), castRow(i), ...await extras(i), row('Ähnliche Serien', like, 'poster')];
+      return [heroBox(i, [now && pill(`${at(now) ? 'Fortsetzen' : 'Abspielen'} · S${now.ParentIndexNumber ?? '?'} F${now.IndexNumber ?? '?'}`, () => Video.play(now, at(now)), true, 'play'), trailerB(i), fav, laterB(i), seen, icon('more', 'Mehr', () => itemMenu(i))], Move.place(i)), ...episodeView(eps, now, undefined, true, holes), castRow(i), ...bonus, row('Ähnliche Serien', like, 'poster')];
     }
-    if (i.Type === 'BoxSet') return [heroBox(i, [fav, icon('more', 'Mehr', () => itemMenu(i))]), grid(await items(`parentId=${id}&${byName}`), 'poster')];
-    const [like, eps] = await Promise.all([api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []), i.Type === 'Episode' && i.SeriesId ? episodes(i.SeriesId).catch(() => []) : []]);
-    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, Films.button(i), icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))]), ...episodeView(eps, i), castRow(i), chapterRow(i), ...await extras(i), row('Ähnliche Titel', like, 'poster')];
+    if (i.Type === 'BoxSet') return [heroBox(i, [fav, icon('more', 'Mehr', () => itemMenu(i))]), grid((await items(`parentId=${id}&${byName}`)).map(x => ({...x, inSet: i})), 'poster')];
+    const [like, [eps, holes], bonus] = await Promise.all([api(`/Items/${id}/Similar?userId=${S.user}&limit=14${FIELDS}`).then(r => r.Items, () => []), i.Type === 'Episode' && i.SeriesId ? whole(i.SeriesId).catch(() => [[]]) : [[]], extras(i)]);
+    return [heroBox(i, [pill(at(i) ? 'Fortsetzen ab ' + Logic.time(at(i)) : 'Abspielen', () => Video.play(i, at(i)), true, 'play'), at(i) > 0 && pill('Von vorn', () => Video.play(i, 0)), trailerB(i), fav, laterB(i), seen, Films.button(i), icon('info', 'Datei und Sprachen', () => fileInfo(i)), icon('more', 'Mehr', () => itemMenu(i))], Move.place(i)), ...episodeView(eps, i, undefined, true, holes), castRow(i), chapterRow(i), ...bonus, row('Ähnliche Titel', like, 'poster')];
   },
 };
 
+/** The row of scenes in which these words are said, from the own service; null without one. `still`: the words have not changed. */
+async function quoted(words, still) {
+  if (words.split(/\s+/).length < 3 || words.length > 200) return null;
+  await new Promise(r => setTimeout(r, 200)); // the service wants half a second of quiet
+  if (!still()) return null;
+  try {
+    const r = await Ext.json('/api/zitat?q=' + encodeURIComponent(words) + '&limit=20'), l = r.treffer || [];
+    const m = new Map(l.length && still() ? (await items('includeItemTypes=Movie,Episode&collapseBoxSetItems=false&ids=' + [...new Set(l.map(x => x.id))])).map(i => [i.Id, i]) : []);
+    const box = row('Szenen', l.filter(x => m.has(x.id)).map(x => {
+      const i = m.get(x.id), name = i.SeriesName || i.Name, time = Logic.time(x.stelle);
+      return h('button', {className: 'card wide still quote', title: x.text, ariaLabel: `${name}, ab ${time} abspielen: ${x.text}`, onclick: () => Video.play(i, Math.max(0, x.stelle - 2))}, h('span', {className: 'pic'}, img(wide(i))), h('b', {}, name), h('small', {}, [i.SeriesName && sub(i).split(' · ')[0], time].filter(Boolean).join(' · ')), h('q', {}, x.text));
+    }));
+    if (box) box.classList.add('scenes');
+    if (r.gesamt && r.gelesen >= r.gesamt) return box;
+    const hint = h('p', {className: 'mute'}, 'Es sind noch nicht alle Titel eingelesen.');
+    if (!box) return h('section', {className: 'scenes'}, h('h2', {}, 'Szenen'), hint);
+    box.append(hint); return box;
+  } catch { return null; }
+}
 const episodes = id => api(`/Shows/${id}/Episodes?userId=${S.user}&isMissing=false${FIELDS}`).then(r => r.Items);
+/** [the episodes, those the server only knows by name and does not have]; the second list is for showing only. */
+async function whole(id) {
+  const ask = path => api(`${path}userId=${S.user}&isMissing=true&enableImages=false`).then(r => r.Items.filter(i => i.LocationType === 'Virtual'), () => []);
+  let [l, missing, shown] = await Promise.all([episodes(id), ask(`/Shows/${id}/Episodes?`), showsMissing()]);
+  // an account that hides missing episodes gets none for the series, but each season still lists them
+  if (!missing.length && !shown) missing = (await Promise.all([...new Set(l.filter(e => e.ParentIndexNumber > 0 && e.SeasonId).map(e => e.SeasonId))].map(s => ask(`/Items?parentId=${s}&includeItemTypes=Episode&`)))).flat();
+  return [l, Logic.gaps(missing, l, Date.now())];
+}
+let missingOf = {};
+/** Jellyfin's own setting of this account, asked once. */
+const showsMissing = () => missingOf[S.user] = missingOf[S.user] || api('/Users/Me').then(u => u.Configuration.DisplayMissingEpisodes, () => { missingOf = {}; return false; });
 
 /** Season tabs and the episodes with pictures, opened at `now`; for the series, a single episode and the running video. */
-function episodeView(eps, now, play = e => Video.play(e, at(e)), mark = true) {
+function episodeView(eps, now, play = e => Video.play(e, at(e)), mark = true, holes = []) {
   if (!eps.length) return [];
   const box = h('div', {className: 'episodes'}), extra = e => !e.ParentIndexNumber, seasons = [...new Set([...eps.filter(e => !extra(e)), ...eps.filter(extra)].map(e => e.SeasonId))], tabs = h('div', {className: 'head'});
   const show = s => {
     tabs.replaceChildren(...seasons.map(x => { const e = eps.find(y => y.SeasonId === x); return pill(extra(e) ? 'Extras' : e.SeasonName || 'Staffel ' + e.ParentIndexNumber, () => show(x), x === s); }));
     const list = eps.filter(e => e.SeasonId === s), all = list.every(e => e.UserData.Played);
     if (mark) tabs.append(h('span', {className: 'grow'}), pill('Staffel herunterladen', () => Films.add(list), null, 'save'), pill(all ? 'Staffel ungesehen' : 'Staffel gesehen', () => ask(all ? 'Staffel als ungesehen markieren?' : 'Staffel als gesehen markieren?', `Das gilt für ${list.length} Folgen.`, 'Markieren', async () => { if (await change(all ? 'DELETE' : 'POST', `/UserPlayedItems/${s}?userId=${S.user}`)) route(); }), null, 'check'));
-    box.replaceChildren(...list.map(e => h('button', {className: 'episode' + (veiled(e) ? ' veil' : '') + (e.Id === now.Id ? ' now' : ''), oncontextmenu: x => { x.preventDefault(); if (mark) itemMenu(e); }, onclick: () => play(e)}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
-      h('span', {}, h('b', {}, (e.IndexNumber == null ? '' : e.IndexNumber + '. ') + e.Name), h('small', {}, Math.round((e.RunTimeTicks || 0) / TICKS / 60) + ' Min.'), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
+    box.replaceChildren(...Logic.withGaps(list, holes).map(e => holes.includes(e) ? h('p', {className: 'gone'}, `Folge ${e.IndexNumber} fehlt`) : h('button', {className: 'episode' + (veiled(e) ? ' veil' : '') + (e.Id === now.Id ? ' now' : ''), oncontextmenu: x => { x.preventDefault(); if (mark) itemMenu(e); }, onclick: () => play(e)}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
+      h('span', {}, h('b', {}, (e.IndexNumber == null ? '' : e.IndexNumber + '. ') + e.Name), h('small', {}, length(Math.round((e.RunTimeTicks || 0) / TICKS / 60))), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
   };
   show(eps.some(e => e.SeasonId === now.SeasonId) ? now.SeasonId : seasons[0]);
   return [tabs, box];
 }
 
-function heroBox(i, buttons) {
+function heroBox(i, buttons, cover) {
   const logo = pic(i.Id, 'Logo', (i.ImageTags || {}).Logo, 300);
-  return h('div', {className: 'hero'}, img(backdrop(i)), h('div', {}, logo ? h('h1', {}, h('img', {crossOrigin: 'anonymous', alt: i.Name, onload: trim, onerror() { this.onload = this.onerror = null; this.removeAttribute('crossorigin'); this.src = logo; }, src: logo})) : h('h1', {}, i.Name), h('p', {className: 'meta'}, ...meta(i)), h('p', {className: 'text'}, i.Overview || ''), h('div', {className: 'head'}, ...buttons)));
+  return h('div', {className: 'hero'}, img(backdrop(i)), cover, h('div', {}, logo ? h('h1', {}, h('img', {crossOrigin: 'anonymous', alt: i.Name, onload: trim, onerror() { this.onload = this.onerror = null; this.removeAttribute('crossorigin'); this.src = logo; }, src: logo})) : h('h1', {}, i.Name), h('p', {className: 'meta'}, ...meta(i)), h('p', {className: 'text'}, i.Overview || ''), h('div', {className: 'head'}, ...buttons)));
 }
 /** Many logos carry an empty border: cut it off, so they line up with the text below. */
 function trim() {
@@ -511,21 +618,35 @@ const sizer = () => [icon('minus', 'Kleiner', () => size(-1)), h('output', {clas
 function sleep(min) {
   clearTimeout(sleep.t); clearInterval(sleep.soft); if (sleep.back) sleep.back(); sleep.min = min; sleep.end = false; sleep.at = Date.now() + min * 60000;
   if (min) sleep.t = setTimeout(() => { // the last 30 seconds get quieter
-    Dj.hush();
+    Dj.hush(); House.load().catch(() => {}); // is there still something to switch off?
     const l = [...Music.els, Music.air, Karaoke.a, Video.v].filter(Boolean).map(e => [e, e.volume]); let n = 30;
     sleep.back = () => { sleep.back = null; for (const [e, v] of l) e.volume = e === Video.v ? v : Music.volume(e); };
     sleep.soft = setInterval(() => {
       if (--n > 0) { for (const [e, v] of l) e.volume = v * n / 30; return; }
-      clearInterval(sleep.soft); sleep.min = 0; Music.pause(); if (Video.v) Video.v.pause(); sleep.back();
+      clearInterval(sleep.soft); sleep.min = 0; House.night(); Music.pause(); if (Video.v) { Group.leave(true); Video.v.pause(); } sleep.back();
     }, 1000);
   }, min * 60000 - 30000);
 }
 sleep.min = 0;
 async function logout() { Films.stop(); await api('/Sessions/Logout', {method: 'POST'}).catch(() => {}); S.token = ''; S.said = []; pages.ix = scoped = null; Admin.reset(); Music.reset(); save(); route(); }
+let faceAt = ''; // a new picture has the same address
+/** The own profile picture: the middle of any picture as a square, stored only after a look at it. */
+function pickFace() {
+  h('input', {type: 'file', accept: 'image/jpeg,image/png,image/webp', async onchange() {
+    const p = this.files[0] && await createImageBitmap(this.files[0]).catch(() => null);
+    if (!p) return this.files[0] && toast('Dieses Bild lässt sich nicht öffnen.');
+    const c = h('canvas', {width: 512, height: 512, className: 'newface', ariaLabel: 'Vorschau'}), n = Math.min(p.width, p.height), g = c.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512); g.drawImage(p, (p.width - n) / 2, (p.height - n) / 2, n, n, 0, 0, 512, 512);
+    const d = panel('Profilbild ändern?', c, h('p', {}, 'Dein bisheriges Bild wird auf dem Server ersetzt.'), h('div', {className: 'head'}, pill('Abbrechen', () => d.close()), pill('Ersetzen', () => {
+      d.close(); c.toBlob(b => Admin.send('/UserImage?userId=' + S.user, b, () => { faceAt = '&t=' + Date.now(); route(); }), 'image/jpeg', .9);
+    }, true)));
+  }}).click();
+}
 function me() {
+  Admin.allowed(); // the song menus want to know it without waiting
   const menu = h('div', {id: 'me', popover: 'auto'}, h('b', {}, S.name || ''), h('small', {}, S.server.replace(/^https?:\/\//, '')),
-    h('div', {className: 'sizes'}, h('span', {}, 'Größe'), ...sizer()), h('button', {className: 'pill', onclick: () => { menu.hidePopover(); logout(); }}, 'Abmelden'));
-  const face = h('button', {className: 'round face', title: 'Profil', ariaLabel: 'Profil', popoverTargetElement: menu}, h('span', {}, (S.name || '?')[0].toUpperCase()), h('img', {alt: '', onerror() { this.remove(); }, src: `${S.server}/UserImage?userId=${S.user}`}));
+    h('div', {className: 'sizes'}, h('span', {}, 'Größe'), ...sizer()), Group.can() && pill('Gemeinsam schauen', () => { menu.hidePopover(); Group.panel(); }), h('button', {className: 'pill', onclick: () => { menu.hidePopover(); logout(); }}, 'Abmelden'));
+  const face = h('button', {className: 'round face', title: 'Profil', ariaLabel: 'Profil', popoverTargetElement: menu}, h('span', {}, (S.name || '?')[0].toUpperCase()), h('img', {alt: '', onerror() { this.remove(); }, src: `${S.server}/UserImage?userId=${S.user}${faceAt}`}));
   return [face, menu];
 }
 // Windows has no title bar here (windows/FireFree.cs): the page draws the buttons, the empty part at the top moves the window
@@ -551,7 +672,7 @@ const Update = {
       const {tag_name: tag = '', assets = []} = await r.json(), v = tag.replace(/^v/, ''), file = {Windows: 'FireFree-Setup.exe', Mac: 'FireFree-Mac.zip'}[DEVICE] || 'FireFree-iPhone.ipa';
       S.updateAt = Date.now(); save();
       if (!Logic.newer(VERSION, v) || !assets.some(a => a.name === file)) { if (asked) toast('Fire Free ist aktuell.'); return; }
-      if (Video.on) return; // never over a film; tomorrow again
+      if (Video.v) return; // never over a film; tomorrow again
       if (shell || this.mac) ask(`Version ${v} ist da`, 'Fire Free lädt das Update, startet kurz neu und ist dann aktuell. Deine Anmeldung bleibt.', 'Jetzt aktualisieren', () => this.run());
       else ask(`Version ${v} ist da`, 'Auf dem iPhone und iPad muss die neue Datei wie beim ersten Mal mit deinem Signierprogramm installiert werden.', 'Zu GitHub', () => window.open(this.page, '_blank'));
     } catch { if (asked) toast('GitHub ist gerade nicht erreichbar.'); }
@@ -573,9 +694,11 @@ const Tray = {
   can: () => !!shell && DEVICE === 'Windows',
   send() { if (this.can()) shell.postMessage('tray\n' + (opt('tray') ? 1 : 0)); },
   message(m) {
-    if (m === 'hidden') { if (Video.v) Video.v.pause(); Theme.stop(); }
+    if (m === 'hidden') { if (Video.v) { Group.leave(true); Video.v.pause(); } Sample.stop(); Theme.stop(); }
     else if (m === 'toggle') { if (Music.t) Music.toggle(); }
     else if (m === 'next') { if (Music.t) Music.next(); }
+    else if (m === 'dj') { if (S.token) { Small.close(); if (Video.v) Video.close(); Dj.open(); if (Dj.s && Dj.s.started && Music.a.paused) Music.toggle(); } }
+    else if (m.startsWith('bar ')) Keys[m.slice(4)]();
     else return false;
     return true;
   },
@@ -585,26 +708,29 @@ let turn = 0;
 async function route() {
   if (S.token && Films.user !== S.user) await Films.use();
   const page = document.getElementById('page'), top = document.getElementById('top'), g = ++turn, [, name = 'home', ...arg] = location.hash.split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-  Music.open(false); Theme.stop();
+  Music.open(false); Sample.stop(); Theme.stop();
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   const signed = !!(S.server && S.token);
   Connect.sync();
   top.replaceChildren(h('a', {className: 'logo', href: '#/home'}, 'fire free'), ...(signed ? [h('nav', {}, ...TABS.map(([t, u]) => h('a', {href: u, ariaCurrent: (location.hash || '#/home').startsWith(u) ? 'page' : null}, t))),
-    icon('cast', 'Fernbedienung', () => Remote.choose()), h('a', {className: 'round dl', href: '#/downloads', title: 'Downloads', ariaLabel: 'Downloads', hidden: !Films.map.size && !Films.jobs.size}, svg('save')), h('a', {className: 'round', href: '#/search', title: 'Suche', ariaLabel: 'Suche'}, svg('search')),
+    Object.assign(House.button(), {id: 'house'}), icon('cast', 'Fernbedienung', () => Remote.choose()), h('a', {className: 'round dl', href: '#/downloads', title: 'Downloads', ariaLabel: 'Downloads', hidden: !Films.map.size && !Films.jobs.size}, svg('save')), h('a', {className: 'round', href: '#/search', title: 'Suche', ariaLabel: 'Suche'}, svg('search')),
     h('a', {className: 'round', href: '#/settings', title: 'Einstellungen', ariaLabel: 'Einstellungen'}, svg('gear')), ...me()] : []));
   if (!signed) { page.replaceChildren(login()); return; }
-  const old = page.dataset.at === location.hash ? scrollY : 0;
-  if (!old && name !== 'home') page.replaceChildren(...bones.page(name, arg[0]));
+  const moved = Move.go(page, g), old = page.dataset.at === location.hash ? scrollY : 0;
+  if (!moved && !old && name !== 'home') page.replaceChildren(...bones.page(name, arg[0]));
   try {
     const el = await (Object.hasOwn(pages, name) && typeof pages[name] === 'function' ? pages[name] : pages.home)(...arg);
+    if (moved && Move.t) await (page.classList.contains('again') ? Move.t.finished : Move.t.updateCallbackDone).catch(() => {}); // the way back shows the page already, only fresh data waits
     if (g !== turn) return;
-    page.replaceChildren(...el.filter(Boolean)); page.dataset.at = location.hash; scrollTo(0, old);
+    const y = moved ? scrollY : old;
+    page.replaceChildren(...el.filter(Boolean)); page.dataset.at = location.hash; scrollTo(0, y);
     if (arrowed && !page.contains(document.activeElement) && !document.getElementById('top').contains(document.activeElement)) { const l = targets(page), o = spots[location.hash] || {n: 0}, x = o.t && l.find(y => y.textContent === o.t) || l[o.n] || l[0]; if (x) hop(x, o.n > 0); }
   } catch (e) {
     if (g === turn && S.token) page.replaceChildren(troubled(e));
   }
 }
 addEventListener('scroll', () => document.body.classList.toggle('down', scrollY > 60), {passive: true});
+history.scrollRestoration = 'manual'; // route() sets the place itself; the browser would scroll the old page first
 addEventListener('hashchange', () => { if (Video.v) Video.close(); else route(); });
 addEventListener('pagehide', () => {
   const m = Music.t && !Music.t.url && !Music.quiet, state = Video.src ? Video.state() : m && {ItemId: Music.t.Id, PlaySessionId: Music.session, PositionTicks: Math.round((Music.a.currentTime || 0) * TICKS)};
@@ -658,7 +784,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === 'f' || e.key === '/') { e.preventDefault(); location.hash = '#/search'; return; }
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { if (v) { if (!e.repeat) Video.holdStart(); } else if (Music.t) Music.toggle(); else return; }
   else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowRight') Music.next(); else if (!v && Music.t && e.ctrlKey && e.key === 'ArrowLeft') Music.back();
-  else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') Video.back(); else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') v.currentTime += 10;
+  else if (v && e.target.type !== 'range' && e.key === 'ArrowLeft') Video.back(); else if (v && e.target.type !== 'range' && e.key === 'ArrowRight') Video.jump(opt('jump'));
   else if (e.key === '?') keys(); else if (v && e.key === 'n') Video.playNext(); else if (v && (e.key === '<' || e.key === '>')) Video.faster(e.key === '>' ? 1 : -1); else if (v && e.key === 'p') Video.pip(); else if (v && e.key === 'i') Video.stats();
   else if (v && e.key === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) Video.toggleSubs();
   else if (v && e.key === 'f') full(); else if (e.key === 'm') { const q = !m.muted; for (const x of [...Music.els, Music.air, Karaoke.a, v]) if (x) x.muted = q; }

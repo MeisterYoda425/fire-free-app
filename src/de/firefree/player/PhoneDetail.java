@@ -44,7 +44,10 @@ final class PhoneDetail extends Screen {
     private final ExecutorService io = Executors.newFixedThreadPool(3, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
     private final Page page;
     private final ImageView heroPic, logoView;
-    private final LinearLayout txt, badges, progressRow, btns;
+    private final LinearLayout txt, words, badges, progressRow, btns;
+    final RoundImage poster; // films and series that have one, else GONE
+    RoundImage from;         // the tapped card this page came from, or null
+    private boolean withPoster;
     private final TextView title, epTitle, meta, tagline, desc, more, errorText;
     private LinearLayout errorBox;
     private TextView loadingTv; // shown until the first answer (PH-45)
@@ -113,32 +116,48 @@ final class PhoneDetail extends Screen {
         tp.topMargin = -d(150);
         page.content.addView(txt, tp);
 
+        // films and series: poster in the middle, name and facts centred below it; everything else keeps the plain page
+        poster = new RoundImage(a, d(P.R_CARD));
+        poster.setVisibility(GONE);
+        poster.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        PosterFly.shadow(poster);
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(d(140), d(210));
+        pp.gravity = Gravity.CENTER_HORIZONTAL;
+        pp.bottomMargin = d(16);
+        txt.addView(poster, pp);
+        txt.setClipChildren(false); // its shadow
+        txt.setClipToPadding(false);
+        trailer.seen = on -> { if (shown) poster.animate().alpha(on ? 0f : 1f).setDuration(600).start(); }; // it would cover the video
+        words = new LinearLayout(a);
+        words.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(words, new LinearLayout.LayoutParams(-1, -2));
+
         logoView = new ImageView(a);
         logoView.setScaleType(ImageView.ScaleType.FIT_XY);
         logoView.setVisibility(GONE);
-        txt.addView(logoView, new LinearLayout.LayoutParams(d(P.HERO_LOGO_W), d(80)));
+        words.addView(logoView, new LinearLayout.LayoutParams(d(P.HERO_LOGO_W), d(80)));
         title = Ui.text(a, "", P.T_HERO, Ui.TEXT, Ui.BOLD);
         title.setMaxLines(3);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        txt.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        words.addView(title, new LinearLayout.LayoutParams(-1, -2));
         epTitle = Ui.text(a, "", P.T_ROW + 2, Ui.TEXT, Ui.BOLD);
         epTitle.setMaxLines(2);
         epTitle.setEllipsize(TextUtils.TruncateAt.END);
         epTitle.setVisibility(GONE);
         LinearLayout.LayoutParams etp = new LinearLayout.LayoutParams(-1, -2);
         etp.topMargin = d(P.S1);
-        txt.addView(epTitle, etp);
+        words.addView(epTitle, etp);
         meta = Ui.text(a, "", P.T_META, Ui.META, Ui.REGULAR);
         meta.setMaxLines(2); // no ellipsize: it turns the FSK BoxSpan into OBJ glyphs
         meta.setLineSpacing(0, 1.25f);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
         mp.topMargin = d(10);
-        txt.addView(meta, mp);
+        words.addView(meta, mp);
         badges = new LinearLayout(a);
         badges.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams bgp = new LinearLayout.LayoutParams(-2, -2);
         bgp.topMargin = d(10);
-        txt.addView(badges, bgp);
+        words.addView(badges, bgp);
         tagline = Ui.text(a, "", P.T_BODY, Ui.TEXT, Ui.BOLD);
         tagline.setLineSpacing(0, 1.3f);
         tagline.setVisibility(GONE);
@@ -239,6 +258,60 @@ final class PhoneDetail extends Screen {
         more.setVisibility(VISIBLE);
     }
 
+    // ------------------------------------------------------------------ poster
+
+    /** Opened from a poster: its picture is on the page from the first moment, the words follow with the answer. */
+    void from(RoundImage card) {
+        from = card;
+        landed = false;
+        poster.set(card.cur, false);
+        layPoster();
+        words.setVisibility(INVISIBLE);
+        txt.setVisibility(VISIBLE);
+    }
+
+    private void layPoster() {
+        if (withPoster) return;
+        withPoster = true;
+        poster.setVisibility(VISIBLE);
+        pics.add(poster);
+        LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) txt.getLayoutParams();
+        tp.topMargin = -d(282);
+        txt.setLayoutParams(tp);
+        words.setGravity(Gravity.CENTER_HORIZONTAL);
+        title.setGravity(Gravity.CENTER_HORIZONTAL);
+        meta.setGravity(Gravity.CENTER_HORIZONTAL);
+        tagline.setGravity(Gravity.CENTER_HORIZONTAL);
+        ((LinearLayout.LayoutParams) desc.getLayoutParams()).topMargin = d(P.S2);
+        badges.setMinimumHeight(d(20));
+    }
+
+    private void showPoster(Jf.Item it) {
+        layPoster();
+        Jf.Pic p = Jf.poster(it, Math.min(1080, d(P.POSTER_H))); // the address the cards use: mostly in memory already
+        if (poster.cur == null) Img.into(poster, Img.MEM.get(p.url) != null ? p : sharp(it));
+        else { poster.setTag(p.url); poster.hash = p.hash; }
+        sharpen();
+    }
+
+    private static Jf.Pic sharp(Jf.Item it) { return Jf.poster(it, Math.min(1080, d(210))); }
+
+    private boolean landed = true; // the poster is not on its way
+
+    void landed() { landed = true; sharpen(); }
+
+    /** The poster in the size it has here, faded over the one from the card; never while it travels. */
+    private void sharpen() {
+        if (!landed || !withPoster || item == null || destroyed || item.primaryTag == null) return;
+        String url = sharp(item).url;
+        if (url.equals(poster.getTag())) return;
+        Img.get(a, url, () -> !destroyed, b -> {
+            if (b == null || destroyed) return;
+            poster.setTag(url);
+            if (!poster.released && (poster.cur == null || b.getWidth() > poster.cur.getWidth())) poster.set(b, true);
+        });
+    }
+
     // ------------------------------------------------------------------ loading
 
     private void load() {
@@ -246,11 +319,25 @@ final class PhoneDetail extends Screen {
             try {
                 JSONObject o = new JSONObject(jf.detail(id)).getJSONArray("Items").getJSONObject(0);
                 Jf.Item it = Jf.item(o);
-                ui.post(() -> built(it, o));
+                ui.post(() -> awaitLogo(it, () -> built(it, o)));
             } catch (Exception e) {
                 ui.post(() -> { if (!destroyed) { loadingTv.setVisibility(GONE); errorBox.setVisibility(VISIBLE); } });
             }
         });
+    }
+
+    /** Films and series with a poster on the page; all others keep the plain page. */
+    private static boolean film(Jf.Item it) { return ("Movie".equals(it.type) || "Series".equals(it.type)) && it.primaryTag != null; }
+
+    /** The height of the logo is only known with its picture: the page waits for it a moment, else everything below would jump. */
+    private void awaitLogo(Jf.Item it, Runnable then) {
+        Jf.Pic lg = film(it) ? Jf.logo(it) : null;
+        if (destroyed || lg == null) { then.run(); return; }
+        Img.get(a, Jf.backdrop(it, 1920).url, b -> { if (b != null && !destroyed) heroPic.setImageBitmap(b); });
+        boolean[] ran = new boolean[1];
+        Runnable once = () -> { if (!ran[0]) { ran[0] = true; then.run(); } };
+        ui.postDelayed(once, 700);
+        Img.get(a, lg.url, b -> once.run());
     }
 
     private void built(Jf.Item it, JSONObject o) {
@@ -274,7 +361,9 @@ final class PhoneDetail extends Screen {
             Bitmap bl = Img.blur(it.blur("Primary", it.primaryTag));
             if (bl != null) heroPic.setImageBitmap(bl); else heroPic.setBackgroundColor(Ui.TILE);
         } else Img.get(a, bg.url, b -> { if (b != null && !destroyed) heroPic.setImageBitmap(b); });
+        if (film(it)) showPoster(it); // before the logo, which is cut only on a page with a poster
         Jf.Pic lg = episode ? null : Jf.logo(it);
+        if (lg != null && film(it) && Img.MEM.get(lg.url) == null) lg = null; // too late: the name stays
         if (lg != null) Img.get(a, lg.url, b -> { if (b != null && !destroyed) setLogo(b); });
 
         title.setText(episode && it.series != null ? it.series : it.name);
@@ -295,6 +384,7 @@ final class PhoneDetail extends Screen {
         desc.setVisibility(ov.isEmpty() ? GONE : VISIBLE);
         buildButtons(it, series, episode, set);
         showProgress(it);
+        words.setVisibility(VISIBLE);
         txt.setVisibility(VISIBLE);
 
         if (series) loadSeries(it);
@@ -308,6 +398,12 @@ final class PhoneDetail extends Screen {
     }
 
     private void setLogo(Bitmap b) {
+        if (withPoster) { // without its empty border, which looked like a gap
+            int[] px = new int[b.getWidth() * b.getHeight()];
+            b.getPixels(px, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
+            int[] in = Geom.ink(px, b.getWidth(), b.getHeight());
+            b = Bitmap.createBitmap(b, in[0], in[1], in[2] - in[0], in[3] - in[1]);
+        }
         float s = Math.min(d(P.HERO_LOGO_W) / (float) b.getWidth(), d(80) / (float) b.getHeight());
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) logoView.getLayoutParams();
         lp.width = Math.max(1, Math.round(b.getWidth() * s));
@@ -328,7 +424,7 @@ final class PhoneDetail extends Screen {
             if (min > 0) p.add(min + " Min.");
             return Ui.joinMeta(p);
         }
-        String fsk = Ui.fskLabel(it.rating);
+        String fsk = ShowLogic.fsk(it.rating);
         if (series) {
             String end = it.endDate != null && it.endDate.length() >= 4 ? it.endDate.substring(0, 4) : null;
             if (it.year > 0) p.add(end != null && !end.equals(String.valueOf(it.year)) ? it.year + "–" + end : String.valueOf(it.year));
@@ -344,7 +440,8 @@ final class PhoneDetail extends Screen {
             if (min > 0) p.add(Ui.duration(min));
         }
         if (it.stars > 0) p.add(Ui.stars(it.stars));
-        for (int i = 0; i < it.genres.size() && i < 2; i++) p.add(it.genres.get(i));
+        List<String> g = it.shownGenres();
+        p.addAll(g.subList(0, Math.min(2, g.size())));
         return Ui.joinMeta(p);
     }
 
@@ -388,7 +485,7 @@ final class PhoneDetail extends Screen {
             if (badges.getChildCount() > 0) lp.leftMargin = d(6);
             badges.addView(t, lp);
         }
-        badges.setVisibility(list.isEmpty() ? GONE : VISIBLE);
+        badges.setVisibility(!list.isEmpty() ? VISIBLE : withPoster && item != null && "Series".equals(item.type) ? INVISIBLE : GONE); // a series gets them later from an episode: what is below must not move then
     }
 
     // ------------------------------------------------------------------ buttons
@@ -400,6 +497,15 @@ final class PhoneDetail extends Screen {
         rp.leftMargin = d(10);
         btns.addView(v, rp);
         return v;
+    }
+
+    /** The same air left and right of each round button, however many there are. */
+    private void spread() {
+        for (int i = btns.getChildCount() - 1; i >= 0; i--) {
+            ((LinearLayout.LayoutParams) btns.getChildAt(i).getLayoutParams()).leftMargin = 0;
+            btns.addView(new View(a), i + 1, new LinearLayout.LayoutParams(0, 1, 1f));
+            btns.addView(new View(a), i, new LinearLayout.LayoutParams(0, 1, 1f));
+        }
     }
 
     private void buildButtons(Jf.Item it, boolean series, boolean episode, boolean set) {
@@ -445,6 +551,7 @@ final class PhoneDetail extends Screen {
         dotsBtn.setContentDescription("Mehr");
         dotsBtn.setVisibility(VISIBLE); // "Teilen" is always there
         PhoneLogin.tap(dotsBtn, this::menu);
+        if (withPoster) spread();
 
         // "Von vorn": a second, dark pill under the row, only while something is started
         if (!set) {
@@ -553,13 +660,14 @@ final class PhoneDetail extends Screen {
     private void showProgress(Jf.Item it) {
         progressRow.removeAllViews();
         if ("Series".equals(it.type) || it.posTicks <= 0 || it.runTicks <= 0) { progressRow.setVisibility(GONE); return; }
-        FrameLayout bar = new FrameLayout(a);
+        LinearLayout bar = new LinearLayout(a);
         bar.setBackground(Ui.box(0x2EFFFFFF, 2, 0, 0));
         View fill = new View(a);
         fill.setBackground(Ui.box(0xFFFFFFFF, 2, 0, 0));
-        int w = d(160);
-        bar.addView(fill, new FrameLayout.LayoutParams(Math.max(d(3), Math.round(w * Math.min(1f, it.posTicks / (float) it.runTicks))), -1));
-        progressRow.addView(bar, new LinearLayout.LayoutParams(w, d(3)));
+        float part = Math.max(.02f, Math.min(1f, it.posTicks / (float) it.runTicks));
+        bar.setWeightSum(1f);
+        bar.addView(fill, new LinearLayout.LayoutParams(0, -1, part));
+        progressRow.addView(bar, withPoster ? new LinearLayout.LayoutParams(0, d(3), 1f) : new LinearLayout.LayoutParams(d(160), d(3)));
         String rest = Cards.remaining(it);
         TextView t = Ui.text(a, rest == null ? "" : rest, P.T_CAPTION, Ui.META, Ui.REGULAR);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
@@ -574,6 +682,7 @@ final class PhoneDetail extends Screen {
         List<String[]> rows = new ArrayList<>();
         if (trailerId != null) rows.add(new String[] {"Trailer abspielen", "local"});
         else if (item != null && item.remoteTrailer != null && !item.remoteTrailer.isEmpty()) rows.add(new String[] {"Trailer ansehen", "remote"});
+        if (item != null && "Series".equals(item.type)) rows.add(new String[] {"Zufällige Folge", "random"});
         if (item != null && item.isEpisode() && item.seriesId != null) {
             rows.add(new String[] {"Zur Serie", "series"});
             if (item.seasonId != null && !item.seasonId.isEmpty()) rows.add(new String[] {"Zur Staffel", "season"});
@@ -619,6 +728,7 @@ final class PhoneDetail extends Screen {
                     else if ("share".equals(row[1])) share();
                     else if ("collect".equals(row[1])) PhoneTrackMenu.pickCollection(act, item.id);
                     else if ("edit".equals(row[1])) ItemEdit.menu(act, item.id, item.name, item.type);
+                    else if ("random".equals(row[1])) { ThemeMusic.stop(); Play.random(act, a.jf, item.id, () -> destroyed); }
                     else if ("series".equals(row[1])) act.openDetail(item.seriesId);
                     else if ("season".equals(row[1])) act.openDetail(item.seriesId, item.seasonId);
                     else try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(item.remoteTrailer))); } catch (Exception ignored) {}
@@ -895,7 +1005,7 @@ final class PhoneDetail extends Screen {
     private static String join(List<String> l) { return TextUtils.join(", ", l); }
 
     private static String langName(String code) {
-        if (code == null || code.isEmpty()) return null;
+        if (code == null || code.isEmpty() || code.matches("(?i)und|zxx|mis|mul")) return null; // codes for "unknown", "none", "other", "several"
         String c = code.toLowerCase(Locale.ROOT);
         switch (c) { case "ger": c = "deu"; break; case "fre": c = "fra"; break; case "dut": c = "nld"; break; case "chi": c = "zho"; break; case "cze": c = "ces"; break; case "gre": c = "ell"; break; case "rum": c = "ron"; break; default: }
         String n = new Locale(c).getDisplayLanguage(Locale.GERMAN);
@@ -904,7 +1014,7 @@ final class PhoneDetail extends Screen {
 
     private void buildInfo(Jf.Item it, JSONObject o) {
         List<String[]> kv = new ArrayList<>();
-        if (!it.genres.isEmpty()) kv.add(new String[] {"Genres", join(it.genres)});
+        if (!it.genres.isEmpty()) kv.add(new String[] {"Genres", join(it.shownGenres())});
         String dt = DetailView.germanDate(it.premiere);
         if (dt != null) kv.add(new String[] {"Veröffentlicht", dt});
         long min = it.runTicks / 600_000_000L;
@@ -936,7 +1046,7 @@ final class PhoneDetail extends Screen {
         }
         if (!au.isEmpty()) kv.add(new String[] {"Audio", join(au)});
         if (!su.isEmpty()) kv.add(new String[] {"Untertitel", join(su)});
-        String fsk = Ui.fskLabel(it.rating);
+        String fsk = ShowLogic.fsk(it.rating);
         if (fsk != null) kv.add(new String[] {"Altersfreigabe", fsk});
         JSONArray st = o.optJSONArray("Studios");
         List<String> studios = new ArrayList<>();
@@ -1003,9 +1113,10 @@ final class PhoneDetail extends Screen {
     private void loadSeries(Jf.Item it) {
         tryIo(() -> {
             {
+                java.util.concurrent.Future<List<Jf.Item>> up = Jf.beside(() -> Jf.parse(jf.nextUp(it.id))); // seasons and next episode at the same time
                 List<Jf.Item> ss = Jf.seasonList(jf.seasons(it.id));
                 Jf.Item next = null;
-                try { List<Jf.Item> n = Jf.parse(jf.nextUp(it.id)); if (!n.isEmpty()) next = n.get(0); } catch (Exception ignored) {}
+                try { List<Jf.Item> n = up.get(); if (!n.isEmpty()) next = n.get(0); } catch (java.util.concurrent.ExecutionException ignored) {}
                 final Jf.Item nx = next;
                 ui.post(() -> {
                     if (destroyed) return;
@@ -1122,21 +1233,45 @@ final class PhoneDetail extends Screen {
         loadEpisodes(item.id, seasons.get(i).id, null);
     }
 
-    /** Episodes of a season; `exceptId` = the episode page's own episode (not listed, the block is called "Weitere Episoden"). */
+    /** Episodes of a season; `exceptId` = the episode page's own episode (not listed, the block is called "Weitere Folgen"). */
     private void loadEpisodes(String seriesId, String seasonId, String exceptId) {
         final int want = season;
         tryIo(() -> {
             List<Jf.Item> list = Jf.parse(jf.episodes(seriesId, seasonId));
-            ui.post(() -> { if (!destroyed && (exceptId != null || want == season)) showEpisodes(list, exceptId); });
+            ui.post(() -> { if (!destroyed && (exceptId != null || want == season)) { gone = new ArrayList<>(); showEpisodes(list, exceptId); } });
+            List<Jf.Item> miss;
+            try { miss = jf.missingEpisodes(seriesId, seasonId, list); } catch (Exception e) { return; } // only an extra
+            if (!miss.isEmpty()) ui.post(() -> { if (!destroyed && lastList == list) { gone = miss; addMissing(); } });
         }, () -> {
             if (epBox != null && (exceptId != null || want == season)) failBox(epBox, () -> loadEpisodes(seriesId, seasonId, exceptId));
-            else if (epBox == null) failSection("Weitere Episoden", 0, () -> loadEpisodes(seriesId, seasonId, exceptId));
+            else if (epBox == null) failSection("Weitere Folgen", 0, () -> loadEpisodes(seriesId, seasonId, exceptId));
         });
+    }
+
+    private List<Jf.Item> gone = new ArrayList<>(); // aired episodes without a file, only shown
+
+    /** Pale lines "Folge 7 fehlt" between the episodes: nothing to tap. */
+    private void addMissing() {
+        for (int i = 0; i < gone.size(); i++) {
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(d(P.S1), d(P.S1), d(P.S1), d(P.S1));
+            row.setAlpha(.45f);
+            View box = new View(a);
+            box.setBackground(Ui.box(0, 8, 0x66FFFFFF, Math.max(1, d(1))));
+            row.addView(box, new LinearLayout.LayoutParams(d(132), d(40)));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+            tl.leftMargin = d(12);
+            row.addView(Ui.text(a, "Folge " + gone.get(i).episode + " fehlt", P.T_BODY, Ui.TEXT, Ui.REGULAR), tl);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = d(4);
+            epBox.addView(row, Math.min(epBox.getChildCount(), Jf.missingAt(lastList, lastExcept, gone.get(i)) + i), lp);
+        }
     }
 
     private void showEpisodes(List<Jf.Item> list, String exceptId) {
         if (epBox == null) { // episode page
-            LinearLayout sec = section("Weitere Episoden", 0);
+            LinearLayout sec = section("Weitere Folgen", 0);
             epBox = new LinearLayout(a);
             epBox.setOrientation(LinearLayout.VERTICAL);
             epBox.setPadding(d(P.EDGE - 8), d(P.S2), d(P.EDGE - 8), 0);
@@ -1160,6 +1295,7 @@ final class PhoneDetail extends Screen {
             lp.topMargin = d(4);
             epBox.addView(episodeRow(e, series && nextEp != null && e.id.equals(nextEp.id), series), lp);
         }
+        addMissing(); // drawn again (a hidden text was revealed)
         windowSoon();
     }
 
@@ -1289,6 +1425,8 @@ final class PhoneDetail extends Screen {
             return;
         }
         shown = true;
+        poster.animate().cancel();
+        poster.setAlpha(1f); // a trailer may have been cut off by the page above
         if (loaded) { startTheme(); startTrailer(); }
         windowSoon();
         if (loaded && wasResumed) refresh();

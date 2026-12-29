@@ -155,8 +155,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private boolean autoNext = true;
     private int autoRun; // episodes that started by themselves since the last key press or touch
 
-    /** Does the next episode start by itself? Not after STILL_THERE of them without a sign of life: then the card asks. */
-    private boolean autoNow() { return autoNext && autoRun < PlayerLogic.STILL_THERE; }
+    /** Does the next episode start by itself? Not after `still` of them (0 = never asks) without a sign of life: then the card asks. */
+    private boolean autoNow() { return autoNext && (still == 0 || autoRun < still); }
+    private int still = PlayerLogic.STILL_THERE, jumpSec = 10;
+    @Override public int jumpSec() { return jumpSec; }
     private int skipMode;
     private long autoSkipped; // bit per segment index: skipped automatically once (seeking back into it does not bounce again)
     private boolean nextDismissed, inPip, brightAuto;
@@ -169,10 +171,13 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private float speed = 1f;
     private android.media.AudioManager audioMgr;
     private final android.media.AudioManager.OnAudioFocusChangeListener focusL = change -> {
-        if (change == android.media.AudioManager.AUDIOFOCUS_LOSS || change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (!paused && prepared) { playPause(); lostByFocus = change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT; } }
+        if (change == android.media.AudioManager.AUDIOFOCUS_LOSS || change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (!paused && prepared) { playPause(); cut(); lostByFocus = change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT; } }
         else if (change == android.media.AudioManager.AUDIOFOCUS_GAIN && PlayerActivity.this.lostByFocus) { PlayerActivity.this.lostByFocus = false; if (paused && prepared && !left) playPause(); } // a call / short sound is over (TV-61)
     };
     private boolean lostByFocus;
+    private long cutAt, cutSeen; // another app paused the film (0 = the user did, or it plays); back in front since
+
+    private void cut() { if (paused) { cutAt = SystemClock.elapsedRealtime(); cutSeen = 0; } }
     private int flashGen;
     private List<PlayerLogic.Cue> cues;
     private List<PlayerLogic.Cue> echo;  // "Was hat er gesagt?": subtitles only for the part heard twice
@@ -180,6 +185,12 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private long echoUntil = -1;
     private boolean echoOn; // the jump has arrived: until then the old position is still reported
     private Jf.Item next;
+    private boolean nextFilm; // `next` is the following film of a collection: only offered, never started by itself
+    private Ahead ahead; // `next` made ready while this one ends
+    private boolean lineFree;
+    private int beat;
+
+    private boolean autoCard() { return autoNow() && !nextFilm; }
     // trickplay / chapter pictures while scrubbing
     private Trickplay trick;
     private String trickFor;
@@ -265,6 +276,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             if (pq == 1) quality = 1; else if (pq > 1) prefCap = PlayerLogic.bitrateForHeight((int) pq);
         }
         autoNext = prefFlag(PhoneSettings.AUTOPLAY_NEXT, true);
+        still = (int) prefNum(PhoneSettings.STILL, PlayerLogic.STILL_THERE);
+        jumpSec = Math.max(1, (int) prefNum(PhoneSettings.JUMP, 10));
         subSize = PlayerLogic.clampSubSize(prefNum("pref_sub_size", 1));
         subPos = PlayerLogic.clampSubPos(prefNum("pref_sub_pos", 0));
         subColor = (int) prefNum("pref_sub_color", 0);
@@ -427,16 +440,16 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) {
                 gMode = 0;
-                // after a double tap, every further tap on the same side within 700 ms adds 10 s at once (like YouTube)
+                // after a double tap, every further tap on the same side within 700 ms adds one jump at once (like YouTube)
                 int side = e.getX() < root.getWidth() / 2f ? -1 : 1;
                 tapTaken = SystemClock.uptimeMillis() < tapSeekUntil && side == tapSide;
-                if (tapTaken) seekTouch(side * 10_000L);
+                if (tapTaken) seekTouch(side * jumpSec * 1000L);
                 return true;
             }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) { if (!tapTaken) tap(); return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
                 if (tapTaken || osd.panelOpen() || episodesOpen()) return true;
-                seekTouch(e.getX() < root.getWidth() / 2f ? -10_000 : 10_000);
+                seekTouch((e.getX() < root.getWidth() / 2f ? -1000L : 1000L) * jumpSec);
                 return true;
             }
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) { return swipe(e1, e2, dy); }
@@ -737,9 +750,13 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         o.audioKeepsDirect = opts.audioIndex < 0;
         o.capW = capW; o.capH = capH;
         o.exo = PlayerLogic.useExo(false, exoFailed); // the DeviceProfile of the engine that will play it
+        final Ahead a = ahead;
+        ahead = null;
+        final Ahead ready = a != null && info == null && startTicks == 0 && o.allowDirect && o.exo && a.fits(id, quality) ? a : null;
+        if (a != null) a.close();
         if (quality == 0) o.maxBitrate = Math.min(o.maxBitrate, prefCap);
         final long cellMax = quality == 0 ? (jf.prefs.contains("pref_cell_max") ? prefNum("pref_cell_max", 0) : PhoneSettings.CELL_DEFAULT) : 0;
-        final boolean needInfo = info == null;
+        final boolean needInfo = info == null, auto = quality == 0;
         final String audioLang = needInfo ? prefStr("pref_audio_lang") : null, subMode = needInfo ? subsMode(prefStr("pref_subs")) : null, subLang = needInfo ? prefStr("pref_sub_lang") : null;
         final boolean allowLocal = !directBroken && quality < 2; // a local file that failed once: the server's stream instead
         try { setup.execute(() -> {
@@ -749,23 +766,24 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 if (online()) ProgressQueue.flush(this, jf, id); // positions that could not be sent earlier
                 java.io.File local = allowLocal ? Downloads.localFile(this, id) : null;
                 if (local != null) { startLocal(g, id, local, startTicks, needInfo, audioLang, subMode, subLang); return; }
-                Playback.Info i = null;
-                if (needInfo || RatingFilter.max < RatingFilter.ALL) { // child mode: every title is checked here, whoever asked to play it (remote, handoff)
-                    try { i = pb.info(id); } catch (Exception e) { Log.w(TAG, "item info: " + e.getMessage()); i = new Playback.Info(); i.title = ""; i.sub = ""; i.failed = true; }
+                Playback.Info i = ready != null ? ready.info : null;
+                java.util.concurrent.Future<Playback.Info> ask = null; // info and PlaybackInfo at the same time: one round trip less before the picture
+                if (i == null && (needInfo || RatingFilter.max < RatingFilter.ALL)) { // child mode: every title is checked here, whoever asked to play it (remote, handoff)
+                    ask = Jf.beside(() -> {
+                        try { return pb.info(id); } catch (Exception e) { Log.w(TAG, "item info: " + e.getMessage()); Playback.Info x = new Playback.Info(); x.title = ""; x.sub = ""; x.failed = true; return x; }
+                    });
                 }
+                if (cellMax > 0 && Line.metered(this)) o.maxBitrate = Math.min(o.maxBitrate, cellMax);
+                if (auto) o.maxBitrate = Math.min(o.maxBitrate, Line.limit(this, jf, !touch, 1500)); // no 4K original over a slow line
+                Playback.Plan p = ready != null ? ready.plan : null;
+                Exception noPlan = null;
+                if (p == null) try { p = pb.open(id, startTicks, o); } catch (Exception e) { noPlan = e; }
+                if (ask != null) i = ask.get();
                 if (i != null && i.blocked) { ui.post(() -> { if (g == gen && !left) error("Dieser Titel ist für dieses Profil gesperrt."); }); return; }
+                if (noPlan != null) throw noPlan;
                 int[] pick = needInfo ? seriesDefaults(i, audioLang, subMode, subLang, o) : null;
-                if (cellMax > 0 && metered()) o.maxBitrate = Math.min(o.maxBitrate, cellMax);
-                if (touch && quality == 0) o.maxBitrate = Math.min(o.maxBitrate, netLimit()); // phone away from home: no 4K original over a slow line
-                Playback.Plan p = pb.open(id, startTicks, o);
-                final Playback.Info fi = needInfo ? i : null;
-                ui.post(() -> {
-                    if (g != gen || left) { dropPlan(id, p); return; }
-                    if (fi != null) applyInfo(fi);
-                    if (pick != null) applyDefaults(pick);
-                    begin(p, startTicks);
-                    if (fi != null && fi.failed) retryInfo(id, 3000, 10_000);
-                });
+                if (pick != null && !(ready != null && p == ready.plan && java.util.Arrays.equals(pick, ready.pick)) && !planFits(p, pick)) p = pb.open(id, startTicks, o); // the default tracks need another plan
+                begin(g, id, needInfo ? i : null, pick, p, startTicks);
             } catch (Exception e) {
                 Log.w(TAG, "open failed: " + e);
                 ui.post(() -> {
@@ -776,6 +794,23 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 });
             }
         }); } catch (RejectedExecutionException ignored) {}
+    }
+
+    private static boolean planFits(Playback.Plan p, int[] pick) {
+        Playback.Stream def = null, want = null;
+        for (Playback.Stream s : p.audio) { if (s.index == p.defaultAudio) def = s; if (s.index == pick[0]) want = s; }
+        return PlayerLogic.planFits(p.direct, pick[2] == 1 ? pick[1] : -1, pick[0], p.defaultAudio, want == null ? null : want.codec, want == null ? 0 : want.channels, def == null ? null : def.codec, def == null ? 0 : def.channels);
+    }
+
+    /** Setup thread: hands a finished plan to the screen. */
+    private void begin(int g, String id, Playback.Info fi, int[] pick, Playback.Plan p, long startTicks) {
+        ui.post(() -> {
+            if (g != gen || left) { dropPlan(id, p); return; }
+            if (fi != null) applyInfo(fi);
+            if (pick != null) applyDefaults(pick);
+            begin(p, startTicks);
+            if (fi != null && fi.failed) retryInfo(id, 3000, 10_000);
+        });
     }
 
     /**
@@ -907,14 +942,6 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         return v == null ? null : v.toString();
     }
 
-    /** Metered connection (mobile data, hotspot); needs ACCESS_NETWORK_STATE, without it: not metered. */
-    private boolean metered() {
-        try {
-            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            return cm != null && cm.isActiveNetworkMetered();
-        } catch (Exception e) { return false; }
-    }
-
     /** Worker thread: default audio / subtitle track from the settings, written into `o`. Returns {audio, subtitle, burnt} (-1 = untouched). */
     private int[] defaults(Playback.Info i, String audioLang, String subMode, String subLang, Playback.Opts o) {
         int[] r = {-1, -1, 0};
@@ -946,23 +973,6 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         }
     }
 
-    private static long netCap, netAt;
-
-    /** 70 % of the measured server speed (1 MB from /Playback/BitrateTest, like the Jellyfin apps), cached 5 min; worker thread only. */
-    private long netLimit() {
-        long now = SystemClock.elapsedRealtime();
-        if (netCap > 0 && now - netAt < 300_000) return netCap;
-        try {
-            long t = SystemClock.elapsedRealtime();
-            jf.http("GET", "/Playback/BitrateTest?size=1000000", null, 10_000);
-            long ms = Math.max(1, SystemClock.elapsedRealtime() - t);
-            netCap = Math.max(1_500_000L, 8_000_000_000L / ms * 7 / 10);
-            netAt = now;
-            Log.i(TAG, "net " + (netCap / 1000) + " kbit/s cap");
-            return netCap;
-        } catch (Exception e) { Log.w(TAG, "bitrate test: " + e.getMessage()); return Long.MAX_VALUE; }
-    }
-
     /** Loading screen: fully black before the first smooth frames, half dark over the picture for a later stall. */
     private void loading(boolean on) {
         status(""); // the veil's dots show the loading
@@ -979,6 +989,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (trick != null) trick.close();
         trick = new Trickplay(this, pb, itemId, src, info.trick);
         trickFor = key;
+        trick.room = false; // tick() opens it once the film has enough ahead
     }
 
     private void applyInfo(Playback.Info i) {
@@ -1010,7 +1021,19 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 Jf.Item n = pb.nextEpisode(i.seriesId, id);
                 ui.post(() -> { if (id.equals(itemId)) { next = n; osd.setNext(n != null); } });
             });
-        } else { next = queued(1); osd.setNext(next != null); }
+        } else {
+            next = queued(1);
+            osd.setNext(next != null);
+            if (next == null && i.film) ui.postDelayed(() -> { // not before the film runs: it may ask for many collections
+                if (left || !id.equals(itemId)) return;
+                try {
+                    epx.execute(() -> {
+                        Jf.Item n = FilmSeries.after(jf, id);
+                        ui.post(() -> { if (!left && n != null && id.equals(itemId) && next == null) { next = n; nextFilm = true; osd.setNext(true); } });
+                    });
+                } catch (RejectedExecutionException ignored) {}
+            }, 8000);
+        }
     }
 
     /** Small network jobs on the setup thread (nothing starts after leave()). */
@@ -1020,7 +1043,6 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     private void begin(Playback.Plan p, long startTicks) {
         plan = p;
-        matchFrameRate(p.video != null ? p.video.fps : 0);
         sessionOpen = true;
         if (knownSubs != null) { // a subtitle was just downloaded: switch to the track that is new
             for (Playback.Stream s : p.subs) if (!knownSubs.contains(s.index) && s.text) { stopTranslating(); subSel = s.index; burnedSub = false; cues = null; break; }
@@ -1078,7 +1100,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             };
             bufferedF = 0;
             Log.i(TAG, "engine " + (exo ? "exoplayer" : "mediaplayer"));
-            VideoEngine e = exo ? new VideoEngine.Exo(this, jf.auth(), p, surface.getHolder(), cb) : new VideoEngine.Mp(this, p, jf.auth(), surface.getHolder(), cb);
+            VideoEngine e = exo ? new VideoEngine.Exo(this, jf.auth(), p, startMs - baseMs > 3000 ? startMs - baseMs : 0, audioSel >= 0 ? audioSel : p.defaultAudio, surface.getHolder(), cb) : new VideoEngine.Mp(this, p, jf.auth(), surface.getHolder(), cb);
             eng = e;
             attachNight(e);
             ui.removeCallbacks(prepareDog);
@@ -1129,9 +1151,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             }
         }
         updatePip();
-        // Resume by seek. baseMs > 0 only when the HLS URL itself starts at the resume point; the player clock then runs from 0.
+        // Resume by seek (MediaPlayer; ExoPlayer was started at the place). baseMs > 0 only when the HLS URL itself starts at the resume point; the player clock then runs from 0.
         long into = startMs - baseMs;
-        if (into > 3000) {
+        if (into > 3000 && !m.isExo()) {
             startAfterSeek = true;
             Log.i(TAG, "resume by seek" + (p.direct ? " (direct)" : " (hls, stream base " + baseMs / 1000 + " s)"));
             m.seekTo(into);
@@ -1197,7 +1219,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         osd.hide();
         loading(true);
         status("Verbindung unterbrochen \u2026");
-        netAt = 0; // measure the line again (the phone may have changed from WLAN to mobile data)
+        Line.reset(); // measure the line again (the phone may have changed from WLAN to mobile data)
         ui.postDelayed(() -> { if (g == gen && !left) load(atMs * PlayerLogic.TICKS_PER_MS); }, d);
     }
 
@@ -1337,6 +1359,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         prepared = false;
         releaseNight();
         if (trick != null) { trick.close(); trick = null; }
+        if (ahead != null) { ahead.close(); ahead = null; }
         if (m != null) try { m.release(true); } catch (Exception ignored) {} // Exo: right here on the main thread; MediaPlayer: on its own thread (HLS release can block)
         if (audioMgr != null) try { audioMgr.abandonAudioFocus(focusL); } catch (Exception ignored) {}
         if (rx != null) try { unregisterReceiver(rx); } catch (Exception ignored) {}
@@ -1361,9 +1384,94 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     @Override protected void onStop() {
         super.onStop();
         if (isFinishing() || left || !prepared || errored || ended) { leave(); return; }
-        if (!paused) playPause();
+        if (!paused) { playPause(); cut(); }
         ui.removeCallbacks(stopLeave);
         ui.postDelayed(stopLeave, touch ? 30 * 60_000L : 10 * 60_000L);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        HomeNet.check(jf, () -> {});
+        if (cutAt != 0 && cutSeen == 0) cutSeen = SystemClock.elapsedRealtime();
+        String said = SayActivity.take();
+        if (said != null) root.post(() -> said(said));
+    }
+
+    // ---- voice key (words from the launcher, see SayActivity)
+    private void said(String text) {
+        if (left) return;
+        autoRun = 0; // somebody is there
+        VoiceLogic.Cmd c = VoiceLogic.parse(text, VoiceLogic.Where.VIDEO);
+        boolean pause = c != null && c.kind == VoiceLogic.Kind.PAUSE, cut = paused && VoiceLogic.goOn(SystemClock.elapsedRealtime(), cutAt, cutSeen);
+        if (cut || pause) lostByFocus = false; // Alexa's sound ending later changes nothing any more
+        if (cut && !pause) playPause();
+        if (text.isEmpty()) return;
+        if (sleeping) wake();
+        if (VoiceLogic.way(c, VoiceLogic.Where.VIDEO, false) == VoiceLogic.Way.DO && plan != null && info != null && prepared && !ended && askView == null && run(c)) return;
+        String no = c == null ? "Das habe ich nicht verstanden" : "Das geht hier nicht";
+        java.util.function.Consumer<String> note = t -> { if (left) return; if (rendered) flash(t); else android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show(); };
+        HomeSheet.say(this, jf, text, () -> note.accept(no), note); // "Licht aus" during a film
+    }
+
+    /** False = not possible here. */
+    private boolean run(VoiceLogic.Cmd c) {
+        switch (c.kind) {
+            case PAUSE: remote.pause(); return true;
+            case RESUME: remote.unpause(); return true;
+            case NEXT: if (next == null) return false; userNext(); return true;
+            case PREV: previous(); return true;
+            case RESTART: remote.seekTo(0); return true;
+            case SEEK_BY: seekBy(c.sec * 1000L); return true;
+            case SEEK_TO: if (c.sec * 1000L >= durMs()) return false; seekTo(c.sec * 1000L); return true;
+            case SPEED_SET: speed = c.speed; applySpeed(); return true;
+            case SPEED_UP: case SPEED_DOWN: speed = Math.max(.5f, Math.min(2f, speed + (c.kind == VoiceLogic.Kind.SPEED_UP ? .25f : -.25f))); applySpeed(); return true;
+            case SKIP_INTRO: if (skipIdx < 0) return false; skip(); return true;
+            case SKIP_CREDITS: if (next == null || outroMs <= 0 || posMs() < outroMs) return false; userNext(); return true;
+            case SUB_OFF: selectSubtitle(null); return true;
+            case SUB_ON: if (subSel >= 0) return true; return sub(null);
+            case SUB_LANG: return sub(PlayerLogic.langName(c.lang));
+            case SUB_NEXT: {
+                if (plan.subs.isEmpty()) return false;
+                int at = -1;
+                for (int i = 0; i < plan.subs.size(); i++) if (plan.subs.get(i).index == subSel) at = i;
+                selectSubtitle(plan.subs.get((at + 1) % plan.subs.size()));
+                return true;
+            }
+            case SUB_TRANSLATE: { Playback.Stream s = xlateSource(); if (s == null) return false; selectTranslated(s); return true; }
+            case AUDIO_NEXT: {
+                if (plan.audio.size() < 2) return false;
+                int cur = audioSel >= 0 ? audioSel : plan.defaultAudio, at = -1;
+                for (int i = 0; i < plan.audio.size(); i++) if (plan.audio.get(i).index == cur) at = i;
+                selectAudio(plan.audio.get((at + 1) % plan.audio.size()));
+                return true;
+            }
+            case AUDIO_LANG:
+                for (Playback.Stream s : plan.audio) if (PlayerLogic.langName(s.lang).equals(PlayerLogic.langName(c.lang))) { selectAudio(s); return true; }
+                return false;
+            case SAVE_SCENE: {
+                String k = "scenes_" + itemId, saved = jf.prefs.getString(k, ""), after = PlayerLogic.toggleScene(saved, posMs());
+                if (after.length() > saved.length()) jf.prefs.edit().putString(k, after).apply(); // else it is kept already
+                flash("Szene gemerkt");
+                return true;
+            }
+            case SLEEP_IN: setSleep(c.sec * 1000L, false); flash("Einschlaftimer: " + sleepLabel()); return true;
+            case SLEEP_END: setSleep(0, true); flash("Einschlaftimer: " + sleepLabel()); return true;
+            case SLEEP_OFF: setSleep(0, false); flash("Einschlaftimer aus"); return true;
+            case VOL_UP: case VOL_DOWN: return Remote.louder(this, c.kind == VoiceLogic.Kind.VOL_UP);
+            case ASK: openAsk(); if (askDialog != null) askDialog.own(c.text); return true;
+            default: return false;
+        }
+    }
+
+    /** Full subtitles in this language (its name), or null: German, else the first ones. */
+    private boolean sub(String lang) {
+        Playback.Stream pick = null;
+        for (Playback.Stream s : plan.subs) {
+            if (s.forced || lang != null && !PlayerLogic.langName(s.lang).equals(lang)) continue;
+            if (pick == null || AiLogic.german(s.lang) && !AiLogic.german(pick.lang)) pick = s;
+        }
+        if (pick != null) selectSubtitle(pick);
+        return pick != null;
     }
 
     @Override protected void onDestroy() {
@@ -1403,9 +1511,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (w * 100L > h * 239L) { w = 239; h = 100; } else if (h * 100L > w * 239L) { w = 100; h = 239; } // Android allows 1:2.39 .. 2.39:1
         b.setAspectRatio(new android.util.Rational(w, h));
         List<android.app.RemoteAction> acts = new ArrayList<>();
-        acts.add(pipAction(1, android.R.drawable.ic_media_rew, "\u221210 s"));
+        acts.add(pipAction(1, android.R.drawable.ic_media_rew, "\u2212" + jumpSec + " s"));
         acts.add(pipAction(0, paused ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause, paused ? "Abspielen" : "Pause"));
-        acts.add(pipAction(2, android.R.drawable.ic_media_ff, "+10 s"));
+        acts.add(pipAction(2, android.R.drawable.ic_media_ff, "+" + jumpSec + " s"));
         b.setActions(acts);
         if (Build.VERSION.SDK_INT >= 31) { b.setAutoEnterEnabled(pipAllowed()); b.setSeamlessResizeEnabled(true); }
         return b.build();
@@ -1462,8 +1570,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 if (android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())) { if (!paused && prepared) playPause(); return; } // headphones out: no film through the speaker
                 switch (i.getIntExtra("c", -1)) {
                     case 0: playPause(); break;
-                    case 1: seekBy(-10_000); break;
-                    case 2: seekBy(10_000); break;
+                    case 1: seekBy(-jumpSec * 1000L); break;
+                    case 2: seekBy(jumpSec * 1000L); break;
                     default:
                 }
             }
@@ -1532,9 +1640,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         Jf.Item n = next;
         if (n == null) { leave(); return; }
         boolean video = queued(1) != null;
-        if (!user && (!video && !autoNow() || sleepEnd)) { leave(); return; } // autoplay off / nobody there / sleep timer "end of episode": nothing switches by itself
+        if (!user && (!video && !autoCard() || sleepEnd)) { leave(); return; } // autoplay off / nobody there / sleep timer "end of episode": nothing switches by itself
         if (!user && !video) autoRun++;
-        reset(n.id, 0);
+        reset(n.id, nextFilm && !n.isPlayed ? n.posTicks : 0); // a film that was begun goes on where it was
     }
 
     /** Episode sheet: another episode in this same player; the current one is reported at its real position (not as watched). */
@@ -1576,7 +1684,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (episodes != null) { final View ev = episodes.view; ui.postDelayed(() -> root.removeView(ev), 300); episodes = null; } // the next item builds its own sheet
         if (trick != null) { trick.close(); trick = null; }
         osd.hidePreview();
-        info = null; plan = null; next = null; cues = null; echo = null; echoFor = ""; echoUntil = -1; echoOn = false;
+        info = null; plan = null; next = null; nextFilm = false; cues = null; echo = null; echoFor = ""; echoUntil = -1; echoOn = false;
         hideRecap();
         osd.setNext(false);
         stopTranslating();
@@ -1603,7 +1711,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 updateSubtitle(pos);
                 if (osd.isShown()) osd.update(pendingMs >= 0 ? pendingMs : pos, dur, speed);
                 updateSkip(pos);
-                updateNext(PlayerLogic.nextRemaining(pos, dur, autoNow() ? outroMs : -1), PlayerLogic.nextWindow(dur, outroMs, autoNow()));
+                updateNext(PlayerLogic.nextRemaining(pos, dur, autoCard() ? outroMs : -1), PlayerLogic.nextWindow(dur, outroMs, autoCard()));
+                spareLine(pos, dur);
                 updateSleep(pos, dur);
                 if (osd.isShown()) osd.setBuffered(plan != null && plan.direct && !plan.local ? bufferedF : 0f);
                 if (infoOn && ++infoTick % 4 == 0) updateInfo();
@@ -1634,13 +1743,13 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     private void updateNext(long remaining, long window) {
         if (queued(1) != null) return; // music videos: no card, the next one simply follows
-        if (autoNow() && !sleepEnd && outroMs > 0 && next != null && !nextDismissed && !ended && remaining <= 0 && !paused && pendingMs < 0) { if (creditsSel && nextCard.getVisibility() == View.VISIBLE) watchCredits(); else onEnded(); return; } // credits: the card ran out
+        if (autoCard() && !sleepEnd && outroMs > 0 && next != null && !nextDismissed && !ended && remaining <= 0 && !paused && pendingMs < 0) { if (creditsSel && nextCard.getVisibility() == View.VISIBLE) watchCredits(); else onEnded(); return; } // credits: the card ran out
         int s = next == null || osd.panelOpen() || ended || nextDismissed || inPip || sleepEnd || episodesOpen() ? 0 : PlayerLogic.nextCountdown(remaining, window);
         if (s == 0) { lastCount = -1; if (nextCard.getVisibility() == View.VISIBLE) nextCard.setVisibility(View.GONE); return; }
         if (s == lastCount) return; // text changes once a second, not on every 250 ms tick
-        if (lastCount < 0) nextSub.setText(next.episodeLabel(":") + " - " + next.name);
+        if (lastCount < 0) nextSub.setText(nextFilm ? next.name + (next.year > 0 ? " (" + next.year + ")" : "") : next.episodeLabel(":") + " - " + next.name);
         lastCount = s;
-        nextHead.setText(autoNow() ? "Nächste Folge in " + s + " s" : autoNext ? "Schaust du noch?" : "Nächste Folge"); // autoplay off: no countdown, nothing switches by itself
+        nextHead.setText(nextFilm ? "Nächster Film" : autoNow() ? "Nächste Folge in " + s + " s" : autoNext ? "Schaust du noch?" : "Nächste Folge"); // autoplay off: no countdown, nothing switches by itself
         if (nextCard.getVisibility() != View.VISIBLE) {
             selectCredits(false);
             creditsBtn.setVisibility(outroMs > 0 ? View.VISIBLE : View.GONE);
@@ -1649,6 +1758,35 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             nextCard.setVisibility(View.VISIBLE);
             nextCard.animate().alpha(1f).setDuration(160).start();
         }
+    }
+
+    /** What may load beside the film: preview pictures and the next episode, only while the film has enough ahead and never over mobile data. */
+    private void spareLine(long pos, long dur) {
+        if (eng == null || plan == null) return; // the card has just started the next one
+        if (beat++ % 20 == 0) lineFree = Line.free(this); // every 5 s: it asks the system
+        boolean spare = rendered && lineFree && eng.spare();
+        if (trick != null) trick.room = spare;
+        if (ahead != null && (next == null || !ahead.fits(next.id, quality))) { ahead.close(); ahead = null; }
+        if (!spare) { if (ahead != null) ahead.pause(); return; }
+        if (next == null || nextFilm || sleepEnd || ended || !plan.direct || plan.local || quality > 1 || !PlayerLogic.aheadTime(pos, dur, outroMs)) return;
+        if (ahead == null) ahead = new Ahead(next.id, quality);
+        final Ahead a = ahead;
+        final Playback.Opts o = new Playback.Opts();
+        o.maxBitrate = quality == 0 ? Math.min(80_000_000L, prefCap) : 400_000_000L;
+        o.capW = capW; o.capH = capH;
+        o.exo = true;
+        final boolean auto = quality == 0;
+        a.go(this, jf.auth(), () -> {
+            if (Downloads.localFile(this, a.id) != null) return null; // plays from the file anyway
+            Playback.Info i = pb.info(a.id);
+            if (i.blocked) return null;
+            if (auto) o.maxBitrate = Math.min(o.maxBitrate, Line.limit(this, jf, !touch, 1500));
+            a.pick = seriesDefaults(i, prefStr("pref_audio_lang"), subsMode(prefStr("pref_subs")), prefStr("pref_sub_lang"), o);
+            Playback.Plan p = pb.open(a.id, 0, o);
+            if (p.direct) a.plan = p;
+            a.info = i;
+            return null;
+        });
     }
 
     /** Skip button while an Intro/Recap segment runs (no allocation unless it changes). */
@@ -1682,6 +1820,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     // ---- controls (PlayerOsd.Host)
     @Override public void playPause() {
+        cutAt = 0;
         VideoEngine m = eng;
         if (m == null || !prepared) return;
         if (startAfterSeek) { pausePending = !pausePending; return; } // resume seek still running: apply the wish afterwards (TV-65)
@@ -1705,7 +1844,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (eng == null || !prepared) return;
         long base = pendingMs >= 0 ? pendingMs : posMs();
         pendingMs = PlayerLogic.clampSeek(base, deltaMs, durMs());
-        if (deltaMs == -10_000 && subSel < 0 && prefFlag(PhoneSettings.ECHO, true)) { echoUntil = Math.max(echoUntil, base); fetchEcho(); }
+        if ((deltaMs == -10_000 || deltaMs == -jumpSec * 1000L) && subSel < 0 && prefFlag(PhoneSettings.ECHO, true)) { echoUntil = Math.max(echoUntil, base); fetchEcho(); }
         if (!inPip) { osd.show(); osd.update(pendingMs, durMs(), speed); } // PiP buttons: no OSD in the small window
         ui.removeCallbacks(applySeek);
         ui.postDelayed(applySeek, SEEK_DELAY_MS); // one seek after the key stops repeating: HLS seeks would pile up
@@ -1921,7 +2060,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         List<List<PlayerOsd.Row>> cols = new ArrayList<>();
         cols.add(a);
         cols.add(sb);
-        osd.openColumns(PlayerOsd.AV, new String[] {"Audio", "Untertitel"}, cols, new int[] {selA, selS}, 0);
+        osd.openColumns(PlayerOsd.AV, new String[] {"Audio", "Untertitel"}, cols, new int[] {selA, selS}, touch ? 0 : 1);
     }
 
     /** Subtitle look: size, colour, box, height; left/right (or - / +) change it live, saved at once. */
@@ -1988,6 +2127,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         String q = plan.local ? "Offline" : quality == 0 ? "Automatisch" : quality == 1 ? "Original" : qualityHeight(quality) + "p";
         rows.add(sub("Qualität", q, () -> menu(PlayerOsd.QUALITY)));
         rows.add(sub("Einschlaftimer", sleepLabel(), () -> menu(PlayerOsd.SLEEP)));
+        if (HomeNet.on) rows.add(PlayerOsd.Row.item("Zuhause", null, false, () -> { osd.closePanel(); HomeSheet.open(this, jf, touch); }));
         rows.add(PlayerOsd.Row.item("Stream-Info", infoOn ? "An" : "Aus", infoOn, this::toggleInfo));
         rows.add(PlayerOsd.Row.item("Bildformat", fill ? "Füllen" : "Einpassen", false, this::toggleFill));
         rows.add(sub("Lautstärke", null, () -> menu(PlayerOsd.VOLUME)));
@@ -2046,26 +2186,6 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         infoOn = !infoOn;
         infoView.setVisibility(infoOn && !inPip ? View.VISIBLE : View.GONE);
         if (infoOn) updateInfo();
-    }
-
-    /** Switches the TV to the refresh rate that fits the video (23.976 fps on 60 Hz judders); same resolution only. The system restores its mode when the player leaves. */
-    private void matchFrameRate(float fps) {
-        if (fps <= 0 || android.os.Build.VERSION.SDK_INT < 23) return;
-        try {
-            android.view.Display d = getWindowManager().getDefaultDisplay();
-            android.view.Display.Mode cur = d.getMode();
-            android.view.Display.Mode[] all = d.getSupportedModes();
-            java.util.List<android.view.Display.Mode> same = new java.util.ArrayList<>();
-            for (android.view.Display.Mode m : all) if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight()) same.add(m);
-            float[] rates = new float[same.size()];
-            for (int i = 0; i < rates.length; i++) rates[i] = same.get(i).getRefreshRate();
-            int best = PlayerLogic.bestRate(rates, fps, cur.getRefreshRate());
-            if (best < 0 || same.get(best).getModeId() == cur.getModeId()) return;
-            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.preferredDisplayModeId = same.get(best).getModeId();
-            getWindow().setAttributes(lp);
-            android.util.Log.i(Playback.TAG, "frame rate " + fps + " -> display " + rates[best] + " Hz");
-        } catch (Exception e) { android.util.Log.w(Playback.TAG, "frame rate match failed", e); }
     }
 
     private void updateInfo() {
@@ -2139,6 +2259,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         sleepAt = 0;
         sleepEnd = false;
         Log.i(TAG, "sleep timer: pause");
+        HomeNet.night(jf); // before the pause
         if (!paused) playPause();
         VideoEngine m = eng;
         if (m != null) try { m.setVolume(1f); } catch (Exception ignored) {} // paused: the next play is at full volume again
@@ -2568,12 +2689,12 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             case KeyEvent.KEYCODE_MEDIA_PLAY: if (paused) playPause(); return true;
             case KeyEvent.KEYCODE_MEDIA_PAUSE: if (!paused) playPause(); return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: playPause(); return true;
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: seekBy(10_000); return true;
-            case KeyEvent.KEYCODE_MEDIA_REWIND: seekBy(-10_000); return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: seekBy(jumpSec * 1000L); return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: seekBy(-jumpSec * 1000L); return true;
             case KeyEvent.KEYCODE_MEDIA_STOP: leave(); return true;
             case KeyEvent.KEYCODE_CHANNEL_UP: if (e.getRepeatCount() == 0) channel(1); return true;
             case KeyEvent.KEYCODE_CHANNEL_DOWN: if (e.getRepeatCount() == 0) channel(-1); return true;
-            case KeyEvent.KEYCODE_MEDIA_NEXT: if (next != null) userNext(); else chapterSkip(1); return true; // next episode, else next chapter
+            case KeyEvent.KEYCODE_MEDIA_NEXT: if ((nextFilm || next == null) && chapterSkip(1)) return true; userNext(); return true; // next episode, else next chapter
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (!chapterSkip(-1)) previous(); return true; // previous chapter / start of this one, else the beginning
             default:
         }
@@ -2589,6 +2710,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) scrubKey(1, e.getRepeatCount());
             else if (ok) { if (skipIdx >= 0) skip(); else playPause(); } // OK on the skip button
             else if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO) { osd.show(); menu(PlayerOsd.MORE); }
+            else if (k == KeyEvent.KEYCODE_DPAD_DOWN) osd.toAv();
             else osd.show(); // any other key only brings the OSD back
             return true;
         }

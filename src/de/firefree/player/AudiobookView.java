@@ -76,7 +76,7 @@ final class AudiobookView extends FrameLayout {
         addView(page, new LayoutParams(-1, -1));
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> window());
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> window());
-        msg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        msg = Ui.text(a, "", Dim.T_BODY, Dim.INK3, Ui.REGULAR);
         Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         LayoutParams ml = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
@@ -279,7 +279,7 @@ final class AudiobookView extends FrameLayout {
         if (!who.isEmpty()) {
             LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2);
             wl.topMargin = Ui.dp(Dim.NUDGE);
-            tx.addView(MusicUi.text(act, who, Dim.T_META, MusicUi.INK3, Ui.REGULAR), wl);
+            tx.addView(MusicUi.text(act, who, Dim.T_META, Dim.INK3, Ui.REGULAR), wl);
         }
         List<String> parts = new ArrayList<>();
         if (b.chapters > 1) parts.add(b.started() && !b.finished() ? "Kapitel " + (b.chapterNow + 1) + " von " + b.chapters : b.chapters + " Kapitel");

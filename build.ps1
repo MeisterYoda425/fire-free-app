@@ -57,6 +57,7 @@ if ($v -eq 'tv') {
     $mf = Cut $mf '\s*<meta-data android:name="com.google.android.gms.car.application"[^>]*/>'
 } elseif ($v -eq 'phone') {
     $mf = Cut $mf '\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" />\s*<category android:name="android.intent.category.LEANBACK_LAUNCHER" />\s*</intent-filter>'
+    $mf = Cut $mf '\s*<activity android:name="\.SayActivity".*?</activity>'
 }
 [IO.File]::WriteAllText("$PSScriptRoot\build\AndroidManifest.xml", $mf, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -75,7 +76,7 @@ if ($LASTEXITCODE) { throw "javac failed" }
 
 # Self-tests of the classes without Android dependencies (they run on the plain JVM); a failed assertion aborts the build.
 # RemoteMsg is left out on purpose: it needs org.json, which only exists on the device.
-if ($first) { foreach ($t in 'UpdateLogic', 'VoiceLogic', 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'FreeLogic', 'Geom', 'Lyrics', 'LyricsAnim', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RelayLogic','RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'PodcastLogic', 'ExtLogic', 'AutoIds', 'AutoCompat', 'AutoLogic', 'RemoteLogic', 'AdminLogic', 'YearLogic', 'JourneyLogic', 'StoryLogic', 'TasteLogic', 'AiLogic', 'LoopLogic') {
+if ($first) { foreach ($t in 'UpdateLogic', 'VoiceLogic', 'ShowLogic', 'HomeLogic', 'FitLogic', 'AudioLogic', 'Badges', 'DataCache', 'DeviceProfile', 'DownloadLogic', 'FreeLogic', 'Geom', 'Lyrics', 'LyricsAnim', 'PhoneNextUp', 'PhoneQueueOps', 'PlayerLogic', 'ProgressQueue', 'RatingFilter', 'RemoteWs', 'RelayLogic','RowPrefs', 'ServerProbe', 'ThemeLogic', 'Top10', 'TrailerLogic', 'Trim', 'MusicVideoMatch', 'BookLogic', 'BookPlayerLogic', 'ImgLogic', 'MusicVideoLogic', 'SearchIndex', 'RadioLogic', 'AlarmLogic', 'SyncLogic', 'PodcastLogic', 'ExtLogic', 'AutoIds', 'AutoCompat', 'AutoLogic', 'RemoteLogic', 'AdminLogic', 'YearLogic', 'JourneyLogic', 'StoryLogic', 'TasteLogic', 'AiLogic', 'LoopLogic') {
     & java -ea "-Dfile.encoding=UTF-8" -cp build\classes "de.firefree.player.$t"
     if ($LASTEXITCODE) { throw "self-test $t failed (see above)" }
 } }

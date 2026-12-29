@@ -34,7 +34,7 @@ import org.json.JSONObject;
  */
 final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.Host {
     static final int SUB_RECENT = 0, SUB_ALBUMS = 1, SUB_ARTISTS = 2, SUB_SONGS = 3, SUB_LISTS = 4, SUB_VIDEOS = 5, SUB_BOOKS = 6, SUB_RADIO = 7, SUB_PODCASTS = 8;
-    static final String[] SUBS = {"Zuletzt gehört", "Alben", "Künstler", "Lieder", "Playlists", "Musikvideos", "Hörbücher", "Radio", "Podcasts"};
+    static final String[] SUBS = {"Übersicht", "Alben", "Künstler", "Lieder", "Playlists", "Musikvideos", "Hörbücher", "Radio", "Podcasts"};
     static final int TAB = 3; // "Musik" in Header.TABS
     private static final int MINI_COVER = Dim.MINI_H - 2 * Dim.S1;
     static final int HEAD_H = Dim.BAR_BOTTOM + Dim.S0 + Dim.CTRL + Dim.S1; // header bar, sub tabs row, small gap
@@ -145,7 +145,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         sgl.topMargin = Ui.dp(HEAD_H);
         addView(songsBox, sgl);
 
-        msg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        msg = Ui.text(a, "", Dim.T_BODY, Dim.INK3, Ui.REGULAR);
         Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         LayoutParams ml = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
@@ -341,6 +341,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         load("m_lists", () -> pack(withCovers(api.playlists(PhoneMusic.LISTS_MAX))), l -> { boolean same = sameIds(lists, l); lists = l; listsLoaded = true; if (same) return; if (sub == SUB_LISTS) buildLists(); else if (sub == SUB_RECENT) fillRecent(1); },
                 () -> { listsLoaded = true; if (sub == SUB_LISTS) buildLists(); });
         load("m_top", () -> pack(api.topAlbums(10)), l -> { boolean same = sameIds(top, l); top = l; if (!same && sub == SUB_RECENT) fillRecent(3); }, null);
+        Fresh.load(jf, api, l -> { if (destroyed || Fresh.same(fresh, l)) return; fresh = l; if (sub == SUB_RECENT) fillRecent(5); });
         io.execute(() -> { // newest music videos for the start page (an empty answer = no music videos = no row)
             try {
                 List<Jf.Item> l = Jf.parse(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=MusicVideo&Recursive=true&SortBy=DateCreated&SortOrder=Descending&Limit=16&EnableUserData=false", null));
@@ -378,8 +379,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         for (int i = 0; i < subTabs.size(); i++) {
             TextView t = subTabs.get(i);
             boolean on = i == sub, f = t.isFocused() && Focus.kb;
-            t.setBackground(on ? Ui.box(0xFFFFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : f ? Ui.box(0x38FFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : null);
-            t.setTextColor(on ? 0xFF000000 : f ? 0xFFFFFFFF : 0xCCFFFFFF);
+            t.setBackground(f ? Ui.box(0xFFFFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : on ? Ui.box(0x26FFFFFF, (Dim.CTRL - 2 * Dim.S0) / 2f, 0, 0) : null); // white only where the focus is
+            t.setTextColor(f ? 0xFF000000 : on ? 0xFFFFFFFF : 0xCCFFFFFF);
         }
     }
 
@@ -465,7 +466,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     }
 
     private void albumPills() {
-        String[] names = {"Name A–Z", "Interpret", "Jahr", "Neu"};
+        String[] names = {"Name A–Z", "Künstler", "Jahr", "Neu"};
         final List<TextView> ps = new ArrayList<>();
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
@@ -568,7 +569,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
 
         rows = new Dpad.Rows(page, Ui.dp(Dim.S0), Ui.dp(Dim.EDGE));
         rows.moved = this::windowSoon;
-        String[] titles = {"Zuletzt gehört", "Für dich", "Mixe", "Top 10 der Woche", "Neue Musikvideos"};
+        String[] titles = {"Zuletzt gehört", "Für dich", "Mixe", "Top 10 der Woche", "Neue Musikvideos", "Neu von deinen Künstlern"};
         for (String t : titles) {
             LinearLayout sec = new LinearLayout(act);
             sec.setOrientation(LinearLayout.VERTICAL);
@@ -580,10 +581,13 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             FocusRow fr = new FocusRow(act, Ui.dp(Dim.EDGE), Ui.dp(Dim.EDGE));
             fr.onMove = this::windowSoon;
             sec.addView(fr, new LinearLayout.LayoutParams(-1, -2));
-            page.content.addView(sec, new LinearLayout.LayoutParams(-1, -2));
             sections.add(sec);
         }
+        for (int s : ORDER) page.content.addView(sections.get(s), new LinearLayout.LayoutParams(-1, -2));
     }
+
+    private static final int[] ORDER = {0, 1, 5, 2, 3, 4}; // on the page, numbers of `titles`
+    private List<FitLogic.Release> fresh = new ArrayList<>();
 
     private FocusRow rowOf(int s) { return (FocusRow) ((LinearLayout) sections.get(s)).getChildAt(1); }
 
@@ -612,9 +616,10 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         if (only < 0 || only == 1) fillMixRow();
         if (only < 0 || only == 3) fillTopRow();
         if (only < 0 || only == 4) fillVideoRow();
+        if (only < 0 || only == 5) fillFreshRow();
         boolean any = hero != null || !lists.isEmpty() || !top.isEmpty() || !newVideos.isEmpty();
         for (int s = 0; s < sections.size(); s++) sections.get(s).setVisibility(rowOf(s).items.getChildCount() > 0 ? VISIBLE : GONE);
-        for (int s = 0; s < sections.size(); s++) {
+        for (int s : ORDER) {
             FocusRow fr = rowOf(s);
             if (fr.items.getChildCount() == 0) continue;
             Dpad.Rows.R r = new Dpad.Rows.R();
@@ -725,6 +730,22 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             Jf.Item it = Jf.item(al);
             Dpad.Cell c = MusicUi.card(act, it, Dim.SQUARE, Dim.R_CARD, it.name, it.artist);
             Press.click(c.foc, Focus.SCALE, .94f, () -> openAlbum(al)); held(c.foc, al);
+            c.wrap.setTag(c.foc);
+            fr.items.addView(c.wrap, cardLp(fr));
+        }
+    }
+
+    private void fillFreshRow() {
+        FocusRow fr = rowOf(5);
+        for (FitLogic.Release r : fresh) {
+            Dpad.Cell c = MusicUi.card(act, null, Dim.SQUARE, Dim.R_CARD, r.name, r.artist);
+            if (!r.pic.isEmpty()) Img.into((RoundImage) ((FrameLayout) c.foc).getChildAt(0), new Jf.Pic(r.pic, null));
+            TextView state = MusicUi.text(act, Fresh.line(r), Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(Ui.dp(Dim.SQUARE), -2);
+            sl.topMargin = Ui.dp(Dim.NUDGE);
+            ((LinearLayout) c.wrap).addView(state, sl);
+            c.foc.setContentDescription(r.name + " von " + r.artist + ", " + state.getText());
+            Press.click(c.foc, Focus.SCALE, .94f, () -> { if (r.mine.isEmpty()) Fresh.sample(r, ap, state); else openAlbum(Fresh.album(r)); });
             c.wrap.setTag(c.foc);
             fr.items.addView(c.wrap, cardLp(fr));
         }
@@ -997,6 +1018,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         lz.onRight = () -> { az.select(letterOf[Math.max(0, Math.min(lz.last, letterOf.length - 1))]); az.requestFocus(); };
         az.mark(letterOf[0]);
         azBlock.az = az;
+        coverAz(); // the list came after a page was opened over it
         azBlock.firstIdx = firstIdx;
     }
 
@@ -1136,7 +1158,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     private final List<AlbumView> stack = new ArrayList<>();
 
     private void openDetail(int kind, JSONObject item) {
-        if (detail != null) { stack.add(detail); detailHost.removeView(detail); detail.parked(); }
+        if (detail != null) { stack.add(detail); detailHost.removeView(detail); detail.parked(); } else tileFocus = act.getCurrentFocus();
         detail = new AlbumView(act, jf, api, ap, this, kind, item);
         detailHost.addView(detail, new FrameLayout.LayoutParams(-1, -1));
         detailHost.setVisibility(VISIBLE);
@@ -1144,8 +1166,13 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         detail.firstFocus();
         // the opaque detail page covers the list below: do not draw that in every frame; only once the focus has left it
         for (int i = 0; detail.hasFocus() && i < indexOfChild(detailHost); i++) { View v = getChildAt(i); if (v.getVisibility() == VISIBLE) { v.setVisibility(INVISIBLE); below.add(v); } }
+        coverAz();
     }
 
+    /** The letters lie above the detail page: away while it is open. */
+    private void coverAz() { if (detail != null && az != null && az.getVisibility() == VISIBLE) { az.setVisibility(INVISIBLE); below.add(az); } }
+
+    private View tileFocus; // what opened the first detail page
     private final List<View> below = new ArrayList<>(); // hidden while a detail page covers them
 
     /** Closes the top detail page (the one below it comes back). */
@@ -1164,15 +1191,35 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
             windowSoon();
             detailHost.setVisibility(GONE);
             head.setVisibility(VISIBLE);
+            if (tileFocus != null) lastFocus = tileFocus; // lastFocus may be a view of the page just closed
+            tileFocus = null;
             restoreFocus();
         }
+    }
+
+    /** "Läuft gerade" while it is open, else null. */
+    NowPlayingView playing() { return np; }
+
+    private Runnable npBack; // the page "Läuft gerade" was opened from, when that was another tab
+
+    void openNowPlaying(Runnable back) {
+        openNowPlaying();
+        if (np != null) npBack = back;
+    }
+
+    /** Back out of "Läuft gerade" (not on the way to an artist or album from it). */
+    private void leaveNowPlaying() {
+        Runnable back = npBack;
+        closeNowPlaying();
+        if (back != null) back.run();
     }
 
     void openNowPlaying() {
         if (np != null || !ap.hasTrack()) return;
         if (ap.current().isBook() && act instanceof MainActivity) { ((MainActivity) act).openNowPlaying(); return; } // audiobook: BookPlayerView
         rememberFocus();
-        np = new NowPlayingView(act, jf, ap, api, this::closeNowPlaying);
+        np = new NowPlayingView(act, jf, ap, api, this::leaveNowPlaying);
+        np.beforeNav = this::closeNowPlaying;
         np.host = this;
         addView(np, new LayoutParams(-1, -1));
         if (resumed) np.resume();
@@ -1184,6 +1231,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     private final List<View> under = new ArrayList<>(); // hidden while Now Playing covers them
 
     private void closeNowPlaying() {
+        npBack = null;
         if (np == null) return;
         for (View v : under) if (v.getVisibility() == INVISIBLE) v.setVisibility(VISIBLE); // one that was switched meanwhile keeps its new state
         under.clear();
@@ -1366,8 +1414,8 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
                 case KeyEvent.KEYCODE_MEDIA_PAUSE: if (down) ap.pause(); return true;
                 case KeyEvent.KEYCODE_MEDIA_NEXT: if (down) ap.next(); return true;
                 case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (down) ap.prev(); return true;
-                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) ap.skipBy(ap.current().isBook() ? ap.fwdSec * 1000L : 10_000); return true;
-                case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) ap.skipBy(ap.current().isBook() ? -ap.backSec * 1000L : -10_000); return true;
+                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) ap.skipBy(ap.current().isBook() || ap.current().isPodcast() ? ap.bookSec() * 1000L : 10_000); return true;
+                case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) ap.skipBy(ap.current().isBook() || ap.current().isPodcast() ? -ap.bookSec() * 1000L : -10_000); return true;
                 default:
             }
         }

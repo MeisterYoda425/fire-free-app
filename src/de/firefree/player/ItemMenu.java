@@ -26,10 +26,10 @@ final class ItemMenu {
         }).first());
         if (!set) {
             final boolean later = Browse.isLater(jf, tid);
-            rows.add(new Overlays.Row(later ? "Aus „Später ansehen“ entfernen" : "Später ansehen", null,
-                    () -> bg(act, () -> Browse.setLater(jf, tid, !later), later ? "Entfernt" : "Zu „Später ansehen“ hinzugefügt", changed)));
+            rows.add(new Overlays.Row(later ? "Von der Merkliste nehmen" : "Merken", null,
+                    () -> bg(act, () -> Browse.setLater(jf, tid, !later), later ? "Entfernt" : "Zur Merkliste hinzugefügt", changed)));
             rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null,
-                    () -> bg(act, () -> { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; }, it.isPlayed ? "Als ungesehen markiert" : "Als gesehen markiert", changed)));
+                    () -> Overlays.all(act, nav, it, !it.isPlayed, () -> bg(act, () -> { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; }, it.isPlayed ? "Als ungesehen markiert" : "Als gesehen markiert", changed))));
             rows.add(new Overlays.Row(it.isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null,
                     () -> bg(act, () -> { jf.setFavorite(tid, !it.isFav); it.isFav = !it.isFav; }, it.isFav ? "Aus Favoriten entfernt" : "Zu Favoriten hinzugefügt", changed)));
         }

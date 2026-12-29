@@ -216,7 +216,7 @@ final class FreeMusic {
             a.runOnUiThread(() -> {
                 if (a.isDestroyed()) return;
                 List<Overlays.Row> rows = new ArrayList<>();
-                if (h != item) rows.add(new Overlays.Row("Diesen Song laden", h.optString("mb") + " MB", () -> target(a, jf, h, show)));
+                if (h != item) rows.add(new Overlays.Row("Dieses Lied laden", h.optString("mb") + " MB", () -> target(a, jf, h, show)));
                 rows.add(new Overlays.Row("Konzert".equals(item.optString("art")) ? "Ganzes Konzert laden" : "Ganzes Album laden", l.size() + " Titel", () -> target(a, jf, item, show)));
                 rows.add(Overlays.Row.head("Einzelne Titel"));
                 for (JSONObject t : l) rows.add(new Overlays.Row(t.optString("titel"), t.optString("dauer"), () -> target(a, jf, t, show)));

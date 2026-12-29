@@ -33,7 +33,9 @@ final class Dim {
     static final int R_CARD = 10, R_PANEL = 14;
 
     // type (dp as text size)
-    static final int T_PAGE = 30, T_ROW = 20, T_BODY = 14, T_META = 13, T_CAPTION = 12, T_TAB = 14;
+    static final int T_PAGE = 30, T_ROW = 20, T_BODY = 14, T_META = 13, T_CAPTION = 13, T_TAG = 12, T_TAB = 14; // T_TAG: text inside small boxes (age rating, badges)
+    /** Quiet second lines on the TV: lighter than Ui.INK3 of the phone, readable from the sofa (6:1 on a card). */
+    static final int INK3 = 0xFF9A9AA4;
 
     // focus
     static final float FOCUS_SCALE = 1.05f;
@@ -62,7 +64,7 @@ final class Dim {
     /** Mini player height, and the room a music page keeps free at its bottom so the last row clears it. */
     static final int MINI_H = 56, MINI_CLEAR = MINI_H + S1 + S4;
     /** Title and artist line under a square card. */
-    static final int CAPTION_H = 42;
+    static final int CAPTION_H = 44;
     /** Cover on "Läuft gerade"; big outlined rank number of the Top 10 row; letter strip (A-Z) width; popup menu max height. */
     static final int NOW_COVER = 240, RANK_TEXT = 176, AZ_W = 24, MENU_MAX_H = 300;
     /** Player OSD: shade heights, side panel and its list height, time label widths, timeline bar height, volume slider (1 dp per percent). */

@@ -15,30 +15,37 @@ import org.json.JSONObject;
 final class Browse {
     private Browse() {}
 
-    static final String LATER = "later", NEW_EPS = "newEps";
+    static final String LATER = "later", NEW_EPS = "newEps", STALE = "stale";
 
     /** A home row with too little in it is hidden (one lone card looks broken); the personal rows show even a single item. */
-    static boolean sparse(String key, int n) { return n == 0 || n < 3 && !("resume".equals(key) || LATER.equals(key) || "fav".equals(key)); }
+    static boolean sparse(String key, int n) { return n == 0 || n < 3 && !("resume".equals(key) || LATER.equals(key) || STALE.equals(key) || "fav".equals(key)); }
 
     /** True for the keys fetch() serves. */
-    static boolean isExtra(String key) { return LATER.equals(key) || NEW_EPS.equals(key); }
+    static boolean isExtra(String key) { return LATER.equals(key) || NEW_EPS.equals(key) || STALE.equals(key); }
 
     /** Row JSON of an extra key (also written to the row cache so cachedRow() works), or null for any other key. */
     static String fetch(Jf jf, String key) throws Exception {
         String json;
+        if (STALE.equals(key)) return PhoneNextUp.stale(jf);
         if (LATER.equals(key)) {
             json = jf.http("GET", "/Items?userId=" + jf.user() + "&Filters=Likes&IncludeItemTypes=Movie,Series&Recursive=true&SortBy=DateCreated&SortOrder=Descending&Limit=30" + Jf.FIELDS, null);
         } else if (NEW_EPS.equals(key)) {
-            json = newEpisodes(jf);
+            json = newEpisodes(jf, played(jf));
         } else return null;
         try { JSONObject o = new JSONObject(json); if (o.optJSONArray("Items") != null) Jf.write(jf.cacheFile(key), json); } catch (Exception ignored) {}
         return json;
     }
 
+    static final int PLAYED = 150;
+
+    /** The episodes watched last, newest first. */
+    static JSONArray played(Jf jf) throws Exception {
+        return new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=Episode&Recursive=true&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=" + PLAYED + "&EnableImages=false", null)).optJSONArray("Items");
+    }
+
     /** Newest unwatched episode of each series the user has watched something of (newest first, one per series, at most 16). */
-    static String newEpisodes(Jf jf) throws Exception {
+    static String newEpisodes(Jf jf, JSONArray played) throws Exception {
         Set<String> started = new LinkedHashSet<>();
-        JSONArray played = new JSONObject(jf.http("GET", "/Items?userId=" + jf.user() + "&IncludeItemTypes=Episode&Recursive=true&Filters=IsPlayed&SortBy=DatePlayed&SortOrder=Descending&Limit=150&EnableImages=false", null)).optJSONArray("Items");
         for (int i = 0; played != null && i < played.length(); i++) {
             String sid = played.getJSONObject(i).optString("SeriesId");
             if (!sid.isEmpty()) started.add(sid);
@@ -65,6 +72,7 @@ final class Browse {
         String body = "{\"PlaybackPositionTicks\":0}";
         try { jf.http("POST", "/UserItems/" + id + "/UserData?userId=" + jf.user(), body); }
         catch (Exception first) { jf.http("POST", "/Users/" + jf.user() + "/Items/" + id + "/UserData", body); }
+        PhoneNextUp.changed();
     }
 
     // ---- Später ansehen

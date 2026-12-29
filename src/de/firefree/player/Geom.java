@@ -22,7 +22,18 @@ final class Geom {
         return new int[] {l ? 1 : 0, Math.max(0, (int) Math.floor(l ? left : right))};
     }
 
+    /** {left, top, right, bottom} of what can be seen of a picture with alpha (a logo with an empty border); all of it when nothing can. */
+    static int[] ink(int[] px, int w, int h) {
+        int l = w, t = h, r = 0, b = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (px[y * w + x] >>> 24 > 24) { l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); b = Math.max(b, y + 1); }
+        return r == 0 ? new int[] {0, 0, w, h} : new int[] {l, t, r, b};
+    }
+
     public static void main(String[] a) {
+        int[] px = new int[12]; // 4 x 3
+        assert java.util.Arrays.equals(ink(px, 4, 3), new int[] {0, 0, 4, 3});
+        px[5] = 0xFF000000; px[6] = 0x80FFFFFF; px[11] = 0x10FFFFFF; // the last one is only a breath
+        assert java.util.Arrays.equals(ink(px, 4, 3), new int[] {1, 1, 3, 2});
         assert pressLeft(0, 500, 110, 140) == 0;
         assert pressLeft(1000, 1030, 110, 140) == 80;
         assert pressLeft(1000, 1200, 110, 140) == 0;

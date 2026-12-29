@@ -9,7 +9,7 @@ import android.view.View;
 
 /** Small line icons (Lucide style, 24-unit grid, round caps, 1.5 dp stroke) drawn with Path/Canvas: no bitmaps. */
 final class IconView extends View {
-    static final int PEOPLE = 0, SEARCH = 1, USER = 2, PLUS = 3, INFO = 4, PLAY = 5, CHECK = 6, HEART = 7, DOTS = 8, BACK = 9, RESET = 10, CHEVRON = 11, SHUFFLE = 12, GEAR = 13, NOTE = 14, SERVER = 15, SIGNAL = 16, ALARM = 17;
+    static final int PEOPLE = 0, SEARCH = 1, USER = 2, PLUS = 3, INFO = 4, PLAY = 5, CHECK = 6, HEART = 7, DOTS = 8, BACK = 9, RESET = 10, CHEVRON = 11, SHUFFLE = 12, GEAR = 13, NOTE = 14, SERVER = 15, SIGNAL = 16, ALARM = 17, HOUSE = 18;
 
     private int kind;
     private final float iconPx;
@@ -57,6 +57,14 @@ final class IconView extends View {
                 c.drawPath(path, p);
                 path.reset();
                 path.moveTo(22, 21); path.lineTo(22, 19); path.quadTo(22, 16, 19, 15.1f);
+                c.drawPath(path, p);
+                break;
+            case HOUSE:
+                path.reset();
+                // a house with the tree of the Home Assistant logo
+                path.moveTo(12, 3); path.lineTo(20.5f, 11); path.lineTo(20.5f, 20.5f); path.lineTo(3.5f, 20.5f); path.lineTo(3.5f, 11); path.close();
+                path.moveTo(12, 20.5f); path.lineTo(12, 10); path.moveTo(12, 18.6f); path.lineTo(8.2f, 14.8f); path.moveTo(12, 16.4f); path.lineTo(15.8f, 12.6f);
+                path.addCircle(12, 9.6f, 0.8f, Path.Direction.CW); path.addCircle(8, 14.4f, 0.8f, Path.Direction.CW); path.addCircle(16, 12.4f, 0.8f, Path.Direction.CW);
                 c.drawPath(path, p);
                 break;
             case SEARCH:

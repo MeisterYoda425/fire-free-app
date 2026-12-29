@@ -39,4 +39,25 @@ final class Play {
         t.setDaemon(true);
         t.start();
     }
+
+    /** Any episode of a series, specials only when there is nothing else; the player goes on in order from there. `gone`: the page was left meanwhile. */
+    static void random(Activity a, Jf jf, String seriesId, java.util.function.BooleanSupplier gone) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastNext < 2500) return;
+        lastNext = now;
+        Handler ui = new Handler(Looper.getMainLooper());
+        Thread t = new Thread(() -> {
+            try {
+                List<Jf.Item> all = Jf.parse(jf.http("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&IsMissing=false" + Jf.FIELDS, null)), pool = new java.util.ArrayList<>();
+                for (Jf.Item e : all) if (e.season > 0) pool.add(e);
+                if (pool.isEmpty()) pool = all;
+                String id = pool.isEmpty() ? null : pool.get(new java.util.Random().nextInt(pool.size())).id;
+                ui.post(() -> { if (gone.getAsBoolean()) return; if (id != null) PlayerActivity.play(a, id, 0); else Toast.makeText(a, "Keine Folgen gefunden.", Toast.LENGTH_SHORT).show(); });
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(a, "Keine Verbindung zum Server.", Toast.LENGTH_SHORT).show());
+            }
+        }, "ff-play");
+        t.setDaemon(true);
+        t.start();
+    }
 }

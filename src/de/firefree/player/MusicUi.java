@@ -36,7 +36,7 @@ final class MusicUi {
     /** Picture tile of a card. radiusDp is Dim.R_CARD. */
     static RoundImage cover(Context c, Jf.Item it, int sizeDp, float radiusDp) {
         RoundImage r = new RoundImage(c, Ui.dp(radiusDp));
-        Img.into(r, pic(it, sizeDp));
+        if (it != null) Img.into(r, pic(it, sizeDp)); // null: the caller sets a picture from elsewhere
         return r;
     }
 
@@ -49,7 +49,7 @@ final class MusicUi {
         f.setClipChildren(false);
         f.addView(cover(c, it, sizeDp, radiusDp), new FrameLayout.LayoutParams(-1, -1));
         if (it != null && it.primaryTag == null && it.albumTag == null && it.name != null) { // no picture will come: initials instead of a blank tile
-            TextView ini = text(c, initials(it.name), Dim.T_PAGE, INK3, Ui.BOLD);
+            TextView ini = text(c, initials(it.name), Dim.T_PAGE, Dim.INK3, Ui.BOLD);
             ini.setGravity(android.view.Gravity.CENTER);
             f.addView(ini, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -75,7 +75,7 @@ final class MusicUi {
         tl.topMargin = Ui.dp(Dim.S1);
         wrap.addView(t, tl);
         if (line2 != null && !line2.isEmpty()) {
-            TextView s = text(c, line2, Dim.T_CAPTION, INK3, Ui.REGULAR);
+            TextView s = text(c, line2, Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(Ui.dp(widthDp), -2);
             sl.topMargin = Ui.dp(Dim.NUDGE);
             wrap.addView(s, sl);

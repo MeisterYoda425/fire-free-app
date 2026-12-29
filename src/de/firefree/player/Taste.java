@@ -124,7 +124,7 @@ final class Taste {
 
     // ------------------------------------------------------------------ Mix der Woche, Mix zur Tageszeit
 
-    /** kind "week" or "day": built once per week / time of day, then the same list. */
+    /** kind "week", "day" or "calm": built once per week / time of day, then the same list. */
     static List<JSONObject> mix(MusicApi api, Jf jf, String kind) throws Exception {
         boolean week = "week".equals(kind);
         int part = part();
@@ -136,7 +136,7 @@ final class Taste {
             List<JSONObject> l = byIds(api, jf, java.util.Arrays.asList(saved[1].split(",")));
             if (!l.isEmpty()) return l;
         }
-        List<JSONObject> out = week ? weekly(api, jf, stamp.hashCode()) : daytime(api, jf, part, stamp.hashCode());
+        List<JSONObject> out = week ? weekly(api, jf, stamp.hashCode()) : "calm".equals(kind) ? quiet(api, jf, stamp.hashCode()) : daytime(api, jf, part, stamp.hashCode());
         StringBuilder ids = new StringBuilder();
         for (JSONObject o : out) ids.append(ids.length() == 0 ? "" : ",").append(o.optString("Id"));
         if (ids.length() > 0) jf.prefs.edit().putString(key, stamp + "|" + ids).apply();
@@ -167,6 +167,15 @@ final class Taste {
         List<JSONObject> from = new ArrayList<>(base);
         from.addAll(songs(api, jf, "&SortBy=Random&Limit=500"));
         return pick(from, c -> ((known.contains(c.id) ? 6 : .05) + Math.pow(TasteLogic.taste(aff, c), 2)) * keep(jf, c.id), 40, 4, seed);
+    }
+
+    /** Quiet songs, the liked ones first (the launcher's "Sonntagmorgen"). */
+    private static List<JSONObject> quiet(MusicApi api, Jf jf, long seed) throws Exception {
+        List<JSONObject> base = liked(api, jf), from = new ArrayList<>(base);
+        Map<String, Double> aff = TasteLogic.affinity(cands(base));
+        from.addAll(songs(api, jf, "&SortBy=Random&Limit=800"));
+        from = JourneyLogic.calm(from, o -> JourneyLogic.energy(o.optString("Genres"), o.optInt("ProductionYear"))); // the list as text: only words in it are looked for
+        return pick(from, c -> (.05 + Math.pow(TasteLogic.taste(aff, c), 2)) * keep(jf, c.id), 40, 4, seed);
     }
 
     // ------------------------------------------------------------------ automatic playlists (rules stay on this device)

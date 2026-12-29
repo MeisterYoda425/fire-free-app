@@ -19,7 +19,7 @@ import java.util.List;
 
 /**
  * "Wecker" page of the phone (full-screen dialog, opened from the radio view: PhoneAlarm.open(activity, audioPlayer)). Time, weekdays and
- * source (Lieblingssongs / a playlist / a radio favourite); every change is stored and the system alarm is set again (AlarmReceiver).
+ * source (Lieblingslieder / a playlist / a radio favourite); every change is stored and the system alarm is set again (AlarmReceiver).
  */
 final class PhoneAlarm {
     private PhoneAlarm() {}
@@ -68,9 +68,9 @@ final class PhoneAlarm {
 
         TextView srcLbl = Ui.text(a, "Quelle", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
         col.addView(srcLbl, lp(Dim.S3, 0));
-        TextView liked = MusicUi.pill(a, "Favoriten", false), pl = MusicUi.pill(a, "Playlist", false), rad = MusicUi.pill(a, "Radio", false);
+        TextView liked = MusicUi.pill(a, "Favoriten", false), pl = MusicUi.pill(a, "Playlist", false), rad = MusicUi.pill(a, "Radio", false), dj = MusicUi.pill(a, "DJ", false);
         LinearLayout srcRow = new LinearLayout(a);
-        for (TextView t : new TextView[] {liked, pl, rad}) {
+        for (TextView t : PhoneActivity.isTv(a) ? new TextView[] {liked, pl, rad} : new TextView[] {liked, pl, rad, dj}) {
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, Ui.dp(Dim.CTRL), 1f);
             if (t != liked) l.leftMargin = Ui.dp(Dim.S1);
             t.setGravity(Gravity.CENTER);
@@ -81,7 +81,10 @@ final class PhoneAlarm {
         col.addView(srcRow, lp(Dim.S1, 0));
         TextView pick = Ui.text(a, "", Dim.T_BODY, MusicUi.INK2, Ui.REGULAR);
         col.addView(pick, lp(Dim.S1, 0));
-        TextView[] ctl = {liked, pl, rad, pick};
+        TextView place = MusicUi.pill(a, "", false); // the greeting's weather
+        place.setGravity(Gravity.CENTER);
+        col.addView(place, lp(Dim.S1, Dim.CTRL));
+        TextView[] ctl = {liked, pl, rad, pick, dj, place};
 
         Runnable r = () -> refresh(a, p, next, on, time, dv, ctl, null);
         Press.click(on, Focus.SCALE, .94f, () -> { p.edit().putBoolean("on", !p.getBoolean("on", false)).apply(); r.run(); });
@@ -92,6 +95,8 @@ final class PhoneAlarm {
                 p.getInt("h", 7), p.getInt("m", 0), true).show());
         Press.click(liked, Focus.SCALE, .94f, () -> { p.edit().putInt("src", 0).apply(); r.run(); });
         Press.click(pl, Focus.SCALE, .94f, () -> pickPlaylist(a, ap, p, r));
+        Press.click(dj, Focus.SCALE, .94f, () -> { p.edit().putInt("src", DjWake.SRC).apply(); r.run(); });
+        Press.click(place, Focus.SCALE, .94f, () -> pickPlace(a, p, r));
         Press.click(rad, Focus.SCALE, .94f, () -> {
             List<RadioLogic.Station> f = Radio.favs(a);
             if (f.isEmpty()) { Toast.makeText(a, "Noch keine Radio-Favoriten.", Toast.LENGTH_SHORT).show(); return; }
@@ -125,6 +130,31 @@ final class PhoneAlarm {
         return l;
     }
 
+    /** Where the greeting's weather comes from; an empty name leaves it out. Only the name typed here goes to Open-Meteo. */
+    private static void pickPlace(Activity a, SharedPreferences p, Runnable done) {
+        android.widget.EditText in = new android.widget.EditText(a);
+        in.setHint("Ort");
+        in.setSingleLine(true);
+        in.setText(p.getString("place", ""));
+        android.widget.FrameLayout box = new android.widget.FrameLayout(a);
+        box.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(20), 0);
+        box.addView(in);
+        new AlertDialog.Builder(a, R.style.PlayerDialog).setTitle("Wetter in der Begrüßung").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", (x, w) -> {
+            String name = in.getText().toString().trim();
+            if (name.isEmpty()) { p.edit().remove("place").apply(); DjWake.forget(a); done.run(); return; }
+            new Thread(() -> {
+                String say = null;
+                try {
+                    String[] f = DjWake.find(name);
+                    if (f == null) say = "Ort nicht gefunden.";
+                    else { p.edit().putString("place", f[0]).putString("lat", f[1]).putString("lon", f[2]).apply(); DjWake.forget(a); }
+                } catch (Exception e) { say = "Keine Verbindung zum Wetterdienst."; }
+                final String s = say;
+                a.runOnUiThread(() -> { if (s != null) Toast.makeText(a, s, Toast.LENGTH_SHORT).show(); else done.run(); });
+            }, "ff-alarm-place").start();
+        }).show();
+    }
+
     private static void pickPlaylist(Activity a, AudioPlayer ap, SharedPreferences p, Runnable done) {
         new Thread(() -> {
             try {
@@ -155,7 +185,10 @@ final class PhoneAlarm {
         if (ctl == null) return;
         int src = p.getInt("src", 0);
         for (int i = 0; i < 3; i++) MusicUi.style(ctl[i], i == src);
-        ctl[3].setText(src == 1 ? p.getString("plName", "Keine Playlist gewählt") : src == 2 ? sName(p) : "Deine Lieblingssongs, gemischt");
+        MusicUi.style(ctl[4], src == DjWake.SRC);
+        ctl[5].setVisibility(src == DjWake.SRC ? View.VISIBLE : View.GONE);
+        ctl[5].setText(p.getString("place", "").isEmpty() ? "Wetter: Ort wählen" : "Wetter: " + p.getString("place", ""));
+        ctl[3].setText(src == DjWake.SRC ? "Kurze Begrüßung, dann Lieblingslieder, erst ruhig, dann munterer" : src == 1 ? p.getString("plName", "Keine Playlist gewählt") : src == 2 ? sName(p) : "Deine Lieblingslieder, gemischt");
     }
 
     private static String sName(SharedPreferences p) {

@@ -45,6 +45,7 @@ final class Trickplay {
     private int decTile = -1;
     private volatile int want = -1, gen, nearSheet = -1;
     private volatile boolean closed;
+    volatile boolean room = true; // false: prefetch() waits, the film needs the line (a wanted picture is still fetched at once)
 
     Trickplay(Playback pb, String itemId, String sourceId, Playback.Trick t) { this(null, pb, itemId, sourceId, t); }
 
@@ -110,6 +111,7 @@ final class Trickplay {
                 for (int s : ImgLogic.sheetOrder(cur, sheets)) {
                     if (closed || g != gen) return; // a newer prefetch took over
                     if (!have[s] && local(s) == null) {
+                        while (!room) { if (closed || g != gen) return; try { Thread.sleep(250); } catch (InterruptedException e) { return; } }
                         if (Math.abs(s - cur) > near) try { Thread.sleep(300); } catch (InterruptedException e) { return; }
                         try { sheet(s); } catch (Throwable e) { Log.w(PlayerActivity.TAG, "trickplay prefetch: " + e.getMessage()); }
                     }

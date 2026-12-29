@@ -58,9 +58,12 @@ final class SearchView extends Screen implements Zoner.Host {
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), fieldZone = new Zoner.Zone("field"), listZone = new Zoner.Zone("list");
     private final Zoner.Zone chipZone = new Zoner.Zone("chips"); // recent searches / result filter (a row between the field and the list)
     private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Personen", "Musik", "Neu", "Berater"};
-    private static final String[] MUSIC = {"MusicArtist", "MusicAlbum", "Audio", "Playlist"}, MUSIC_HEAD = {"Künstler", "Alben", "Songs", "Playlists"};
+    private static final String[] MUSIC = {"MusicArtist", "MusicAlbum", "Audio", "Playlist"};
     private static final int[] MAX = {4, 8, 30, 6};
-    private final Zoner.Zone musicZone = new Zoner.Zone("music").cols(1); // the music under the films in "Alle"
+    private final Zoner.Zone musicZone = new Zoner.Zone("music").cols(1); // the songs under the tiles
+    private final List<Zoner.Zone> rowZones = new ArrayList<>(); // rows of tiles; tag = the FocusRow
+    private final java.util.Map<View, String> ids = new java.util.HashMap<>(); // what a focusable result shows
+    private String shownSig;
     private final Zoner.Zone askZone = new Zoner.Zone("advisor"); // its own row above the recent searches
     private Zoner.Zone into = listZone; // zone the next line() belongs to
     private int filter;
@@ -100,7 +103,7 @@ final class SearchView extends Screen implements Zoner.Host {
 
         input = new EditText(a);
         input.setHint("Filme, Serien, Musik");
-        input.setHintTextColor(Ui.INK3);
+        input.setHintTextColor(Dim.INK3);
         input.setTextColor(Ui.TEXT);
         input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(Dim.T_BODY));
         input.setSingleLine(true);
@@ -131,7 +134,7 @@ final class SearchView extends Screen implements Zoner.Host {
         addView(header, new LayoutParams(-1, Ui.dp(Dim.HEADER), Gravity.TOP));
         header.bind(headerZone.v);
         page.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
-        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && filter != 6 && input.length() > 0 && (input.isFocused() || listZone.v.isEmpty())) query(); })); // never rebuild the list under the focus
+        SearchIndex.Net.ensure(jf, () -> ui.post(() -> { if (!destroyed && filter != 6 && input.length() > 0 && (input.isFocused() || !inResults(null))) query(); })); // never rebuild the list under the focus
         showGenres();
     }
 
@@ -160,21 +163,35 @@ final class SearchView extends Screen implements Zoner.Host {
     private void query() {
         String term = input.getText().toString().trim();
         final int g = ++run;
-        if (filter == 6) filter = 0; // the advisor answers one wish; typing goes back to the normal search
+        if (filter == 6) { filter = 0; shownSig = null; } // the advisor answers one wish; typing goes back to the normal search
+        shownTerm = "";
         if (term.isEmpty()) { showGenres(); return; }
+        askScenes(term, g);
         io.execute(() -> {
             List<Jf.Item> items = new ArrayList<>();
             List<org.json.JSONObject> people = new ArrayList<>();
             boolean off = false;
+            java.util.concurrent.Future<org.json.JSONArray> who = Jf.beside(() -> new org.json.JSONObject(jf.http("GET", "/Persons?userId=" + jf.user() + "&searchTerm=" + java.net.URLEncoder.encode(term, "UTF-8") + "&Limit=14", null)).optJSONArray("Items"));
+            java.util.concurrent.Future<org.json.JSONArray> words = term.length() < 3 ? null : Jf.beside(() -> SearchIndex.Net.lyrics(jf, term)); // a section only when the server knows /lyrics/search
+            List<org.json.JSONObject> late = new ArrayList<>();
+            SearchIndex.Net.await(1500);
             try {
-                items = Jf.parse(jf.search(term, false));
+                boolean own = SearchIndex.Net.CUR != null;
+                String raw = jf.search(term, !own);
+                items = Jf.parse(raw);
+                if (!own) { // no index yet: the server's own music hits, at once with the films
+                    org.json.JSONArray a = new org.json.JSONObject(raw).optJSONArray("Items");
+                    for (int i = 0; a != null && i < a.length(); i++) if (java.util.Arrays.asList(MUSIC).contains(a.getJSONObject(i).optString("Type"))) late.add(a.getJSONObject(i));
+                    items.removeIf(it -> java.util.Arrays.asList(MUSIC).contains(it.type));
+                }
                 try {
-                    org.json.JSONArray ps = new org.json.JSONObject(jf.http("GET", "/Persons?userId=" + jf.user() + "&searchTerm=" + java.net.URLEncoder.encode(term, "UTF-8") + "&Limit=14", null)).optJSONArray("Items");
+                    org.json.JSONArray ps = who.get();
                     for (int i = 0; ps != null && i < ps.length(); i++) people.add(ps.getJSONObject(i));
                 } catch (Exception ignored) {}
             } catch (Exception e) { off = true; } // any failure shows "Keine Verbindung", never a blank page (TV-47)
-            List<org.json.JSONObject> songs = musicHits(term, off), lyr = new ArrayList<>();
-            org.json.JSONArray hits = off || term.length() < 3 ? null : SearchIndex.Net.lyrics(jf, term); // a section only when the server knows /lyrics/search
+            List<org.json.JSONObject> songs = late.isEmpty() ? musicHits(term, off) : late, lyr = new ArrayList<>();
+            org.json.JSONArray hits = null;
+            if (!off && words != null) try { hits = words.get(); } catch (Exception ignored) {}
             SearchIndex ix = SearchIndex.Net.CUR;
             for (int i = 0; hits != null && ix != null && i < hits.length() && lyr.size() < 10; i++) {
                 org.json.JSONObject h = hits.optJSONObject(i);
@@ -183,14 +200,74 @@ final class SearchView extends Screen implements Zoner.Host {
             }
             final List<Jf.Item> fi = items;
             final boolean fo = off;
-            ui.post(() -> { if (g == run && !destroyed) { lastItems = fi; lastPeople = people; lastSongs = songs; lastLyr = lyr; offline = fo; showResults(fi); } });
+            StringBuilder sig = new StringBuilder(term).append(fo);
+            for (Jf.Item it : fi) sig.append(it.id);
+            for (List<org.json.JSONObject> l : java.util.Arrays.asList(songs, people, lyr)) for (org.json.JSONObject o : l) sig.append(o.optString("Id", o.optString("title")));
+            ui.post(() -> {
+                if (g != run || destroyed) return;
+                shownTerm = term;
+                if (sig.toString().equals(shownSig)) return; // the same hits again: nothing moves
+                shownSig = sig.toString();
+                lastItems = fi; lastPeople = people; lastSongs = songs; lastLyr = lyr; offline = fo;
+                showResults(fi);
+            });
         });
     }
 
+    private Scenes scenes; // of one term; null = none or not asked yet
+    private String said = ""; // the term being asked
+
+    /** In a thread of its own: nothing waits for it. The row comes last, so nothing that is already there moves. */
+    private void askScenes(String term, int g) {
+        if (!Scenes.asks(term) || term.equals(said) || scenes != null && scenes.term.equals(term)) return;
+        said = term;
+        Thread t = new Thread(() -> {
+            android.os.SystemClock.sleep(250);
+            Scenes s = g == run ? Scenes.find(jf, term) : null;
+            ui.post(() -> {
+                if (term.equals(said)) said = "";
+                if (s == null || destroyed || !term.equals(input.getText().toString().trim())) return;
+                scenes = s;
+                if (term.equals(shownTerm) && filter <= 2) { drawScenes(); windowSoon(); }
+            });
+        }, "ff-scenes");
+        t.setDaemon(true);
+        t.start();
+    }
+    private String shownTerm = ""; // the answer on screen belongs to it
+    private Zoner.Zone sceneZone;
+
+    private void drawScenes() {
+        if (scenes == null || filter > 2 || !scenes.term.equals(input.getText().toString().trim())) return;
+        List<Scenes.Hit> l = scenes.of(filter);
+        scenes.correct(box, !l.isEmpty());
+        if (l.isEmpty()) return;
+        FocusRow fr = new FocusRow(act, Ui.dp(MARGIN), Ui.dp(MARGIN));
+        fr.onMove = this::windowSoon;
+        sceneZone = new Zoner.Zone(fr);
+        for (Scenes.Hit h : l) {
+            Cards.C c = Cards.landscape(act, h.item, Jf.still(h.item, Ui.dp(Dim.WIDE_W)), Dim.WIDE_W, Dim.WIDE_H, h.title(), h.quote(), 0);
+            pics.add(c.pic);
+            c.focus.setContentDescription(h.title() + ", " + h.quote());
+            Press.click(c.focus, Focus.SCALE, .94f, () -> { remember(); ThemeMusic.watch(act, h.item.id, h.startMs * PlayerLogic.TICKS_PER_MS); });
+            ids.put(c.focus, "scene" + h.item.id + h.startMs);
+            c.wrap.setTag(c.focus);
+            add(fr, sceneZone, headed(sceneZone.v.isEmpty() ? "Szenen" : "", c.wrap));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.leftMargin = lp.rightMargin = -Ui.dp(MARGIN);
+        lp.topMargin = Ui.dp(Dim.U20);
+        box.addView(fr, lp);
+        if (scenes.partial) box.addView(Ui.text(act, Scenes.PARTIAL, Dim.T_CAPTION, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+    }
+
     private void reset() {
+        sceneZone = null;
         box.removeAllViews();
         listZone.v.clear();
         musicZone.v.clear();
+        rowZones.clear();
+        ids.clear();
         into = listZone;
         chipZone.v.clear();
         chipZone.last = 0;
@@ -289,6 +366,7 @@ final class SearchView extends Screen implements Zoner.Host {
 
     /** Empty field: the advisor, then genre tiles, 5 per line. */
     private void showGenres() {
+        shownSig = null;
         reset();
         chips(java.util.Arrays.asList("Film-Berater"), -1, i -> askAdvisor());
         askZone.v.add(chipZone.v.remove(0));
@@ -304,7 +382,7 @@ final class SearchView extends Screen implements Zoner.Host {
         listZone.cols(5);
         final int gen = run; // two quick clears would otherwise add the tiles twice
         io.execute(() -> {
-            List<String> gs = jf.genres(true);
+            List<String> gs = ShowLogic.menu(jf.genres(true));
             ui.post(() -> {
                 if (destroyed || gen != run || !input.getText().toString().trim().isEmpty()) return;
                 LinearLayout line = null;
@@ -353,18 +431,43 @@ final class SearchView extends Screen implements Zoner.Host {
         });
     }
 
+    /** Is v (null = any view) a result? */
+    private boolean inResults(View v) {
+        for (Zoner.Zone z : zones()) if (z == listZone || z == musicZone || z.tag instanceof FocusRow) if (v == null ? !z.v.isEmpty() : z.v.contains(v)) return true;
+        return false;
+    }
+
+    /** BACK on a result goes to the search field first. */
+    boolean backToField() {
+        if (!inResults(act.getCurrentFocus())) return false;
+        page.glideTo(0);
+        input.requestFocus();
+        return true;
+    }
+
+    /** New hits keep the focus on the same title. */
     private void showResults(List<Jf.Item> all) {
+        View f = act.getCurrentFocus();
+        String had = ids.get(f);
+        boolean in = inResults(f);
+        fillResults(all);
+        drawScenes();
+        if (!in) return;
+        for (java.util.Map.Entry<View, String> e : ids.entrySet()) if (e.getValue().equals(had)) { e.getKey().requestFocus(); return; }
+        input.requestFocus();
+    }
+
+    private void fillResults(List<Jf.Item> all) {
         boolean inChips = chipZone.v.contains(act.getCurrentFocus()); // the chip row is rebuilt: the focus must stay on it
         reset();
         listZone.cols(Dim.cols(Dim.POSTER_W));
         chips(java.util.Arrays.asList(FILTERS), filter, i -> { if (i == 6) { advise(input.getText().toString().trim()); return; } filter = i; showResults(lastItems); });
         if (inChips && filter < chipZone.v.size()) { chipZone.last = filter; chipZone.v.get(filter).requestFocus(); }
         if (filter == 3) { showPeople(); return; }
-        if (filter == 4) { showMusic(); return; }
         if (filter == 5) { showFree(); return; }
+        if (filter == 0 || filter == 4) { showTiles(filter == 0 ? all : new ArrayList<>()); return; }
         List<Jf.Item> items = new ArrayList<>();
-        for (Jf.Item it : all) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
-        if (items.isEmpty() && filter == 0) { showMusic(); return; } // only songs fit: show them right away
+        for (Jf.Item it : all) if (filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
         if (items.isEmpty()) {
             TextView t = Ui.text(act, "Keine Treffer.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
             box.addView(t, new LinearLayout.LayoutParams(-2, -2));
@@ -385,38 +488,149 @@ final class SearchView extends Screen implements Zoner.Host {
             Press.click(c.focus, Focus.SCALE, .94f, () -> { remember(); nav.openDetail(it.id); });
             line.addView(c.wrap);
             listZone.v.add(c.focus);
+            ids.put(c.focus, it.id);
             pics.add(c.pic);
         }
-        if (filter == 0 && !(lastSongs.isEmpty() && lastLyr.isEmpty())) { into = musicZone; showMusic(); }
         windowSoon();
     }
 
-    /** Filter "Musik": songs (fuzzy, local index; downloaded ones offline) and "Songtexte"; OK plays. One row per line. */
-    private void showMusic() {
-        into.cols(1);
-        if (lastSongs.isEmpty() && lastLyr.isEmpty()) {
-            box.addView(Ui.text(act, "Keine Treffer.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
-            return;
+    /** Filters "Alle" and "Musik": the best hit large on the left, the other titles beside it and in rows below, each kind with its heading; then the songs as a list. */
+    private void showTiles(List<Jf.Item> films) {
+        List<Jf.Item> all = new ArrayList<>(films);
+        java.util.Map<String, org.json.JSONObject> raw = new java.util.HashMap<>();
+        for (org.json.JSONObject o : lastSongs) {
+            Jf.Item it = Jf.item(o);
+            if (it.type.isEmpty()) it.type = "Audio";
+            raw.put(it.id, o);
+            all.add(it);
         }
-        for (int t = 0; t < MUSIC.length; t++) {
-            boolean head = false;
-            for (org.json.JSONObject o : lastSongs) {
-                if (!MUSIC[t].equals(o.optString("Type", "Audio"))) continue;
-                if (!head) {
-                    head = true;
-                    LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
-                    hl.topMargin = into.v.isEmpty() && into == listZone ? 0 : Ui.dp(Dim.U20);
-                    box.addView(Ui.text(act, offline ? "Heruntergeladen" : MUSIC_HEAD[t], Dim.T_ROW, Ui.TEXT, Ui.BOLD), hl);
-                }
-                if (t == 2) {
-                    AudioPlayer.Track tr = AudioPlayer.Track.of(o);
-                    musicRow(tr, tr.title, tr.artist.isEmpty() ? tr.album : tr.album.isEmpty() ? tr.artist : tr.artist + " \u00b7 " + tr.album);
-                    continue;
-                }
-                final int kind = t == 0 ? AlbumView.ARTIST : t == 1 ? AlbumView.ALBUM : AlbumView.PLAYLIST;
-                line(Jf.item(o), o.optString("Name"), t == 1 ? o.optString("AlbumArtist") : t == 0 ? "Künstler" : "Playlist", () -> { remember(); ((MainActivity) act).openMusic(kind, o); });
+        List<String> types = new ArrayList<>(), names = new ArrayList<>();
+        for (Jf.Item it : all) { types.add(it.type); names.add(it.name); }
+        int b = filter == 0 ? ShowLogic.best(types, names, input.getText().toString()) : -1;
+        View best = b < 0 ? null : bestCard(all.get(b), raw.get(all.get(b).id));
+        String bestId = b < 0 ? null : all.get(b).id;
+        List<List<View>> groups = new ArrayList<>();
+        List<Integer> widths = new ArrayList<>();
+        int gap = Ui.dp(Dim.GAP), room = Ui.dp(Ui.W - 2 * MARGIN);
+        for (int k = 0; k < ShowLogic.TILES.length; k++) {
+            List<View> g = new ArrayList<>();
+            int w = -gap;
+            for (Jf.Item it : all) if (it.type.equals(ShowLogic.TILES[k]) && !it.id.equals(bestId)) {
+                View tile = tile(it, raw.get(it.id));
+                g.add(headed(g.isEmpty() ? ShowLogic.HEADS[k] : "", tile));
+                w += tile.getLayoutParams().width + gap;
             }
+            if (!g.isEmpty()) { groups.add(g); widths.add(w); }
         }
+        int[] ws = new int[widths.size()];
+        for (int i = 0; i < ws.length; i++) ws[i] = widths.get(i);
+        int[] at = ShowLogic.rows(best == null ? 0 : best.getLayoutParams().width, ws, gap, room);
+        int n = best == null ? 0 : 1;
+        for (int r : at) n = Math.max(n, r + 1);
+        for (int r = 0; r < n; r++) {
+            FocusRow fr = new FocusRow(act, Ui.dp(MARGIN), Ui.dp(MARGIN));
+            fr.onMove = this::windowSoon;
+            Zoner.Zone z = new Zoner.Zone(fr);
+            if (r == 0 && best != null) add(fr, z, headed("Bester Treffer", best));
+            for (int i = 0; i < at.length; i++) if (at[i] == r) for (View v : groups.get(i)) add(fr, z, v);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.leftMargin = lp.rightMargin = -Ui.dp(MARGIN); // the row runs to the screen edges
+            box.addView(fr, lp);
+            rowZones.add(z);
+        }
+        showSongs(bestId, n == 0);
+        windowSoon();
+    }
+
+    /** Puts a headed tile into the row; its last child holds the focusable view as its tag. */
+    private void add(FocusRow fr, Zoner.Zone z, View headed) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(Dim.GAP);
+        fr.items.addView(headed, lp);
+        z.v.add((View) ((LinearLayout) headed).getChildAt(1).getTag());
+    }
+
+    /** A tile under a heading (the first of its kind) or under the same empty space, so all pictures of a row start at one height. */
+    private View headed(String title, View tile) {
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+        TextView h = Ui.text(act, title, Dim.T_ROW, Ui.TEXT, Ui.BOLD);
+        h.setSingleLine(true);
+        col.addView(h, new LinearLayout.LayoutParams(-2, Ui.dp(Dim.S4 - Dim.S2)));
+        col.addView(tile);
+        return col;
+    }
+
+    /** Tile as on the other pages: poster, wide episode, round artist, square album or playlist. Its tag is the focusable view. */
+    private View tile(Jf.Item it, org.json.JSONObject o) {
+        View wrap, foc;
+        if (o != null) {
+            boolean ar = "MusicArtist".equals(it.type);
+            Dpad.Cell c = MusicUi.card(act, it, Dim.SQUARE, ar ? Dim.SQUARE / 2f : Dim.R_CARD, it.name, "MusicAlbum".equals(it.type) ? it.artist : null);
+            wrap = c.wrap;
+            foc = c.foc;
+            wrap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(Dim.SQUARE), -2));
+            Windowing.collect(wrap, pics);
+        } else {
+            Cards.C c = it.isEpisode() ? Cards.landscape(act, it, Jf.still(it, Ui.dp(Dim.WIDE_W)), Dim.WIDE_W, Dim.WIDE_H, it.name, (it.series == null ? "" : it.series + " · ") + it.episodeLabel(" · "), 0)
+                    : Cards.poster(act, it, Dim.POSTER_W, Dim.POSTER_H, 2, true, 0);
+            wrap = c.wrap;
+            foc = c.focus;
+            pics.add(c.pic);
+        }
+        Press.click(foc, Focus.SCALE, .94f, () -> open(it, o));
+        ids.put(foc, it.id);
+        wrap.setTag(foc);
+        return wrap;
+    }
+
+    private void open(Jf.Item it, org.json.JSONObject o) {
+        if ("Audio".equals(it.type)) { play(AudioPlayer.Track.of(o)); return; }
+        remember();
+        if (o == null) nav.openDetail(it.id);
+        else ((MainActivity) act).openMusic("MusicArtist".equals(it.type) ? AlbumView.ARTIST : "MusicAlbum".equals(it.type) ? AlbumView.ALBUM : AlbumView.PLAYLIST, o);
+    }
+
+    /** The best hit: picture as high as a poster, name and kind beside it. */
+    private View bestCard(Jf.Item it, org.json.JSONObject o) {
+        LinearLayout r = new LinearLayout(act), text = new LinearLayout(act);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        text.setOrientation(LinearLayout.VERTICAL);
+        int h = Ui.dp(Dim.POSTER_H), w = o != null ? h : it.isEpisode() ? h * 16 / 9 : Ui.dp(Dim.POSTER_W), tw = Ui.dp(Dim.PANEL_W - Dim.S4);
+        RoundImage pic = new RoundImage(act, "MusicArtist".equals(it.type) ? h / 2f : Ui.dp(Dim.R_CARD));
+        Img.into(pic, it.isEpisode() ? Jf.still(it, w) : MusicUi.pic(it, Dim.POSTER_H));
+        pics.add(pic);
+        r.addView(pic, new LinearLayout.LayoutParams(w, h));
+        TextView n = Ui.text(act, it.name, Dim.T_EPISODE, Ui.TEXT, Ui.BOLD);
+        n.setMaxLines(3);
+        String more = "Audio".equals(it.type) ? AudioPlayer.Track.of(o).artist : it.isEpisode() ? it.series : "MusicAlbum".equals(it.type) ? it.artist : o == null && it.year > 0 ? "" + it.year : "";
+        TextView s = Ui.text(act, ShowLogic.kind(it.type) + ShowLogic.more(more), Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
+        s.setMaxLines(2);
+        for (TextView t : new TextView[] {n, s}) { t.setEllipsize(android.text.TextUtils.TruncateAt.END); text.addView(t, new LinearLayout.LayoutParams(-1, -2)); }
+        text.setPadding(Ui.dp(Dim.S2), 0, Ui.dp(Dim.S1), 0);
+        r.addView(text, new LinearLayout.LayoutParams(tw, -2));
+        Focus.make(r, Dim.R_CARD);
+        Press.click(r, Focus.SCALE, .94f, () -> open(it, o));
+        r.setLayoutParams(new LinearLayout.LayoutParams(w + tw, h));
+        ids.put(r, it.id);
+        r.setTag(r);
+        return r;
+    }
+
+    /** Songs (fuzzy, local index; downloaded ones offline) and "Songtexte", one per line; OK plays. */
+    private void showSongs(String bestId, boolean alone) {
+        into = musicZone;
+        boolean head = false;
+        for (org.json.JSONObject o : lastSongs) {
+            if (!"Audio".equals(o.optString("Type", "Audio")) || o.optString("Id").equals(bestId)) continue;
+            if (!head) box.addView(Ui.text(act, offline ? "Heruntergeladen" : "Lieder", Dim.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-2, -2));
+            head = true;
+            AudioPlayer.Track tr = AudioPlayer.Track.of(o);
+            musicRow(tr, tr.title, tr.artist.isEmpty() ? tr.album : tr.album.isEmpty() ? tr.artist : tr.artist + " \u00b7 " + tr.album);
+            ids.put(into.v.get(into.v.size() - 1), tr.it.id);
+        }
+        if (alone && !head && (lastLyr.isEmpty() || offline)) box.addView(Ui.text(act, "Keine Treffer.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         if (!lastLyr.isEmpty() && !offline) {
             TextView h = Ui.text(act, "Songtexte", Dim.T_ROW, Ui.TEXT, Ui.BOLD);
             LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
@@ -456,16 +670,18 @@ final class SearchView extends Screen implements Zoner.Host {
             if (l.isEmpty()) continue;
             LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
             hl.topMargin = Ui.dp(Dim.U20);
-            box.addView(Ui.text(act, k == 0 ? "Songs" : "Alben und Konzerte", Dim.T_ROW, Ui.TEXT, Ui.BOLD), hl);
+            box.addView(Ui.text(act, k == 0 ? "Lieder" : "Alben und Konzerte", Dim.T_ROW, Ui.TEXT, Ui.BOLD), hl);
             for (org.json.JSONObject h : l) line(FreeMusic.row(act, h, Dim.T_BODY, Dim.T_CAPTION), () -> FreeMusic.open(act, jf, h, show));
         }
     }
 
     private void musicRow(AudioPlayer.Track t, String title, String sub) {
-        line(t.it, title, sub, () -> {
-            remember();
-            SearchIndex.Net.full(act, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); AudioPlayer.get(act, jf).playList(one, 0, false); });
-        });
+        line(t.it, title, sub, () -> play(t));
+    }
+
+    private void play(AudioPlayer.Track t) {
+        remember();
+        SearchIndex.Net.full(act, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); AudioPlayer.get(act, jf).playList(one, 0, false); });
     }
 
     /** With the cover of the song, album or artist in front. */
@@ -498,8 +714,8 @@ final class SearchView extends Screen implements Zoner.Host {
 
     private void line(LinearLayout r, Runnable ok) {
         r.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U8), Ui.dp(Dim.U14), Ui.dp(Dim.U8));
-        Focus.make(r, Dim.U8);
-        Press.click(r, Focus.SCALE, .98f, ok);
+        Focus.make(r, Dim.U8, 1f, true); // as wide as the page: grown, it would stick out
+        Press.click(r, 1f, .98f, ok);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = Ui.dp(Dim.U8);
         box.addView(r, rl);
@@ -610,16 +826,28 @@ final class SearchView extends Screen implements Zoner.Host {
         out.add(fieldZone);
         if (!askZone.v.isEmpty()) out.add(askZone);
         if (!chipZone.v.isEmpty()) out.add(chipZone);
+        out.addAll(rowZones);
         out.add(listZone);
         out.add(musicZone);
+        if (sceneZone != null) out.add(sceneZone);
         return out;
     }
 
     @Override
     public void reveal(Zoner.Zone z, int idx, boolean vertical) {
-        if (z != listZone && z != musicZone) { if (vertical) page.glideTo(0); return; }
+        boolean row = z.tag instanceof FocusRow;
+        if (z != listZone && z != musicZone && !row) { if (vertical) page.glideTo(0); return; }
         if (idx < 0) return;
         View v = z.v.get(idx), c = v;
+        if (row) { // the whole row with its headings
+            FocusRow fr = (FocusRow) z.tag;
+            View card = v;
+            while (card.getParent() != fr.items) card = (View) card.getParent();
+            fr.scrollToCard(card, Ui.dp(MARGIN));
+            if (!vertical) return;
+            if (!rowZones.isEmpty() && z == rowZones.get(0)) { page.glideTo(0); return; }
+            v = c = fr;
+        }
         int top = 0;
         while (c != page.content) { top += c.getTop(); c = (View) c.getParent(); }
         int y = page.getScrollY(), h = page.getHeight();

@@ -32,6 +32,7 @@ final class Jf {
         base = prefs.getString("server", Local.DEFAULT_SERVER);
         RatingFilter.max = prefs.getInt(RatingFilter.PREF, RatingFilter.ALL); // child mode holds from the first parse, not only after a home screen ran init()
         deviceId = "firefree-" + Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
+        Sync.watch(this);
     }
 
     /** Server address: typed in "Jellyfin verbinden", else the optional build-time default (player\app\jellyfin.local). */
@@ -144,8 +145,8 @@ final class Jf {
     String rowPath(String key) {
         String u = "userId=" + user();
         switch (key) {
-            case "resume": return "/UserItems/Resume?" + u + "&Limit=16&IncludeItemTypes=Movie,Episode" + FIELDS;
-            case "next":   return "/Shows/NextUp?" + u + "&Limit=16&EnableResumable=false" + FIELDS;
+            case "resume": return "/UserItems/Resume?" + u + "&Limit=60&IncludeItemTypes=Movie,Episode" + FIELDS;
+            case "next":   return "/Shows/NextUp?" + u + "&Limit=40&EnableResumable=false" + FIELDS.replace("&Fields=", "&Fields=DateCreated,");
             case "latest": return "/Items/Latest?" + u + "&Limit=20&IncludeItemTypes=Movie,Series" + FIELDS;
             case "fav":    return "/Items?" + u + "&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Recursive=true"
                                 + "&SortBy=DateCreated&SortOrder=Descending&Limit=20" + FIELDS;
@@ -297,6 +298,39 @@ final class Jf {
     String episodes(String seriesId, String seasonId) throws Exception {
         return http("GET", "/Shows/" + seriesId + "/Episodes?userId=" + user() + "&IsMissing=false&SeasonId=" + seasonId + FIELDS + "&Fields=PremiereDate", null);
     }
+    /** Aired episodes of a season that the server knows but has no file for ("Folge 7 fehlt"); `real` = the episodes that are there. Only for showing. */
+    List<Item> missingEpisodes(String seriesId, String seasonId, List<Item> real) throws Exception {
+        List<int[]> have = new ArrayList<>();
+        int season = 0;
+        for (Item e : real) if (e.season > 0) { season = e.season; have.add(new int[] {e.episode, e.episodeEnd}); }
+        List<Item> out = new ArrayList<>();
+        if (season == 0) return out;
+        // the season's children first: /Shows/../Episodes leaves missing ones out unless the user's server setting shows them
+        String tail = "&IsMissing=true&EnableImages=false&EnableUserData=false&Fields=PremiereDate";
+        JSONArray a = new JSONObject(http("GET", "/Items?userId=" + user() + "&ParentId=" + seasonId + "&IncludeItemTypes=Episode" + tail, null)).optJSONArray("Items");
+        if (a == null || a.length() == 0) a = new JSONObject(http("GET", "/Shows/" + seriesId + "/Episodes?userId=" + user() + "&SeasonId=" + seasonId + tail, null)).optJSONArray("Items");
+        for (int i = 0; a != null && i < a.length(); i++) {
+            Item m = item(a.getJSONObject(i));
+            if (!"Virtual".equals(a.getJSONObject(i).optString("LocationType")) || m.season != season) continue;
+            if (!PlayerLogic.missing(m.season, m.episode, m.premiere, System.currentTimeMillis(), have)) continue;
+            have.add(new int[] {m.episode, 0}); // listed twice by the server: shown once
+            out.add(m);
+        }
+        java.util.Collections.sort(out, (x, y) -> x.episode - y.episode);
+        return out;
+    }
+
+    /** Where a missing episode belongs in the shown list (`skip` = an episode that is not listed). */
+    static int missingAt(List<Item> shown, String skip, Item m) {
+        int at = 0, end = 0;
+        for (Item e : shown) {
+            if (e.id.equals(skip)) continue;
+            end++;
+            if (e.season == m.season && e.episode < m.episode) at = end;
+        }
+        return at;
+    }
+
     /** Local trailers and bonus videos of a title: JSON arrays of items. */
     String bonus(String id) throws Exception {
         JSONArray out = new JSONArray();
@@ -313,21 +347,42 @@ final class Jf {
         String m = on ? "POST" : "DELETE";
         try { http(m, "/" + route + "/" + id + "?userId=" + user(), null); }
         catch (Exception first) { http(m, "/Users/" + user() + "/" + old + "/" + id, null); }
+        PhoneNextUp.changed();
     }
 
     /** One page of a library grid; the answer carries TotalRecordCount. filter = "", IsUnplayed, IsPlayed or IsFavorite. */
     String library(Grid g, String filter, int start, int limit) throws Exception {
         if (g.staticJson != null) return g.staticJson;
+        return http("GET", query(g, filter, start, limit) + FIELDS, null);
+    }
+
+    /** Which letters a list sorted by title has and where each begins, counted like the pages of library(). */
+    List<int[]> letters(Grid g, String filter) throws Exception {
+        org.json.JSONArray l = new JSONObject(http("GET", query(g, filter, 0, 20000) + "&Fields=SortName&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=false", null)).getJSONArray("Items");
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < l.length(); i++) names.add(l.getJSONObject(i).optString("SortName", l.getJSONObject(i).optString("Name")));
+        return ShowLogic.letters(names);
+    }
+
+    private String query(Grid g, String filter, int start, int limit) throws Exception {
         StringBuilder q = new StringBuilder("/Items?userId=" + user() + "&IncludeItemTypes=" + g.types + "&Recursive=true&SortBy=" + g.sortBy
-                + "&SortOrder=" + (g.ascending ? "Ascending" : "Descending") + "&StartIndex=" + start + "&Limit=" + limit + FIELDS);
+                + "&SortOrder=" + (g.ascending ? "Ascending" : "Descending") + "&StartIndex=" + start + "&Limit=" + limit);
         if (g.parentId != null) q.append("&ParentId=").append(g.parentId);
         if (g.personId != null) q.append("&PersonIds=").append(g.personId);
-        if (g.genre != null) q.append("&Genres=").append(g.genre.contains("%") ? g.genre : URLEncoder.encode(g.genre, "UTF-8"));
+        if (g.genre != null) q.append("&Genres=").append(g.genre.contains("%") ? g.genre : URLEncoder.encode(g.video ? g.genre : String.join("|", ShowLogic.raw(g.genre)), "UTF-8"));
         if (g.tag != null) q.append("&Tags=").append(URLEncoder.encode(g.tag, "UTF-8"));
         if (g.search != null) q.append("&searchTerm=").append(URLEncoder.encode(g.search, "UTF-8"));
         if (g.minRating > 0) q.append("&MinCommunityRating=").append(g.minRating);
-        if (filter != null && !filter.isEmpty()) q.append("&Filters=").append(filter);
-        return http("GET", q.toString(), null);
+        String f = (filter == null ? "" : filter) + (g.resume ? (filter == null || filter.isEmpty() ? "" : ",") + "IsResumable" : "");
+        if (!f.isEmpty()) q.append("&Filters=").append(f);
+        return q.append(ShowLogic.find(g.uhd, g.decade, g.audio)).toString();
+    }
+
+    /** Runs a request beside the caller's own one; get() brings the answer or the error. */
+    static <T> java.util.concurrent.Future<T> beside(java.util.concurrent.Callable<T> c) {
+        java.util.concurrent.FutureTask<T> t = new java.util.concurrent.FutureTask<>(c);
+        new Thread(t, "ff-beside").start();
+        return t;
     }
 
     String similar(String id) throws Exception { return http("GET", "/Items/" + id + "/Similar?userId=" + user() + "&Limit=14" + FIELDS, null); }
@@ -622,7 +677,7 @@ final class Jf {
         boolean isAlbum() { return "MusicAlbum".equals(type); }
         /** Music is square art: album, artist, track. */
         boolean isSquare() { return isAlbum() || "MusicArtist".equals(type) || "Audio".equals(type); }
-        int season, episode, year;
+        int season, episode, episodeEnd, year; // episodeEnd: last number of a double episode, else 0
         long runTicks, posTicks;
         double played, stars;
         boolean isPlayed, isFav;
@@ -634,6 +689,9 @@ final class Jf {
         JSONObject blurs;
         boolean isEpisode() { return "Episode".equals(type); }
         /** "S1 E2" (sep " "), "S1 · E2" (sep " · "); specials live in season 0 and are called "Extra". */
+        /** The genres to show: the short German list for films and series, music keeps its own. */
+        List<String> shownGenres() { return "Movie".equals(type) || "Series".equals(type) || "BoxSet".equals(type) || isEpisode() ? ShowLogic.genres(genres) : genres; }
+
         String episodeLabel(String sep) { return season == 0 ? "Extra" : "S" + season + sep + "E" + episode; }
 
         /** BlurHash for an image (type + tag), or any hash of that type if the tag is unknown. */
@@ -691,6 +749,7 @@ final class Jf {
         it.stars = o.optDouble("CommunityRating", 0);
         it.season = o.optInt("ParentIndexNumber");
         it.episode = o.optInt("IndexNumber");
+        it.episodeEnd = o.optInt("IndexNumberEnd");
         it.year = o.optInt("ProductionYear");
         it.runTicks = o.optLong("RunTimeTicks");
         JSONObject ud = o.optJSONObject("UserData");

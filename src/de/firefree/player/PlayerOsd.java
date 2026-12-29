@@ -43,6 +43,7 @@ final class PlayerOsd {
     interface Host {
         void playPause();
         void seekBy(long ms);
+        int jumpSec();
         void next();
         void menu(int kind);
         void toggleFill();
@@ -184,6 +185,7 @@ final class PlayerOsd {
         btn[B_PLAY] = circle(Ico.OSD_PAUSE);
         btn[B_REW] = circle(Ico.REW);
         btn[B_FWD] = circle(Ico.FWD10);
+        if (host.jumpSec() != 10) for (int i : new int[] {B_REW, B_FWD}) btn[i].icon.setLabel(String.valueOf(host.jumpSec()));
         btn[B_NEXT] = circle(Ico.NEXT);
         btn[B_NEXT].v.setContentDescription("Nächstes");
         btn[B_EPIS] = pill(Ico.EPISODES, "Folgen");
@@ -416,6 +418,9 @@ final class PlayerOsd {
         schedule();
     }
 
+    /** TV: "down" leads straight to "Audio & Untertitel". */
+    void toAv() { show(); zone = ZONE_BAR; barSel = B_AV; refresh(); }
+
     void hide() {
         ui.removeCallbacks(hider);
         closePanel();
@@ -492,7 +497,7 @@ final class PlayerOsd {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - upAt < 1500) zone = ZONE_TOP; else upAt = now;
             }
-            else if (down) { zone = ZONE_BAR; hidePreview(); }
+            else if (down) { hidePreview(); toAv(); }
             else if (ok) { if (!host.skipIfVisible() && !host.commitScrub()) host.playPause(); }
             else return false;
         } else {
@@ -506,8 +511,8 @@ final class PlayerOsd {
 
     private void activate(int i) {
         if (i == B_PLAY) host.playPause();
-        else if (i == B_REW) host.seekBy(-10_000);
-        else if (i == B_FWD) host.seekBy(10_000);
+        else if (i == B_REW) host.seekBy(-host.jumpSec() * 1000L);
+        else if (i == B_FWD) host.seekBy(host.jumpSec() * 1000L);
         else if (i == B_NEXT) host.next();
         else if (i == B_EPIS) host.menu(EPISODES);
         else if (i == B_AV) host.menu(AV);
@@ -767,7 +772,7 @@ final class PlayerOsd {
         lt.leftMargin = Ui.dp(Dim.S1);
         l.addView(t, lt);
         if (r.small != null && !r.small.isEmpty()) {
-            TextView s = Ui.text(ctx, r.small, Dim.T_CAPTION, 0xFF8E8E96, Ui.MEDIUM);
+            TextView s = Ui.text(ctx, r.small, Dim.T_CAPTION, Dim.INK3, Ui.MEDIUM);
             LinearLayout.LayoutParams ls = new LinearLayout.LayoutParams(-2, -2);
             ls.leftMargin = Ui.dp(Dim.S1);
             l.addView(s, ls);
@@ -846,7 +851,7 @@ final class PlayerOsd {
         nm.addView(t, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams lsm = new LinearLayout.LayoutParams(-2, -2);
         lsm.topMargin = Ui.dp(Dim.NUDGE);
-        nm.addView(Ui.text(ctx, r.small == null ? "" : r.small, Dim.T_CAPTION, 0xFF8E8E96, Ui.MEDIUM), lsm);
+        nm.addView(Ui.text(ctx, r.small == null ? "" : r.small, Dim.T_CAPTION, Dim.INK3, Ui.MEDIUM), lsm);
         LinearLayout.LayoutParams ln = new LinearLayout.LayoutParams(0, -2, 1f);
         ln.leftMargin = Ui.dp(Dim.S1);
         l.addView(nm, ln);

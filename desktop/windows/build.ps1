@@ -17,7 +17,7 @@ Copy-Item (Join-Path $root 'app') $out -Recurse
 $v = [regex]::Match((Get-Content (Join-Path $root 'app\app.js') -Raw), "VERSION = '([\d.]+)'").Groups[1].Value
 $ver = Join-Path $env:TEMP 'firefree-version.cs'
 "[assembly: System.Reflection.AssemblyVersion(`"$v.0`")][assembly: System.Reflection.AssemblyTitle(`"Fire Free`")][assembly: System.Reflection.AssemblyProduct(`"Fire Free`")]" | Set-Content $ver -Encoding utf8
-& $csc -nologo -target:winexe -platform:x64 -optimize+ -utf8output "-out:$out\FireFree.exe" "-win32icon:$here\icon.ico" "-win32manifest:$here\app.manifest" ($dll | ForEach-Object { "-r:$_" }) -r:System.Windows.Forms.dll -r:System.Drawing.dll "$here\FireFree.cs" $ver
+& $csc -nologo -target:winexe -platform:x64 -optimize+ -utf8output "-out:$out\FireFree.exe" "-win32icon:$here\icon.ico" "-win32manifest:$here\app.manifest" ($dll | ForEach-Object { "-r:$_" }) -r:System.Windows.Forms.dll -r:System.Drawing.dll ("PresentationFramework", "WindowsBase", "PresentationCore" | ForEach-Object { "-r:$env:windir\Microsoft.NET\Framework64\v4.0.30319\WPF\$_.dll" }) -r:System.Xaml.dll "$here\FireFree.cs" $ver
 if ($LASTEXITCODE) { throw 'Kompilieren fehlgeschlagen.' }
 Compress-Archive $out (Join-Path $root 'dist\FireFree-Windows.zip') -Force
 $zip = Join-Path $root 'dist\FireFree-Windows.zip'

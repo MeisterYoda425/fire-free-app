@@ -8,15 +8,17 @@ const Connect = {
     if (!shell) return;
     const want = S.server && S.token ? S.server + S.token : '';
     if (want === (this.is || '')) return;
-    this.is = want;
+    this.is = want; Group.up = false; Group.alone('', true);
     shell.postMessage(want ? ['link', S.server, auth(), S.device].join('\n') : 'unlink');
   },
 
   /** A line from the shell; false if it is not for us. */
   message(m) {
     const i = m.indexOf('\n'), kind = i < 0 ? m : m.slice(0, i), rest = m.slice(i + 1);
+    if (kind === 'link' || kind === 'gone') Group.linked(kind === 'link');
+    if (kind === 'gone') return true;
     if (kind === 'link') post('/Sessions/Capabilities/Full', {PlayableMediaTypes: ['Video', 'Audio'], SupportedCommands: this.COMMANDS, SupportsMediaControl: true, SupportsPersistentIdentifier: false});
-    else if (kind === 'ws') this.run(Logic.command(rest));
+    else if (kind === 'ws') { const g = Logic.together(rest); if (g) Group.got(g); else this.run(Logic.command(rest)); }
     else if (kind === 'get') Podcasts.got(rest);
     else if (kind === 'disk') Films.free(+rest);
     else return false;
@@ -53,8 +55,8 @@ const Connect = {
   state({name, ticks}) {
     const v = Video.v;
     if (v) {
-      ({Stop: () => { v.pause(); Video.close(); }, Pause: () => v.pause(), Unpause: () => v.play().catch(() => {}), PlayPause: () => Video.toggle(), NextTrack: () => Video.playNext(), PreviousTrack: () => Video.playPrev(),
-        Seek: () => { v.currentTime = ticks / TICKS; }, Rewind: () => { v.currentTime -= 10; }, FastForward: () => { v.currentTime += 10; }})[name]();
+      ({Stop: () => { v.pause(); Video.close(); }, Pause: () => Video.pause(), Unpause: () => Video.resume(), PlayPause: () => Video.toggle(), NextTrack: () => Video.playNext(), PreviousTrack: () => Video.playPrev(),
+        Seek: () => Video.seek(ticks / TICKS), Rewind: () => Video.jump(-opt('jump')), FastForward: () => Video.jump(opt('jump'))})[name]();
     } else if (Music.t) {
       ({Stop: () => { Music.pause(); Music.report('Stopped'); Music.quiet = true; }, Pause: () => Music.pause(), Unpause: () => { if (Music.a.paused) Music.toggle(); }, PlayPause: () => Music.toggle(), NextTrack: () => Music.next(), PreviousTrack: () => Music.back(),
         Seek: () => { Music.a.currentTime = ticks / TICKS; }, Rewind: () => { Music.a.currentTime -= 10; }, FastForward: () => { Music.a.currentTime += 10; }})[name]();
@@ -87,6 +89,15 @@ const Connect = {
   },
 
   show({id}) { if (!Video.v) { Small.close(); location.hash = '#/item/' + id; } },
+};
+
+/** The buttons over the taskbar: the shell draws them, this tells it what runs ('play', 'pause' or nothing) and whether something can follow. */
+const Bar = {
+  send() {
+    if (!shell || DEVICE !== 'Windows') return;
+    const a = Video.v || Music.t && Music.a, now = ['bar', a ? a.paused ? 'pause' : 'play' : '', (Video.v ? Video.following : Music.t && !live(Music.t)) ? 1 : 0].join('\n');
+    if (now !== this.last) shell.postMessage(this.last = now);
+  },
 };
 
 // ------------------------------------------------------------------ mini player: the window shrinks and stays on top (FireFree.cs), the page shows only this

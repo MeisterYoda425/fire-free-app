@@ -15,7 +15,13 @@ async function radio(i) {
   r && r.Items.length ? Music.start(r.Items, 0) : toast('Dafür gibt es kein Radio.');
 }
 const trackActions = t => [t.Type === 'MusicVideo' && ['Video ansehen', () => { const l = Music.list.filter(x => x.Type === 'MusicVideo'), k = l.indexOf(t); if (Music.t === t) Music.pause(); Video.queue(k < 0 ? [t] : l, Math.max(0, k)); }], ['Als Nächstes abspielen', () => Music.add([t], true)], ['Zur Warteschlange hinzufügen', () => Music.add([t])], t.AlbumId && ['Zum Album', () => open({Id: t.AlbumId})],
-  ...(t.ArtistItems || []).slice(0, 4).map(a => [t.ArtistItems.length > 1 ? 'Zu ' + a.Name : 'Zum Künstler', () => open(a)]), favRow(t), ['Zur Playlist hinzufügen', () => toPlaylist([t.Id])], ['Radio starten', () => radio(t)], Offline.row([t])];
+  ...(t.ArtistItems || []).slice(0, 4).map(a => [t.ArtistItems.length > 1 ? 'Zu ' + a.Name : 'Zum Künstler', () => open(a)]), favRow(t), ['Zur Playlist hinzufügen', () => toPlaylist([t.Id])], ['Radio starten', () => radio(t)], Offline.row([t]), Admin.is && t.Type === 'Audio' && ['Angaben bearbeiten', () => Admin.details(t)]];
+/** Specials only if there is nothing else, as on the TV. */
+async function anyEpisode(id) {
+  const l = await episodes(id).catch(() => null); if (!l) return failed();
+  const real = l.filter(e => e.ParentIndexNumber > 0), pool = real.length ? real : l;
+  pool.length ? Video.play(pool[Math.floor(Math.random() * pool.length)], 0) : toast('Hier ist noch keine Folge.');
+}
 /** Menu of anything with a cover: right click on a card, or the dots on its page. */
 async function itemMenu(i) {
   const edit = await Admin.allowed() && ['Bearbeiten', () => Admin.edit(i)];
@@ -29,13 +35,14 @@ async function itemMenu(i) {
   if (!/^(Movie|Series|Episode|MusicVideo|Video|BoxSet)$/.test(i.Type)) return open(i);
   if (i.Type === 'BoxSet') return edit ? menu(i.Name, 'Sammlung', [['Öffnen', () => open(i)], edit]) : open(i);
   const seen = on => async () => { if (await change(on ? 'POST' : 'DELETE', `/UserPlayedItems/${i.Id}?userId=${S.user}`, on ? 'Als gesehen markiert' : 'Als ungesehen markiert')) route(); };
-  menu(i.SeriesName || i.Name, i.SeriesName ? sub(i) : String(i.ProductionYear || ''), [[at(i) ? 'Fortsetzen' : 'Abspielen', () => playNow(i)], at(i) > 0 && ['Von vorn', () => Video.play(i, 0)], i.Type !== 'MusicVideo' && ['Details', () => open(i.Type === 'Episode' ? {Id: i.SeriesId} : i)],
-    favRow(i), /^(Movie|Series)$/.test(i.Type) && [u.Likes ? 'Aus „Später ansehen“ entfernen' : 'Später ansehen', async () => { if (await setLater(i, !u.Likes)) route(); }], u.Played ? ['Als ungesehen markieren', seen(false)] : ['Als gesehen markieren', seen(true)],
+  menu(i.SeriesName || i.Name, i.SeriesName ? sub(i) : String(i.ProductionYear || ''), [[at(i) ? 'Fortsetzen' : 'Abspielen', () => playNow(i)], at(i) > 0 && ['Von vorn', () => Video.play(i, 0)], i.Type === 'Series' && ['Zufällige Folge', () => anyEpisode(i.Id)], i.Type !== 'MusicVideo' && ['Details', () => open(i.Type === 'Episode' ? {Id: i.SeriesId} : i)],
+    favRow(i), /^(Movie|Series)$/.test(i.Type) && [u.Likes ? 'Von der Merkliste nehmen' : 'Merken', async () => { if (await setLater(i, !u.Likes)) route(); }], u.Played ? ['Als ungesehen markieren', seen(false)] : ['Als gesehen markieren', seen(true)],
     at(i) > 0 && ['Aus Weiterschauen entfernen', async () => { if (await change('POST', `/UserItems/${i.Id}/UserData?userId=${S.user}`, 'Aus Weiterschauen entfernt', {PlaybackPositionTicks: 0})) route(); }],
-    i.Type !== 'Series' && Films.row(i), i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit && /^(Movie|Series)$/.test(i.Type) && ['Zur Sammlung hinzufügen', () => toCollection(i)], edit]);
+    i.Type === 'Series' ? Auto.row(i) : Films.row(i), i.Type !== 'Series' && ['Abspielen auf …', () => Remote.pick([i.Id], at(i))], edit && /^(Movie|Series)$/.test(i.Type) && ['Zur Sammlung hinzufügen', () => toCollection(i)],
+    edit && i.inSet && ['Aus dieser Sammlung nehmen', () => ask(`„${i.Name}“ herausnehmen?`, `Der Titel verschwindet für alle Benutzer aus „${i.inSet.Name}“. Er selbst bleibt auf dem Server.`, 'Herausnehmen', async () => { if (await change('DELETE', `/Collections/${i.inSet.Id}/Items?ids=${i.Id}`, 'Herausgenommen')) route(); }), 'bad'], edit]);
 }
-/** "Später ansehen" is Jellyfin's like, as on phone and TV. */
-const setLater = (i, on) => change(on ? 'POST' : 'DELETE', `/UserItems/${i.Id}/Rating?userId=${S.user}${on ? '&likes=true' : ''}`, on ? 'Für später gemerkt' : 'Von der Liste genommen');
+/** "Merkliste" is Jellyfin's like, as on phone and TV. */
+const setLater = (i, on) => change(on ? 'POST' : 'DELETE', `/UserItems/${i.Id}/Rating?userId=${S.user}${on ? '&likes=true' : ''}`, on ? 'Gemerkt' : 'Von der Merkliste genommen');
 
 async function toCollection(i) {
   const l = await items(`includeItemTypes=BoxSet&${byName}`).catch(() => null); if (!l) return failed();
@@ -56,12 +63,12 @@ async function trackInfo(t) {
   const l = [['Album', i.Album], ['Jahr', i.ProductionYear], ['Genre', (i.Genres || []).join(', ')], ['Dauer', Logic.time((i.RunTimeTicks || 0) / TICKS)], ['Format', a && a.Codec.toUpperCase()], ['Bitrate', a && a.BitRate && Math.round(a.BitRate / 1000) + ' kbit/s'], ['Abtastrate', a && a.SampleRate && (a.SampleRate / 1000).toString().replace('.', ',') + ' kHz' + (a.BitDepth ? ' · ' + a.BitDepth + ' Bit' : '')], ['Kanäle', a && a.Channels], ['Dateigröße', m && m.Size && (m.Size / 1048576).toFixed(1).replace('.', ',') + ' MB'], ['Wiedergaben', (i.UserData || {}).PlayCount]];
   panel(i.Name, h('div', {className: 'rows'}, ...l.filter(x => x[1]).map(([n, v]) => h('div', {className: 'set'}, h('span', {}, n), h('span', {className: 'val'}, v)))));
 }
-const sleepMenu = () => menu('Einschlaftimer', sleep.end ? 'Hält am Ende des Titels an' : sleep.min ? `Hält in ${Math.ceil((sleep.at - Date.now()) / 60000)} Min. an` : 'Hält Musik und Video an', [['Ende des Titels', () => { sleep(0); sleep.end = true; toast('Pausiert am Ende des Titels'); }], ...[15, 30, 45, 60, 90].map(m => [m + ' Minuten', () => { sleep(m); toast(`Pausiert in ${m} Minuten`); }]), (sleep.min || sleep.end) && ['Timer ausschalten', () => { sleep(0); toast('Der Timer ist aus.'); }, 'bad']]);
+const sleepMenu = () => menu('Einschlaftimer', sleep.end ? `Hält am Ende des ${sleep.end === 'album' ? 'Albums' : 'Titels'} an` : sleep.min ? `Hält in ${Math.ceil((sleep.at - Date.now()) / 60000)} Min. an` : 'Hält Musik und Video an', [['Ende des Titels', () => { sleep(0); sleep.end = true; toast('Pausiert am Ende des Titels'); }], !Video.v && Music.t && Music.t.AlbumId && ['Ende des Albums', () => { sleep(0); sleep.end = 'album'; toast('Pausiert am Ende des Albums'); }], ...[15, 30, 45, 60, 90].map(m => [m + ' Minuten', () => { sleep(m); toast(`Pausiert in ${m} Minuten`); }]), (sleep.min || sleep.end) && ['Timer ausschalten', () => { sleep(0); toast('Der Timer ist aus.'); }, 'bad']]);
 
 // ------------------------------------------------------------------ mixes (the same as on the phone, PhoneAlbum.java)
 const decade = y => ['years=' + Array.from({length: 10}, (_, k) => y + k) + '&sortBy=Random&limit=100'];
 const MIXES = [['Lieblingssongs', 'Deine Favoriten', 'filters=IsFavorite&sortBy=DateCreated&sortOrder=Descending&limit=500', '#7A3BD6', '#E07ACF'], ['Meistgehört', 'Deine Dauerbrenner', 'filters=IsPlayed&sortBy=PlayCount&sortOrder=Descending&limit=100', '#E0503A', '#F2A65A'], ['Neu hinzugefügt', 'Frisch in deiner Sammlung', 'sortBy=DateCreated&sortOrder=Descending&limit=100', '#1E8C6E', '#7ED6B5'],
-  ['Nie gehört', 'Entdecke deine eigene Musik', 'filters=IsUnplayed&sortBy=Random&limit=100', '#2B5BE0', '#8FB0F5'], ['Zufallsmix', '100 Songs, jedes Mal neu', 'sortBy=Random&limit=100', '#8A2BE0', '#E07ACF'], ['Vergessene Perlen', 'Lange nicht mehr gehört', 'filters=IsPlayed&sortBy=DatePlayed&sortOrder=Ascending&limit=100', '#5A6270', '#B8C0CC'],
+  ['Nie gehört', 'Entdecke deine eigene Musik', 'filters=IsUnplayed&sortBy=Random&limit=100', '#2B5BE0', '#8FB0F5'], ['Zufallsmix', '100 Lieder, jedes Mal neu', 'sortBy=Random&limit=100', '#8A2BE0', '#E07ACF'], ['Vergessene Perlen', 'Lange nicht mehr gehört', 'filters=IsPlayed&sortBy=DatePlayed&sortOrder=Ascending&limit=100', '#5A6270', '#B8C0CC'],
   ['60er', 'Sechziger-Mix', ...decade(1960), '#C97A1E', '#F0C36A'], ['70er', 'Siebziger-Mix', ...decade(1970), '#B5562B', '#E8A06A'], ['80er', 'Achtziger-Mix', ...decade(1980), '#D02E7A', '#6A3BD6'], ['90er', 'Neunziger-Mix', ...decade(1990), '#1E9AD0', '#7A3BD6'], ['2000er', 'Nullerjahre-Mix', ...decade(2000), '#2BB07A', '#1E6BD0'], ['2010er', 'Zehnerjahre-Mix', ...decade(2010), '#E0A82B', '#E0503A'], ['2020er', 'Das Neueste', ...decade(2020), '#00A8A8', '#8A2BE0']];
 const tile = (name, note, [a, b], run) => { const e = h('button', {className: 'tile', onclick: run}, h('b', {}, name), h('small', {}, note)); e.style.background = `linear-gradient(135deg,${a},${b})`; return e; };
 const strip = (title, list) => list.length ? h('section', {className: 'row'}, h('h2', {}, title), h('div', {className: 'scroll tiles'}, ...list)) : null;
@@ -226,8 +233,10 @@ const Remote = {
 };
 
 // ------------------------------------------------------------------ all songs: sortable columns, filters, loaded page by page
+/** The decades back to 1950. */
+const decades = () => { const now = Math.floor(new Date().getFullYear() / 10); return Array.from({length: now - 194}, (_, k) => String((now - k) * 10)).map(t => [t, t + 'er']); };
 const Songs = {
-  COLS: {Titel: ['tt', 'SortName'], Künstler: ['al', 'AlbumArtist,Album,ParentIndexNumber,IndexNumber'], Album: ['al', 'Album,ParentIndexNumber,IndexNumber'], Jahr: ['yr', 'ProductionYear'], Gehört: ['pl', 'PlayCount'], Dauer: ['time', 'Runtime'], Neu: ['', 'DateCreated']},
+  COLS: {Titel: ['tt', 'Name'], Künstler: ['al', 'AlbumArtist,Album,ParentIndexNumber,IndexNumber'], Album: ['al', 'Album,ParentIndexNumber,IndexNumber'], Jahr: ['yr', 'ProductionYear'], Gehört: ['pl', 'PlayCount'], Dauer: ['time', 'Runtime'], Neu: ['', 'DateCreated']},
   term: '', genre: '', only: '', years: '', lib: '', sort: 'Titel', down: false, // kept while the app runs
   CHOICE: ['Album', 'Jahr', 'Gehört', 'Dauer'], // the columns that can be put away
   query() {
@@ -236,7 +245,8 @@ const Songs = {
   },
 };
 async function songPage(scope) {
-  const PAGE = 200, where = () => Songs.lib && scope, genres = await api(`/MusicGenres?userId=${S.user}&${byName}`).then(r => Logic.genreGroups(r.Items), () => []);
+  const PAGE = 200, where = () => Songs.lib && scope, kinds = [['', 'Alle Genres']];
+  api(`/MusicGenres?userId=${S.user}&${byName}`).then(r => { kinds.push(...Logic.genreGroups(r.Items).map(g => [g.raw.join('|'), g.name])); genre.show(); }, () => {}); // the songs do not wait for them
   const count = h('small', {}), body = h('div', {className: 'tracks cols'}), top = h('div', {className: 'cols-head'}), end = h('div');
   let l = [], total = 0, run = 0, busy = null;
   const more = () => busy = busy || (async () => {
@@ -273,15 +283,14 @@ async function songPage(scope) {
     const b = pill('', () => menu(label, '', list.map(([v, t]) => [t, () => { Songs[key] = v; show(); start(); }, v === Songs[key] && 'ok'])));
     const show = () => { b.textContent = Songs[key] ? list.find(x => x[0] === Songs[key])?.[1] || Songs[key] : label; b.classList.toggle('on', !!Songs[key]); };
     show();
-    return b;
+    return Object.assign(b, {show});
   };
-  const whole = mix => async () => { const a = await songs((mix ? Songs.query().replace(/sortBy=[^&]*/, 'sortBy=Random') : Songs.query()) + '&limit=1000', where()).catch(() => null); if (!a || !a.length) return toast(a ? 'Keine Lieder gefunden.' : 'Der Server antwortet nicht.'); Music.start(a, 0, mix); if (!mix && a.length === 1000) Music.feed = onward(1000); };
-  const now = new Date().getFullYear(), tens = Array.from({length: Math.floor(now / 10) - 194}, (_, k) => String(Math.floor(now / 10) * 10 - k * 10));
+  const genre = pick('genre', 'Genre', kinds), whole = mix => async () => { const a = await songs((mix ? Songs.query().replace(/sortBy=[^&]*/, 'sortBy=Random') : Songs.query()) + '&limit=1000', where()).catch(() => null); if (!a || !a.length) return toast(a ? 'Keine Lieder gefunden.' : 'Der Server antwortet nicht.'); Music.start(a, 0, mix); if (!mix && a.length === 1000) Music.feed = onward(1000); };
   let wait = 0;
   hide();
   const find = h('input', {className: 'field', type: 'search', value: Songs.term, placeholder: 'In Liedern suchen', ariaLabel: 'In Liedern suchen', oninput: () => { clearTimeout(wait); wait = setTimeout(() => { Songs.term = find.value.trim(); start(); }, 300); }});
   start();
-  return [h('div', {className: 'head song-filter'}, pill('Abspielen', whole(false), true, 'play'), pill('Zufall', whole(true), null, 'shuffle'), find, count), h('div', {className: 'head'}, pick('genre', 'Genre', [['', 'Alle Genres'], ...genres.map(g => [g.raw.join('|'), g.name])]), pick('years', 'Jahrzehnt', [['', 'Alle Jahre'], ...tens.map(t => [t, t + 'er'])]),
+  return [h('div', {className: 'head song-filter'}, pill('Abspielen', whole(false), true, 'play'), pill('Zufall', whole(true), null, 'shuffle'), find, count), h('div', {className: 'head'}, genre, pick('years', 'Jahrzehnt', [['', 'Alle Jahre'], ...decades()]),
     pick('only', 'Auswahl', [['', 'Alle Lieder'], ['IsFavorite', 'Favoriten'], ['IsUnplayed', 'Noch nie gehört'], ['IsPlayed', 'Schon gehört']]), scope && pick('lib', 'Bibliothek', [['', 'Alle Lieder'], ['album', 'Nur Alben']]), pill('Zuletzt hinzugefügt', () => by('Neu', true)), pill('Nach Künstler', () => by('Künstler', false)), pill('Spalten', columns)), top, body];
 }
 

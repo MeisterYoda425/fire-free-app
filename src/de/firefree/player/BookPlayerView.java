@@ -181,8 +181,8 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         play = new Ico(a, Ico.PAUSE, Dim.ICON_CTA + 4);
         next = new Ico(a, Ico.NEXT, Dim.ICON_CTA + 2);
         fwd = new Ico(a, Ico.FWD, Dim.ICON_CTA + 6);
-        back.setLabel(String.valueOf(ap.backSec));
-        fwd.setLabel(String.valueOf(ap.fwdSec));
+        back.setLabel(String.valueOf(ap.bookSec()));
+        fwd.setLabel(String.valueOf(ap.bookSec()));
         play.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         play.setColor(0xFF000000);
         for (View v : new View[] {back, prev, play, next, fwd}) {
@@ -195,11 +195,11 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
             row.addView(cell, new LinearLayout.LayoutParams(0, -1, big ? 1.3f : 1f));
             ctl.add(v);
         }
-        Press.click(back, Focus.SCALE, .94f, () -> ap.skipBy(-ap.backSec * 1000L));
+        Press.click(back, Focus.SCALE, .94f, () -> ap.skipBy(-ap.bookSec() * 1000L));
         Press.click(prev, Focus.SCALE, .94f, ap::prev);
         Press.click(play, Focus.SCALE, .94f, ap::toggle);
         Press.click(next, Focus.SCALE, .94f, ap::next);
-        Press.click(fwd, Focus.SCALE, .94f, () -> ap.skipBy(ap.fwdSec * 1000L));
+        Press.click(fwd, Focus.SCALE, .94f, () -> ap.skipBy(ap.bookSec() * 1000L));
 
         LinearLayout orow = new LinearLayout(a);
         orow.setOrientation(LinearLayout.HORIZONTAL);
@@ -489,8 +489,8 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
             case KeyEvent.KEYCODE_MEDIA_PAUSE: if (down) ap.pause(); return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT: if (down) ap.next(); return true;
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: if (down) ap.prev(); return true;
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) ap.skipBy(ap.fwdSec * 1000L); return true;
-            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) ap.skipBy(-ap.backSec * 1000L); return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: if (down) ap.skipBy(ap.bookSec() * 1000L); return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: if (down) ap.skipBy(-ap.bookSec() * 1000L); return true;
             default:
         }
         if (!Dpad.isArrow(k)) return false;

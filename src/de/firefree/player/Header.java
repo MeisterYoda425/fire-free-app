@@ -136,6 +136,17 @@ final class Header extends FrameLayout {
         LinearLayout.LayoutParams npp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL));
         npp.rightMargin = Ui.dp(Dim.S1);
         right.addView(np, npp);
+        IconView hb = new IconView(a, IconView.HOUSE, Dim.ICON);
+        house = hb;
+        hb.setContentDescription("Zuhause");
+        hb.setBackground(Glass.circle());
+        Focus.make(hb, Dim.CTRL / 2f);
+        lit(hb, on -> hb.setColor(on ? 0xFF000000 : 0xFFFFFFFF));
+        Press.click(hb, Focus.SCALE, .94f, () -> HomeSheet.open(a, new Jf(a), false));
+        hb.setVisibility(GONE);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(Ui.dp(Dim.CTRL), Ui.dp(Dim.CTRL));
+        hp.rightMargin = Ui.dp(Dim.S1);
+        right.addView(hb, hp);
         {
             IconView b = new IconView(a, IconView.SEARCH, Dim.ICON);
             b.setBackground(Glass.circle());
@@ -176,6 +187,7 @@ final class Header extends FrameLayout {
         });
     }
 
+    private final View house; // only while the service has devices for this user
     private final LinearLayout np;
     private final android.widget.ImageView npCover;
     private final Eq eq;
@@ -205,17 +217,24 @@ final class Header extends FrameLayout {
     void bind(List<View> zone) { mirrors.add(zone); zone.clear(); zone.addAll(focusables); }
 
     private final Runnable npPoll = new Runnable() {
-        @Override public void run() { syncNp(); postDelayed(this, 1000); } // the View's own queue: h is cleared on every tab focus
+        @Override public void run() { if (isShown()) syncNp(); postDelayed(this, 1000); } // the View's own queue: h is cleared on every tab focus
     };
 
     private void syncNp() {
+        boolean home = HomeNet.on;
+        if (home != (house.getVisibility() == VISIBLE)) {
+            if (!home && house.hasFocus()) searchView.requestFocus();
+            house.setVisibility(home ? VISIBLE : GONE);
+            if (home) focusables.add(focusables.indexOf(searchView), house); else focusables.remove(house);
+            for (List<View> m : mirrors) { m.clear(); m.addAll(focusables); }
+        }
         AudioPlayer ap = AudioPlayer.peek();
         boolean has = ap != null && ap.hasTrack();
         if (has != npShown) {
             npShown = has;
             if (!has && np.hasFocus() && searchView != null) searchView.requestFocus();
             np.setVisibility(has ? VISIBLE : GONE);
-            if (has) focusables.add(focusables.indexOf(searchView), np); else focusables.remove(np);
+            if (has) focusables.add(focusables.indexOf(house.getVisibility() == VISIBLE ? house : searchView), np); else focusables.remove(np);
             for (List<View> m : mirrors) { m.clear(); m.addAll(focusables); }
         }
         if (!has) return;
@@ -226,6 +245,11 @@ final class Header extends FrameLayout {
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); npPoll.run(); }
     @Override protected void onDetachedFromWindow() { removeCallbacks(npPoll); super.onDetachedFromWindow(); }
+
+    @Override public void onVisibilityAggregated(boolean v) { super.onVisibilityAggregated(v); if (v) syncNp(); }
+
+    /** Focus on tab i. */
+    void focusTab(int i) { if (i >= 0 && i < tabs.size()) tabs.get(i).requestFocus(); }
 
     /** Index in `focusables` of the tab `i`. */
     int tabView(int i) { return i < 0 || i >= tabs.size() ? focusables.indexOf(tabs.get(0)) : focusables.indexOf(tabs.get(i)); }

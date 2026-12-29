@@ -233,17 +233,15 @@ final class AudioPlayer {
     private long lastReport;
     String error = "";
     /** After the queue ends, similar tracks (Jellyfin instant mix) play on. Pref "autoMix", default on. */
-    boolean autoMix;
-    /** Audiobook jump distances in seconds (prefs "abBack", "abFwd"). */
-    int backSec = 30, fwdSec = 30;
+    boolean autoMix() { return jf.prefs.getBoolean("autoMix", true); }
+    /** Seconds one jump takes in an audiobook or a podcast. */
+    static final String JUMP_BOOK = "abBack";
+    int bookSec() { return jf.prefs.getInt(JUMP_BOOK, 30); }
 
     private AudioPlayer(Context c, Jf jf) {
         app = c;
         this.jf = jf;
         am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-        autoMix = jf.prefs.getBoolean("autoMix", true);
-        backSec = jf.prefs.getInt("abBack", 30);
-        fwdSec = jf.prefs.getInt("abFwd", 30);
         speedMusic = AudioLogic.clampSpeed(prefFloat(SPEED_MUSIC, 1f));
         speedBook = AudioLogic.clampSpeed(prefFloat(SPEED_BOOK, 1f));
         speedPod = AudioLogic.clampSpeed(prefFloat(SPEED_POD, 1f));
@@ -271,8 +269,8 @@ final class AudioPlayer {
             @Override public void onSkipToPrevious() { prev(); }
             @Override public void onStop() { stop(); }
             @Override public void onSeekTo(long pos) { seekTo(pos); }
-            @Override public void onFastForward() { skipBy(fwdSec * 1000L); }
-            @Override public void onRewind() { skipBy(-backSec * 1000L); }
+            @Override public void onFastForward() { skipBy(bookSec() * 1000L); }
+            @Override public void onRewind() { skipBy(-bookSec() * 1000L); }
             @Override public void onSkipToQueueItem(long id) { jumpTo((int) id); }
             @Override public void onCustomAction(String action, android.os.Bundle extras) { customAction(action); } // Android Auto buttons
         });
@@ -704,9 +702,9 @@ final class AudioPlayer {
             int c = AudioLogic.chapterAt(t.chapMs, positionMs());
             if (c + 1 < t.chapMs.length) { seekTo(t.chapMs[c + 1]); return; }
         }
-        if (!t.isBook() && !t.isExternal() && positionMs() < 30_000 && (autoMix || q.peekNext(false) >= 0)) { pushedAway++; Taste.note(jf, t.id(), true); }
+        if (!t.isBook() && !t.isExternal() && positionMs() < 30_000 && (autoMix() || q.peekNext(false) >= 0)) { pushedAway++; Taste.note(jf, t.id(), true); }
         if (q.peekNext(false) < 0) {
-            if (!t.isBook() && !t.isExternal() && autoMix) { appendMixThen(false); return; }
+            if (!t.isBook() && !t.isExternal() && autoMix()) { appendMixThen(false); return; }
             return;
         }
         reportStop();
@@ -936,7 +934,6 @@ final class AudioPlayer {
     }
 
     void setAutoMix(boolean on) {
-        autoMix = on;
         jf.prefs.edit().putBoolean("autoMix", on).apply();
         fire(QUEUE);
     }
@@ -1118,6 +1115,7 @@ final class AudioPlayer {
         sleepAt = 0;
         sleepEnd = false;
         sleepChapEnd = -1;
+        HomeNet.night(jf); // before the pause
         if (want) pause();
         fade = 1f;
         setVol(duck ? .25f : 1f); // paused already: the next play starts at the normal volume
@@ -1284,7 +1282,7 @@ final class AudioPlayer {
             q.advance(true);
             loadCurrent(0, true);
             fire(TRACK | QUEUE);
-        } else if (t != null && !t.isBook() && autoMix && q.repeat == AudioLogic.REPEAT_OFF) {
+        } else if (t != null && !t.isBook() && autoMix() && q.repeat == AudioLogic.REPEAT_OFF) {
             appendMixThen(true);
         } else {
             ended = true;
@@ -1817,7 +1815,7 @@ final class AudioPlayer {
     MediaSession.Token token() { try { return session.getSessionToken(); } catch (Exception e) { return null; } }
 
     /** Cover of the session / notification: loaded once per track (in the background), then metadata and notification are redrawn. */
-    private String artFor = "";
+    private String artFor = "", litFor = "";
     private android.graphics.Bitmap artBm;
 
     private void publish() {
@@ -1825,7 +1823,7 @@ final class AudioPlayer {
         Track t = q.current();
         try {
             session.setActive(t != null);
-            if (t == null) { artFor = ""; artBm = null; return; }
+            if (t == null) { if (!litFor.isEmpty()) HomeNet.light(jf, null); artFor = litFor = ""; artBm = null; return; }
             if (!artFor.equals(t.id())) {
                 artFor = t.id();
                 artBm = null;
@@ -1852,6 +1850,10 @@ final class AudioPlayer {
                 } catch (Exception ignored) {}
                 AudioService.art(app, null, this);
             }
+            if (want && artBm != null && !litFor.equals(t.id()) && !t.isExternal() && !t.isBook()) { // lamps in the colour of the cover
+                litFor = t.id();
+                HomeNet.light(jf, MusicUi.accent(artBm));
+            }
             lyrKick();
             String who = lyricLine != null ? lyricLine : t.isBook() && t.artist.isEmpty() ? t.album : t.artist;
             MediaMetadata.Builder mb = new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, t.id())
@@ -1868,7 +1870,7 @@ final class AudioPlayer {
             long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
                     | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS; // previous = restart / previous chapter, always possible
-            if (q.peekNext(false) >= 0 || t.chapMs.length > 0 || (!t.isBook() && !t.isExternal() && autoMix)) acts |= PlaybackState.ACTION_SKIP_TO_NEXT;
+            if (q.peekNext(false) >= 0 || t.chapMs.length > 0 || (!t.isBook() && !t.isExternal() && autoMix())) acts |= PlaybackState.ACTION_SKIP_TO_NEXT;
             if (t.isRadio()) { // live: no seek bar, no jumps; next / previous = the next / previous favourite station
                 acts &= ~(PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND);
                 if (Radio.favs(app).size() > 1) acts |= PlaybackState.ACTION_SKIP_TO_NEXT; else acts &= ~PlaybackState.ACTION_SKIP_TO_PREVIOUS;

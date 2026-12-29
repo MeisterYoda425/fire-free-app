@@ -256,6 +256,7 @@ final class PhoneSearch extends Screen {
         String term = input.getText().toString().trim();
         final int g = ++run;
         if (term.isEmpty()) { showGenres(); return; }
+        askScenes(term, g);
         final String key = DataCache.key(jf.user(), "search", term.toLowerCase(java.util.Locale.ROOT));
         // the last answer for the same term shows at once (any age); the server is always asked again, a differing answer replaces it
         io.execute(() -> { if (g != run) return; DataCache.of(jf.ctx.getFilesDir()).swr(key, "search", 0, () -> searchJson(term), new DataCache.Sink() { // a query already replaced by a newer one is dropped before it starts (PH-41)
@@ -347,22 +348,65 @@ final class PhoneSearch extends Screen {
     private String searchJson(String term) throws Exception {
         JSONObject o = new JSONObject();
         boolean ok = false;
-        try { o.put("i", new JSONObject(jf.search(term, false)).optJSONArray("Items")); ok = true; } catch (Exception ignored) {}
-        JSONArray people = new JSONArray();
-        try {
-            JSONArray ps = new JSONObject(jf.http("GET", "/Persons?userId=" + jf.user() + "&searchTerm=" + URLEncoder.encode(term, "UTF-8") + "&Limit=12", null)).optJSONArray("Items");
-            for (int i = 0; ps != null && i < ps.length(); i++) people.put(ps.getJSONObject(i));
-            ok = true;
-        } catch (Exception ignored) {}
-        o.put("p", people);
-        JSONArray songs = new JSONArray(), albums = new JSONArray(), artists = new JSONArray();
         MusicApi api = new MusicApi(jf);
         String enc = URLEncoder.encode(term, "UTF-8"), u = "userId=" + jf.user() + "&searchTerm=" + enc;
-        try { for (JSONObject t : api.list("/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&Limit=8&Fields=MediaSources,Genres" + MusicApi.ART)) songs.put(t); ok = true; } catch (Exception ignored) {}
-        try { for (JSONObject t : api.list("/Items?" + u + "&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=12" + jf.musicScope() + "&Fields=ChildCount" + MusicApi.ART)) albums.put(t); ok = true; } catch (Exception ignored) {}
-        try { for (JSONObject t : api.list("/Artists/AlbumArtists?" + u + "&Limit=12" + jf.musicScope() + MusicApi.ART)) artists.put(t); ok = true; } catch (Exception ignored) {}
+        // five questions at the same time: the answer is there after the slowest one, not after all of them
+        java.util.concurrent.Future<List<JSONObject>> fp = Jf.beside(() -> api.list("/Persons?" + u + "&Limit=12")),
+                fs = Jf.beside(() -> api.list("/Items?" + u + "&IncludeItemTypes=Audio&Recursive=true&Limit=8&Fields=MediaSources,Genres" + MusicApi.ART)),
+                fl = Jf.beside(() -> api.list("/Items?" + u + "&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=12" + jf.musicScope() + "&Fields=ChildCount" + MusicApi.ART)),
+                fr = Jf.beside(() -> api.list("/Artists/AlbumArtists?" + u + "&Limit=12" + jf.musicScope() + MusicApi.ART));
+        try { o.put("i", new JSONObject(jf.search(term, false)).optJSONArray("Items")); ok = true; } catch (Exception ignored) {}
+        JSONArray people = new JSONArray(), songs = new JSONArray(), albums = new JSONArray(), artists = new JSONArray();
+        try { for (JSONObject t : fp.get()) people.put(t); ok = true; } catch (Exception ignored) {}
+        o.put("p", people);
+        try { for (JSONObject t : fs.get()) songs.put(t); ok = true; } catch (Exception ignored) {}
+        try { for (JSONObject t : fl.get()) albums.put(t); ok = true; } catch (Exception ignored) {}
+        try { for (JSONObject t : fr.get()) artists.put(t); ok = true; } catch (Exception ignored) {}
         if (!ok) throw new Exception("offline");
         return o.put("s", songs).put("al", albums).put("ar", artists).toString();
+    }
+
+    private Scenes scenes; // of one term; null = none or not asked yet
+    private String said = ""; // the term being asked
+
+    /** In a thread of its own: nothing waits for it. The row comes last, so nothing that is already there moves. */
+    private void askScenes(String term, int g) {
+        if (!Scenes.asks(term) || term.equals(said) || scenes != null && scenes.term.equals(term)) return;
+        said = term;
+        Thread t = new Thread(() -> {
+            android.os.SystemClock.sleep(250);
+            Scenes s = g == run ? Scenes.find(jf, term) : null;
+            ui.post(() -> {
+                if (term.equals(said)) said = "";
+                if (s == null || destroyed || !term.equals(input.getText().toString().trim())) return;
+                scenes = s;
+                if (term.equals(srvTerm) && !offline && run != advisedRun) { drawScenes(); windowSoon(); }
+            });
+        }, "ff-scenes");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void drawScenes() {
+        String term = input.getText().toString().trim();
+        if (scenes == null || filter > 2 || offline || !scenes.term.equals(term) || !srvTerm.equals(term)) return; // after the server's own hits, or they would push it down
+        List<Scenes.Hit> l = scenes.of(filter);
+        scenes.correct(box, !l.isEmpty());
+        if (l.isEmpty()) return;
+        shared = null; // a row of its own
+        LinearLayout row = strip("Szenen", l.size(), P.WIDE_W + P.S1 + 4);
+        for (Scenes.Hit h : l) {
+            Cards.C c = Cards.landscape(a, h.item, Jf.still(h.item, 360), P.WIDE_W, P.WIDE_H, h.title(), h.quote(), Ui.dp(P.S1 + 4));
+            c.focus.setContentDescription(h.title() + ", " + h.quote());
+            PhoneLogin.tap(c.focus, () -> { remember(); ThemeMusic.watch(a, h.item.id, h.startMs * PlayerLogic.TICKS_PER_MS); });
+            row.addView(c.wrap);
+            pics.add(c.pic);
+        }
+        if (!scenes.partial) return;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = Ui.dp(P.EDGE);
+        lp.topMargin = Ui.dp(P.S1);
+        box.addView(Ui.text(a, Scenes.PARTIAL, P.T_META, Ui.TEXT2, Ui.REGULAR), lp);
     }
 
     private void reset() {
@@ -524,7 +568,7 @@ final class PhoneSearch extends Screen {
         heading("Nach Genre durchsuchen", recents().isEmpty() ? P.S1 : P.S3);
         final int gen = run; // two quick clears would otherwise add the tiles twice
         io.execute(() -> {
-            List<String> gs = jf.genres(true);
+            List<String> gs = ShowLogic.menu(jf.genres(true));
             ui.post(() -> {
                 if (destroyed || gen != run || !input.getText().toString().trim().isEmpty()) return;
                 int gap = Ui.dp(12);
@@ -570,9 +614,32 @@ final class PhoneSearch extends Screen {
         });
     }
 
-    /** A horizontal row under a heading; returns the strip the cards go into. */
-    private LinearLayout strip(String title) {
-        heading(title, P.S3);
+    private LinearLayout shared; // the last row of tiles
+    private int left; // dp still free in it
+
+    /** A horizontal row of n tiles (dp wide, gap included) under a heading; returns the strip the cards go into. Few tiles go beside the ones before them. */
+    private LinearLayout strip(String title, int n, int dp) {
+        LinearLayout group = new LinearLayout(a), tiles = new LinearLayout(a);
+        group.setOrientation(LinearLayout.VERTICAL);
+        TextView h = Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD);
+        h.setSingleLine(true);
+        group.addView(h, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.topMargin = Ui.dp(12);
+        group.addView(tiles, tl);
+        int w = Math.max(n * dp, title.length() * 12);
+        boolean beside = shared != null && box.getChildCount() > 0 && box.getChildAt(box.getChildCount() - 1) == shared.getParent() && w <= left;
+        if (!beside) {
+            newStrip();
+            android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            left = (int) (m.widthPixels / m.density) - 2 * P.EDGE + P.GAP; // the last tile's gap may hang over
+        }
+        left -= w;
+        shared.addView(group, new LinearLayout.LayoutParams(-2, -2));
+        return tiles;
+    }
+
+    private void newStrip() {
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setOverScrollMode(OVER_SCROLL_NEVER);
@@ -580,10 +647,10 @@ final class PhoneSearch extends Screen {
         hs.setOnScrollChangeListener((v, x, y, ox, oy) -> windowSoon());
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S3), Ui.dp(P.EDGE), 0);
         hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
         box.addView(hs, new LinearLayout.LayoutParams(-1, -2));
-        return row;
+        shared = row;
     }
 
     private static final String[] FILTERS = {"Alle", "Filme", "Serien", "Musik", "Personen", "Neu", "Berater"};
@@ -624,30 +691,37 @@ final class PhoneSearch extends Screen {
         boolean any = !items0.isEmpty() || !people0.isEmpty() || !songs0.isEmpty() || !albums0.isEmpty() || !artists0.isEmpty() || !curLists.isEmpty() || !curLyr.isEmpty();
         addChips();
         if (filter == 5) { freePage(); return; }
+        final String best = filter == 0 ? showBest(items0, songs0, albums0, artists0) : null; // not listed again below
         List<Jf.Item> items = new ArrayList<>();
-        for (Jf.Item it : items0) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
+        for (Jf.Item it : items0) if (!it.id.equals(best)) if (filter == 0 || filter == 1 && "Movie".equals(it.type) || filter == 2 && ("Series".equals(it.type) || it.isEpisode())) items.add(it);
         List<JSONObject> people = filter == 0 || filter == 4 ? people0 : new ArrayList<>();
         boolean music = filter == 0 || filter == 3;
-        List<AudioPlayer.Track> songs = music ? songs0 : new ArrayList<>();
-        List<JSONObject> albums = music ? albums0 : new ArrayList<>(), artists = music ? artists0 : new ArrayList<>();
+        List<AudioPlayer.Track> songs = music ? new ArrayList<>(songs0) : new ArrayList<>();
+        List<JSONObject> albums = music ? new ArrayList<>(albums0) : new ArrayList<>(), artists = music ? new ArrayList<>(artists0) : new ArrayList<>(), lists = new ArrayList<>(curLists);
+        if (best != null) {
+            songs.removeIf(t -> best.equals(t.it.id));
+            for (List<JSONObject> l : java.util.Arrays.asList(albums, artists, lists)) l.removeIf(o -> best.equals(o.optString("Id")));
+        }
         List<Jf.Item> films = new ArrayList<>(), series = new ArrayList<>(), eps = new ArrayList<>();
         for (Jf.Item it : items) {
             if ("Movie".equals(it.type)) films.add(it);
             else if ("Series".equals(it.type)) series.add(it);
             else if (it.isEpisode()) eps.add(it);
         }
-        if (films.isEmpty() && series.isEmpty() && eps.isEmpty() && people.isEmpty() && songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && curLists.isEmpty() && curLyr.isEmpty()) {
+        if (best == null && films.isEmpty() && series.isEmpty() && eps.isEmpty() && people.isEmpty() && songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && curLists.isEmpty() && curLyr.isEmpty()) {
             TextView t = Ui.text(a, offline ? "Keine Verbindung zum Server." : "Keine Treffer.", P.T_BODY, Ui.TEXT2, Ui.REGULAR);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = Ui.dp(P.EDGE);
             lp.topMargin = Ui.dp(P.S2);
             box.addView(t, lp);
+            drawScenes();
+            windowSoon();
             return;
         }
         posters("Filme", films);
         posters("Serien", series);
         if (!eps.isEmpty()) {
-            LinearLayout row = strip("Folgen");
+            LinearLayout row = strip("Folgen", eps.size(), P.WIDE_W + P.S1 + 4);
             for (Jf.Item e : eps) {
                 String sub = (e.series == null ? "" : e.series + " · ") + e.episodeLabel(" · ");
                 Cards.C c = Cards.landscape(a, e, Jf.still(e, 360), P.WIDE_W, P.WIDE_H, e.name, sub, Ui.dp(P.S1 + 4));
@@ -656,10 +730,9 @@ final class PhoneSearch extends Screen {
                 pics.add(c.pic);
             }
         }
-        music(songs, albums, artists);
-        if (music && !offline) { lyricsSection(); }
+        musicTiles(albums, artists, lists);
         if (!people.isEmpty()) {
-            LinearLayout row = strip("Menschen");
+            LinearLayout row = strip("Menschen", people.size(), 84 + P.S1);
             int d = Ui.dp(72);
             for (JSONObject p : people) {
                 String name = p.optString("Name"), pid = p.optString("Id"), tag = p.optString("PrimaryImageTag", null);
@@ -696,12 +769,66 @@ final class PhoneSearch extends Screen {
                 row.addView(cm, cl);
             }
         }
+        songs(songs); // a list, below all the tiles
+        if (music && !offline) { lyricsSection(); }
+        drawScenes();
         windowSoon();
+    }
+
+    private void play(AudioPlayer ap, AudioPlayer.Track t) {
+        remember();
+        SearchIndex.Net.full(a, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); ap.playList(one, 0, false); });
+    }
+
+    /** One large line above the rest when a name is what was typed, or begins with it; returns its id or null. */
+    private String showBest(List<Jf.Item> items, List<AudioPlayer.Track> songs, List<JSONObject> albums, List<JSONObject> artists) {
+        List<String> types = new ArrayList<>(), names = new ArrayList<>();
+        List<Object> all = new ArrayList<>();
+        for (Jf.Item it : items) { all.add(it); types.add(it.type); names.add(it.name); }
+        for (AudioPlayer.Track t : songs) { all.add(t); types.add("Audio"); names.add(t.title); }
+        for (JSONObject o : artists) { all.add(o); types.add("MusicArtist"); names.add(o.optString("Name")); }
+        for (JSONObject o : albums) { all.add(o); types.add("MusicAlbum"); names.add(o.optString("Name")); }
+        for (JSONObject o : curLists) { all.add(o); types.add("Playlist"); names.add(o.optString("Name")); }
+        int b = ShowLogic.best(types, names, input.getText().toString());
+        if (b < 0) return null;
+        Object hit = all.get(b);
+        String type = types.get(b);
+        AudioPlayer.Track tr = hit instanceof AudioPlayer.Track ? (AudioPlayer.Track) hit : null;
+        JSONObject o = hit instanceof JSONObject ? (JSONObject) hit : null;
+        Jf.Item it = tr != null ? tr.it : o != null ? Jf.item(o) : (Jf.Item) hit;
+        boolean film = tr == null && o == null;
+        LinearLayout r = new LinearLayout(a), text = new LinearLayout(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
+        text.setOrientation(LinearLayout.VERTICAL);
+        int h = Ui.dp(88), w = !film ? h : it.isEpisode() ? h * 16 / 9 : h * 2 / 3;
+        RoundImage pic = new RoundImage(a, "MusicArtist".equals(type) ? h / 2f : Ui.dp(P.R_CARD));
+        Img.into(pic, film && it.isEpisode() ? Jf.still(it, w) : MusicUi.pic(it, 88));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(w, h);
+        pl.rightMargin = Ui.dp(P.S2);
+        r.addView(pic, pl);
+        TextView n = Ui.text(a, names.get(b), P.T_HERO, Ui.TEXT, Ui.BOLD);
+        n.setMaxLines(2);
+        n.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(n, new LinearLayout.LayoutParams(-1, -2));
+        String more = tr != null ? tr.artist : o != null ? it.artist : it.isEpisode() ? it.series : it.year > 0 ? "" + it.year : "";
+        text.addView(MusicUi.text(a, ShowLogic.kind(type) + ShowLogic.more(more), P.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        r.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+        PhoneLogin.tap(r, () -> {
+            if (tr != null) { play(AudioPlayer.get(a, jf), tr); return; }
+            remember();
+            if (film) a.openDetail(it.id);
+            else a.push(new PhoneAlbum(a, "MusicArtist".equals(type) ? PhoneAlbum.ARTIST : "MusicAlbum".equals(type) ? PhoneAlbum.ALBUM : PhoneAlbum.PLAYLIST, o));
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(P.S2);
+        box.addView(r, lp);
+        return it.id;
     }
 
     private void posters(String title, List<Jf.Item> list) {
         if (list.isEmpty()) return;
-        LinearLayout row = strip(title);
+        LinearLayout row = strip(title, list.size(), P.POSTER_W + P.S1 + 4);
         for (Jf.Item it : list) {
             Cards.C c = Cards.poster(a, it, P.POSTER_W, P.POSTER_H, 1, true, Ui.dp(P.S1 + 4));
             PhoneLogin.tap(c.focus, () -> { remember(); if ("Book".equals(it.type)) { BookReader.open(a, it.id); return; } a.openDetail(it.id); });
@@ -711,10 +838,10 @@ final class PhoneSearch extends Screen {
     }
 
     // ------------------------------------------------------------------ music: Songs, Alben, Künstler
-    private void music(List<AudioPlayer.Track> songs, List<JSONObject> albums, List<JSONObject> artists) {
+    private void songs(List<AudioPlayer.Track> songs) {
         AudioPlayer ap = AudioPlayer.get(a, jf);
         if (!songs.isEmpty()) {
-            heading(offline ? "Heruntergeladen" : "Songs", P.S3);
+            heading(offline ? "Heruntergeladen" : "Lieder", P.S3);
             LinearLayout list = new LinearLayout(a);
             list.setOrientation(LinearLayout.VERTICAL);
             for (AudioPlayer.Track t : songs) list.addView(songRow(ap, t), new LinearLayout.LayoutParams(-1, Ui.dp(56)));
@@ -722,10 +849,13 @@ final class PhoneSearch extends Screen {
             lp.topMargin = Ui.dp(P.S1);
             box.addView(list, lp);
         }
+    }
+
+    private void musicTiles(List<JSONObject> albums, List<JSONObject> artists, List<JSONObject> lists) {
         albumStrip("Alben", albums, PhoneAlbum.ALBUM);
-        albumStrip("Playlists", curLists, PhoneAlbum.PLAYLIST);
+        albumStrip("Playlists", lists, PhoneAlbum.PLAYLIST);
         if (!artists.isEmpty()) {
-            LinearLayout row = strip("Künstler");
+            LinearLayout row = strip("Künstler", artists.size(), 104 + 12);
             int d = 104;
             for (JSONObject ar : artists) {
                 Jf.Item it = Jf.item(ar);
@@ -759,7 +889,7 @@ final class PhoneSearch extends Screen {
 
     private void albumStrip(String title, List<JSONObject> albums, int kind) {
         if (!albums.isEmpty()) {
-            LinearLayout row = strip(title);
+            LinearLayout row = strip(title, albums.size(), 132 + 12);
             int size = 132;
             for (JSONObject al : albums) {
                 Jf.Item it = Jf.item(al);
@@ -813,7 +943,7 @@ final class PhoneSearch extends Screen {
         for (int k = 0; k < 2; k++) {
             List<JSONObject> l = k == 0 ? free.songs : free.albums;
             if (l.isEmpty()) continue;
-            heading(k == 0 ? "Songs" : "Alben und Konzerte", P.S3);
+            heading(k == 0 ? "Lieder" : "Alben und Konzerte", P.S3);
             for (JSONObject h : l) {
                 LinearLayout r = FreeMusic.row(a, h, P.T_BODY + 1, P.T_META);
                 r.setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), Ui.dp(6));
@@ -875,10 +1005,7 @@ final class PhoneSearch extends Screen {
         xl.leftMargin = Ui.dp(12);
         r.addView(tx, xl);
         r.addView(Ui.text(a, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
-        PhoneNowPlaying.tap(r, () -> {
-            remember();
-            SearchIndex.Net.full(a, jf, t, f -> { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); ap.playList(one, 0, false); });
-        });
+        PhoneNowPlaying.tap(r, () -> play(ap, t));
         PhoneSwipe.queue(r, () -> SearchIndex.Net.full(a, jf, t, f -> {
             if (ap.hasTrack()) ap.addToQueue(f);
             else { List<AudioPlayer.Track> one = new ArrayList<>(); one.add(f); ap.playList(one, 0, false); }

@@ -238,7 +238,7 @@ final class EpisodePanel {
         long min = it.runTicks / 600_000_000L;
         String meta = min > 0 ? min + " Min." : "";
         if (!it.isPlayed && it.posTicks > 0 && it.runTicks > 0) meta += (meta.isEmpty() ? "" : " · ") + "noch " + Math.max(1, (it.runTicks - it.posTicks) / 600_000_000L) + " Min.";
-        c.addView(Ui.text(ctx, meta, Dim.T_CAPTION, 0xFF8E8E96, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+        c.addView(Ui.text(ctx, meta, Dim.T_CAPTION, Dim.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         if (touch) {
             c.setOnClickListener(v -> { selEp = i; host.playEpisode(it); });
             c.setOnLongClickListener(v -> { selEp = i; paint(); toggleOverview(); return true; });

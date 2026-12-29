@@ -74,6 +74,70 @@ final class PlayerLogic {
         return remainingMs <= 0 || remainingMs > windowMs ? 0 : (int) ((remainingMs + 999) / 1000);
     }
 
+    /** Bytes of the speed test's step `n` (0, 1, 2), 0 = enough: a slow line is known after the first one. */
+    static int lineStep(int n, long best) { return n == 0 ? 500_000 : n == 1 && best >= 500_000 ? 1_000_000 : n == 2 && best >= 20_000_000 ? 3_000_000 : 0; }
+
+    /** 70 % of the measured speed, at least 0.5 Mbit/s; nothing measured = no limit. */
+    static long lineCap(long best) { return best <= 0 ? Long.MAX_VALUE : Math.max(500_000, best / 10 * 7); }
+
+    /** Start of the next episode that is fetched ahead: about 10 s of it, 4 to 24 MB. */
+    static long aheadBytes(long bitrate) { return Math.max(4L << 20, Math.min(24L << 20, bitrate / 8 * 10)); }
+
+    /** Time to make the next episode ready: the last 3 minutes, or 2 minutes before the credits. */
+    static boolean aheadTime(long posMs, long durMs, long outroMs) { return durMs > 0 && (durMs - posMs < 180_000 || outroMs > 0 && posMs > outroMs - 120_000); }
+
+    /**
+     * Has the player so much ahead that other downloads may use the line? Loading pauses when its memory is full (that may be only a
+     * few seconds of a 4K film), so a pause counts too; once true it stays true until the buffer runs low.
+     */
+    static boolean spare(boolean was, boolean ready, boolean loading, long aheadMs) {
+        return ready && (aheadMs >= 25_000 || !loading || was && aheadMs >= 3_000);
+    }
+
+    /** Memory for the video buffer: ExoPlayer's own 137 MB only where the app's heap has room for it. */
+    static int bufferBytes(long maxHeap) { return (int) Math.min(144_179_200L, maxHeap / 5 * 2); }
+
+    /**
+     * May a plan that was asked for before the default tracks were known be used? Not with burnt-in subtitles; another audio track
+     * only for a direct file where it has the same format as the default one (the server decided for that one).
+     */
+    static boolean planFits(boolean direct, int sub, int audio, int planAudio, String codec, int channels, String planCodec, int planChannels) {
+        if (sub >= 0) return false;
+        return audio < 0 || audio == planAudio || direct && codec != null && codec.equals(planCodec) && channels <= planChannels;
+    }
+
+    /** One film (or something else) in a collection. */
+    static final class Member {
+        final String id, date;
+        final boolean film;
+        Member(String id, boolean film, String date) { this.id = id; this.film = film; this.date = date == null ? "" : date; }
+    }
+
+    /** Film after `id` by release date in the smallest collection that holds only dated films, null = none. */
+    static String filmAfter(List<List<Member>> sets, String id) {
+        List<Member> best = null;
+        for (List<Member> s : sets) {
+            boolean in = false, ok = true;
+            for (Member m : s) { in |= m.id.equals(id); ok &= m.film && m.date.length() >= 10; }
+            if (in && ok && (best == null || s.size() < best.size())) best = s;
+        }
+        if (best == null) return null;
+        List<Member> l = new ArrayList<>(best);
+        java.util.Collections.sort(l, (a, b) -> a.date.compareTo(b.date)); // stable: same day keeps the server's order
+        for (int i = 0; i + 1 < l.size(); i++) if (l.get(i).id.equals(id)) return l.get(i + 1).id;
+        return null;
+    }
+
+    /** "Folge 7 fehlt": known to the server, already aired, not a special, and its number is in none of the `have` ranges {first, last}. `date` ISO, UTC. */
+    static boolean missing(int season, int number, String date, long now, List<int[]> have) {
+        if (season <= 0 || number <= 0 || date == null || date.length() < 10) return false;
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        try { if (f.parse(date.substring(0, 10)).getTime() + 86_400_000L > now) return false; } catch (java.text.ParseException e) { return false; } // its day is over
+        for (int[] h : have) if (number >= h[0] && number <= Math.max(h[0], h[1])) return false;
+        return true;
+    }
+
     /** How long the card shows: from the start of the credits if they are known (autoplay switches 10 s into them), else the last 30 s. */
     static long nextWindow(long durMs, long outroMs, boolean autoNext) {
         return outroMs <= 0 || outroMs >= durMs ? NEXT_CARD_MS : autoNext ? NEXT_COUNT_S * 1000L : durMs - outroMs;
@@ -398,20 +462,16 @@ final class PlayerLogic {
     /** Resume prompt only for a real position: more than 30 s in and not within the last 3 % (that counts as watched). */
     static boolean askResume(long posMs, long durMs) { return posMs > 30_000 && (durMs <= 0 || posMs < durMs * 97 / 100); }
 
-    /** Index of the refresh rate that shows `fps` evenly: an exact multiple (within 0.1 %), the lowest such rate >= 47 Hz preferred; -1 = none fits (keep the current mode). */
-    static int bestRate(float[] rates, float fps, float current) {
-        int best = -1;
-        for (int i = 0; i < rates.length; i++) {
-            double k = Math.round(rates[i] / fps);
-            if (k < 1 || Math.abs(rates[i] - k * fps) > rates[i] * .001) continue;
-            if (best < 0) { best = i; continue; }
-            boolean okI = rates[i] >= 47, okB = rates[best] >= 47; // 24 Hz modes flicker on some TVs: prefer 47.95/48/59.94/60
-            if (okI != okB ? okI : Math.abs(rates[i] - current) < Math.abs(rates[best] - current)) best = i;
-        }
-        return best;
-    }
-
     public static void main(String[] a) {
+        { // Glide: from rest never past the target, there after half a second whatever the frame rate; a new target keeps the speed
+            for (float dt : new float[] {1 / 60f, 1 / 30f}) {
+                float d = -400, v = 0;
+                for (float t = 0; t < .5f; t += dt) { float[] n = Glide.step(d, v, dt); assert n[0] <= 0 && n[0] >= d - .01f : n[0]; d = n[0]; v = n[1]; }
+                assert d > -4 : d;
+            }
+            float[] n = Glide.step(-300, 900, 1 / 60f);
+            assert n[0] > -300 && n[1] > 900 : "speeds up further";
+        }
         {
             List<String> l = java.util.Arrays.asList("ger", "eng", "eng", "jpn"), t = java.util.Arrays.asList(null, "Signs & Songs", "Full", "");
             List<Boolean> no = java.util.Arrays.asList(false, false, false, false), yes = java.util.Arrays.asList(true, true, true, false);
@@ -426,7 +486,6 @@ final class PlayerLogic {
         }
         assert useExo(false, false) && !useExo(true, false) && !useExo(false, true) && !useExo(true, true);
         assert exoFallback(true, false, false) && !exoFallback(false, false, false) && !exoFallback(true, true, false) && !exoFallback(true, false, true);
-        { float[] r = {60f, 59.94f, 50f, 24f, 23.976f}; assert bestRate(r, 23.976f, 60f) == 4; assert bestRate(r, 29.97f, 60f) == 1; assert bestRate(r, 25f, 60f) == 2; assert bestRate(new float[] {60f}, 23.976f, 60f) == -1; assert bestRate(new float[] {60f, 30f}, 30f, 60f) == 0; }
         assert fmt(0).equals("0:00") && fmt(65_000).equals("1:05") && fmt(3_600_000).equals("1:00:00") && fmt(-5).equals("0:00");
         assert fmt(3_725_000).equals("1:02:05") && remaining(550_000).equals("-9:10");
         TimeZone utc = TimeZone.getTimeZone("UTC");
@@ -512,6 +571,26 @@ final class PlayerLogic {
         assert bitrate(0).isEmpty() && bitrate(850_000).equals("850 kbit/s") && bitrate(4_200_000).equals("4,2 Mbit/s");
         assert query("http://s/x.m3u8?VideoCodec=h264&videoBitrate=400", "VideoBitrate").equals("400") && query("u", "a").isEmpty();
         assert askResume(60_000, 3_600_000) && !askResume(20_000, 3_600_000) && !askResume(3_550_000, 3_600_000) && askResume(60_000, 0);
+        assert lineStep(0, 0) == 500_000 && lineStep(1, 400_000) == 0 && lineStep(1, 2_000_000) == 1_000_000 && lineStep(2, 5_000_000) == 0 && lineStep(2, 60_000_000) == 3_000_000 && lineStep(3, 90_000_000) == 0;
+        assert lineCap(0) == Long.MAX_VALUE && lineCap(100_000) == 500_000 && lineCap(10_000_000) == 7_000_000;
+        assert aheadBytes(0) == 4L << 20 && aheadBytes(8_000_000) == 10_000_000 && aheadBytes(90_000_000) == 24L << 20;
+        assert aheadTime(2_600_000, 2_700_000, -1) && !aheadTime(2_400_000, 2_700_000, -1) && aheadTime(2_400_000, 2_700_000, 2_500_000) && !aheadTime(5, 0, -1);
+        assert spare(false, true, true, 26_000) && spare(false, true, false, 5_000) && !spare(false, true, true, 5_000); // enough time / memory full / still filling
+        assert spare(true, true, true, 5_000) && !spare(true, true, true, 2_000) && !spare(true, false, false, 60_000); // stays / runs low / stalled
+        assert bufferBytes(192L << 20) < 81 << 20 && bufferBytes(512L << 20) == 144_179_200;
+        assert planFits(true, -1, -1, 1, null, 0, null, 0) && !planFits(true, 3, -1, 1, null, 0, null, 0) && planFits(false, -1, 1, 1, "ac3", 6, "ac3", 6);
+        assert planFits(true, -1, 2, 1, "ac3", 2, "ac3", 6) && !planFits(true, -1, 2, 1, "dts", 6, "ac3", 6) && !planFits(false, -1, 2, 1, "ac3", 6, "ac3", 6);
+        {
+            Member fa = new Member("a", true, "2001-05-01T00:00:00Z"), fb = new Member("b", true, "2004-05-01T00:00:00Z"), fc = new Member("c", true, "2003-05-01T00:00:00Z"), fs = new Member("s", false, "2002-01-01T00:00:00Z"), fu = new Member("u", true, null);
+            assert "c".equals(filmAfter(java.util.Arrays.asList(java.util.Arrays.asList(fa, fb, fc)), "a")) && filmAfter(java.util.Arrays.asList(java.util.Arrays.asList(fa, fb, fc)), "b") == null;
+            assert "b".equals(filmAfter(java.util.Arrays.asList(java.util.Arrays.asList(fa, fb, fc), java.util.Arrays.asList(fb, fa)), "a")); // the smallest one
+            assert filmAfter(java.util.Arrays.asList(java.util.Arrays.asList(fa, fs, fb)), "a") == null && filmAfter(java.util.Arrays.asList(java.util.Arrays.asList(fa, fu)), "a") == null; // mixed / undated
+            assert "c".equals(filmAfter(java.util.Arrays.asList(java.util.Arrays.asList(fa, fs), java.util.Arrays.asList(fa, fb, fc)), "a")) && filmAfter(new ArrayList<>(), "a") == null;
+            long now = 1_798_459_200_000L; // 2026-12-28 12:00 UTC
+            List<int[]> have = java.util.Arrays.asList(new int[] {1, 0}, new int[] {5, 6});
+            assert missing(1, 7, "2026-12-01T00:00:00.0000000Z", now, have) && !missing(1, 6, "2026-12-01T00:00:00Z", now, have) && !missing(1, 1, "2026-12-01T00:00:00Z", now, have);
+            assert !missing(0, 7, "2026-12-01T00:00:00Z", now, have) && !missing(1, 7, null, now, have) && !missing(1, 7, "2027-01-01T00:00:00Z", now, have) && !missing(1, 7, "2026-12-28T00:00:00Z", now, have);
+        }
         System.out.println("PlayerLogic OK");
     }
 }

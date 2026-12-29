@@ -61,6 +61,10 @@ final class Grid {
     double minRating;
     int tab = -1;                  // header tab shown as active
     boolean video;                // music videos: 16:9 cards, 4 columns, shuffle button
+    boolean resume, uhd;          // filters (Finder): only started, only 4K
+    int decade;                   // 1990 = 1990 to 1999, 0 = all
+    String audio;                 // language codes of a sound track, comma separated
+    int fsk = RatingFilter.ALL;
 
     /** Own copy for a grid screen: it changes sort/filter while the user browses, which must not leak into the row's spec. */
     Grid copy() {
@@ -68,6 +72,7 @@ final class Grid {
         g.title = title; g.types = types; g.parentId = parentId; g.personId = personId; g.genre = genre; g.tag = tag;
         g.staticJson = staticJson; g.search = search; g.sortBy = sortBy; g.ascending = ascending; g.minRating = minRating;
         g.tab = tab; g.video = video;
+        g.resume = resume; g.uhd = uhd; g.decade = decade; g.audio = audio; g.fsk = fsk;
         return g;
     }
 }

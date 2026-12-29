@@ -37,7 +37,9 @@ final class LibraryView extends Screen implements Zoner.Host {
 
     private final Page page;
     private final Header header;
-    private final TextView count, genrePill, sortPill;
+    private final TextView count, genrePill, sortPill, filterPill, azPill;
+    private int first; // where the list starts: 0, or the first title of the chosen letter
+    private boolean jumped;
     private final List<TextView> seg = new ArrayList<>();
     private final Zoner.Zone headerZone = new Zoner.Zone("header"), ctlZone = new Zoner.Zone("ctl"), gridZone;
     private final int cols;
@@ -90,11 +92,13 @@ final class LibraryView extends Screen implements Zoner.Host {
         TextView t = Ui.text(a, spec.title, Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LayoutParams tl = new LayoutParams(Ui.dp(Dim.U400), -2, Gravity.TOP | Gravity.START);
+        final float titlePx = t.getTextSize();
+        t.setMaxWidth(Ui.dp(Dim.U400));
+        LayoutParams tl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         tl.leftMargin = Ui.dp(MARGIN);
         tl.topMargin = Ui.dp(Dim.U106);
         addView(t, tl);
-        count = Ui.text(a, "", Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        count = Ui.text(a, "", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
         LayoutParams cl = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         cl.leftMargin = Ui.dp(MARGIN);
         cl.topMargin = Ui.dp(Dim.U143);
@@ -108,6 +112,15 @@ final class LibraryView extends Screen implements Zoner.Host {
         ql.rightMargin = Ui.dp(MARGIN);
         ql.topMargin = Ui.dp(Dim.U110);
         addView(ctl, ql);
+        ctl.addOnLayoutChangeListener((v, l, tt, r, b, ol, ot, or, ob) -> { // a long title ends before the pills
+            if (l != ol) t.post(() -> {
+                int room = Math.max(0, Math.min(Ui.dp(Dim.U400), l - Ui.dp(MARGIN + Dim.S2)));
+                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, titlePx);
+                float need = t.getPaint().measureText(spec.title);
+                if (need > room) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, titlePx * Math.max(2 / 3f, room / need * .98f));
+                t.setMaxWidth(room);
+            });
+        });
         LinearLayout sg = new LinearLayout(a);
         sg.setOrientation(LinearLayout.HORIZONTAL);
         sg.setGravity(Gravity.CENTER_VERTICAL);
@@ -142,6 +155,15 @@ final class LibraryView extends Screen implements Zoner.Host {
             ctl.addView(sortPill, pillLp());
             ctlZone.v.add(sortPill);
             Press.click(sortPill, Focus.SCALE, .94f, this::sortMenu);
+        }
+        filterPill = pill(Finder.label(spec));
+        azPill = pill("A–Z");
+        if (Finder.fits(spec)) {
+            ctl.addView(filterPill, pillLp());
+            ctlZone.v.add(filterPill);
+            Press.click(filterPill, Focus.SCALE, .94f, () -> Finder.filter(act, nav, spec, () -> { filterPill.setText(Finder.label(spec)); reload(); }));
+            ctl.addView(azPill, pillLp());
+            Press.click(azPill, Focus.SCALE, .94f, this::letters);
         }
         paintSeg();
         ctlZone.skipDown(); // header DOWN lands on the first poster; the filters are one UP from the grid
@@ -225,7 +247,7 @@ final class LibraryView extends Screen implements Zoner.Host {
     private void genreMenu() {
         List<Overlays.Row> rows = new ArrayList<>();
         rows.add(new Overlays.Row("Alle Genres", null, () -> { spec.genre = null; genrePill.setText("Genres"); reload(); }).checked(spec.genre == null));
-        for (String g : spec.video ? jf.musicVideoGenres(false) : jf.genres(false)) {
+        for (String g : spec.video ? jf.musicVideoGenres(false) : ShowLogic.menu(jf.genres(false))) {
             rows.add(new Overlays.Row(g, null, () -> { spec.genre = g; genrePill.setText(g); reload(); }).checked(g.equals(spec.genre)));
         }
         nav.showOverlay(Overlays.menu(act, nav, rows, Dim.PANEL_W, -1, MARGIN, 148, 300));
@@ -241,7 +263,33 @@ final class LibraryView extends Screen implements Zoner.Host {
     // ------------------------------------------------------------------ data
 
     /** Starts over (new segment / genre / sort): the grid is cleared and the first page asked for. */
+    private int from; // where the next page starts on the server: child mode drops titles here, so shown.size() is too small
+
     private void reload() {
+        first = 0;
+        jumped = false;
+        azPill.setText("A–Z");
+        boolean az = Finder.fits(spec) && "SortName".equals(spec.sortBy);
+        azPill.setVisibility(az ? VISIBLE : GONE);
+        ctlZone.v.remove(azPill);
+        if (az) ctlZone.v.add(azPill);
+        start();
+    }
+
+    /** The letters are asked for when wanted; the list then starts at the chosen one. */
+    private void letters() {
+        final int g = run;
+        io.execute(() -> {
+            try {
+                List<int[]> l = jf.letters(spec, SEG_FILTER[segment]);
+                ui.post(() -> { if (g == run && !destroyed && isShown() && azPill.isFocused() && !l.isEmpty()) Finder.letters(act, nav, l, (c, i) -> { azPill.setText("Ab " + c); first = i; jumped = true; start(); }); });
+            } catch (Exception e) {
+                ui.post(() -> { if (!destroyed) android.widget.Toast.makeText(act, "Keine Verbindung zum Server.", android.widget.Toast.LENGTH_SHORT).show(); });
+            }
+        });
+    }
+
+    private void start() {
         run++;
         shown.clear();
         gridZone.v.clear();
@@ -249,6 +297,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         gridBox.removeAllViews();
         line = null;
         total = 0;
+        from = first;
         more = false;
         loading = false;
         retry.setVisibility(GONE);
@@ -260,11 +309,11 @@ final class LibraryView extends Screen implements Zoner.Host {
     private void fetch() {
         if (loading) return;
         loading = true;
-        final int g = run, start = shown.size();
+        final int g = run, start = from;
         io.execute(() -> {
             try {
                 String json = jf.library(spec, SEG_FILTER[segment], start, "Random".equals(spec.sortBy) ? 300 : PAGE);
-                List<Jf.Item> items = Jf.parse(json);
+                List<Jf.Item> items = Finder.within(spec, Jf.parse(json));
                 int tot = spec.staticJson != null ? items.size() : new JSONObject(json).optInt("TotalRecordCount", items.size());
                 if (spec.staticJson != null) { // a fixed list: filter here
                     List<Jf.Item> f = new ArrayList<>();
@@ -293,11 +342,15 @@ final class LibraryView extends Screen implements Zoner.Host {
         });
     }
 
-    private void add(List<Jf.Item> items, int tot) {
+    private void add(List<Jf.Item> items, int all) {
         loading = false;
+        int tot = all;
+        from += PAGE;
+        if (spec.fsk < RatingFilter.ALL) tot = shown.size() + items.size(); // the server cannot count these
         total = tot;
         retry.setVisibility(GONE);
-        count.setText(tot == 0 && shown.isEmpty() ? "Keine Titel." : String.format(java.util.Locale.GERMANY, "%,d", tot) + " Titel");
+        more = spec.staticJson == null && !"Random".equals(spec.sortBy) && from < all;
+        count.setText(items.isEmpty() && shown.isEmpty() && !more ? "Keine Titel." : String.format(java.util.Locale.GERMANY, "%,d", tot) + " Titel");
         int gap = Ui.dp(Dim.GAP);
         for (Jf.Item it : items) {
             if (shown.size() % cols == 0 || line == null) {
@@ -317,9 +370,9 @@ final class LibraryView extends Screen implements Zoner.Host {
             gridZone.v.add(c.focus);
             pics.add(c.pic);
         }
-        more = spec.staticJson == null && !"Random".equals(spec.sortBy) && shown.size() < tot && !items.isEmpty();
         windowSoon();
-        if (!navigated && !embedded && !gridZone.v.isEmpty() && shown.size() == items.size()) zoner.focus(gridZone, 0, false); // first page: the first poster
+        if ((!navigated && !embedded || jumped) && !gridZone.v.isEmpty() && shown.size() == items.size()) { jumped = false; zoner.focus(gridZone, 0, false); } // first page: the first poster
+        if (more && (shown.size() < 40 || items.size() < cols)) fetch(); // a filtered page may hold too few to scroll on
     }
 
     /** 16:9 card of a music video: "Künstler - Titel" and "Künstler · Jahr". */

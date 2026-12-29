@@ -49,7 +49,7 @@ final class PinDialog {
         panel.setBackground(Glass.menu(Dim.R_PANEL));
         panel.addView(Ui.text(act, title, Dim.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         if (sub != null) {
-            TextView s = Ui.text(act, sub, Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            TextView s = Ui.text(act, sub, Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
             s.setLineSpacing(0, 1.25f);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
             sl.topMargin = Ui.dp(Dim.U6);
@@ -61,7 +61,7 @@ final class PinDialog {
         in.setSingleLine(true);
         in.setGravity(Gravity.CENTER);
         in.setHint("4 Ziffern");
-        in.setHintTextColor(Ui.INK3);
+        in.setHintTextColor(Dim.INK3);
         in.setTextColor(Ui.TEXT);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(Dim.T_ROW));
         in.setIncludeFontPadding(false);

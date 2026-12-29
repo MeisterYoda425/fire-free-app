@@ -231,6 +231,7 @@ final class Ico extends View {
 
     /** The "10" inside the 10-second arrows: a 1 and a 0. */
     private void ten(Canvas c) {
+        if (!label.isEmpty()) { tp.setColor(color); tp.setTextSize(7.5f); c.drawText(label, 12, 15, tp); return; }
         c.drawLine(10, 10, 10, 15, p);
         path.reset(); path.moveTo(13, 10); path.lineTo(15, 10); path.lineTo(15, 15); path.lineTo(13, 15); path.close();
         c.drawPath(path, p);

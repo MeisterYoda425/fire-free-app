@@ -36,7 +36,7 @@ final class Playback {
     /** What to play and how. */
     static final class Plan {
         String url, playSessionId, mediaSourceId, reasons;
-        boolean direct, local; // local: a downloaded file (no transcode, reports only when online)
+        boolean direct, local, ahead; // ahead: its start lies in the cache of Ahead; local: a downloaded file (no transcode, reports only when online)
         String container = "", tcVideo = "", tcAudio = ""; // tc*: codecs of the transcode (from the TranscodingUrl)
         long bitrate, tcBitrate;
         Stream video;
@@ -59,7 +59,7 @@ final class Playback {
         String title, sub, seriesId, seasonId, overview = "";
         long runTicks, posTicks; // posTicks: the saved resume position on the server
         Trick trick; // trickplay thumbnails (Jellyfin 10.9+), null if the server has none
-        boolean episode;
+        boolean episode, film;
         boolean blocked; // child mode: the title is above the limit
         boolean failed; // placeholder after a failed request: the player asks again later
         final List<Chapter> chapters = new ArrayList<>();
@@ -167,6 +167,7 @@ final class Playback {
         i.trick = trick(o.optJSONObject("Trickplay"));
         Log.i(TAG, "trickplay " + (o.has("Trickplay") ? i.trick != null ? i.trick.width + " px, " + i.trick.count + " pictures" : "field empty" : "field missing"));
         i.episode = it.isEpisode();
+        i.film = "Movie".equals(it.type);
         if (i.episode) {
             i.title = it.series != null && !it.series.isEmpty() ? it.series : it.name;
             i.sub = it.episodeLabel(":") + " - " + it.name;

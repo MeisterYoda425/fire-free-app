@@ -61,6 +61,7 @@ interface VideoEngine {
     List<String> audioLangs();                 // MediaPlayer only (downloaded files); null = not supported
     boolean selectAudio(Playback.Plan p, int index); // direct play: audio track with Jellyfin index `index`; false = let the server do it
     float buffered();                          // 0..1
+    boolean spare();                           // so much is loaded ahead that other downloads may use the line
     String stats();                            // overlay lines (decoder, frames), "" if none
     boolean isExo();
     void release(boolean async);
@@ -70,7 +71,7 @@ interface VideoEngine {
         private final ExoPlayer p;
         private final Cb cb;
         private final Handler h = new Handler(Looper.getMainLooper());
-        private boolean dead, readySeen, seeking, wantPlay, frameSeen, frameFired;
+        private boolean dead, readySeen, seeking, wantPlay, frameSeen, frameFired, spare, audioDone;
         private String decoder = "";
         private final Runnable stall, seekGuard;
 
@@ -79,26 +80,33 @@ interface VideoEngine {
                     && (u.getPort() == home.getPort() || u.getPort() == -1 || home.getPort() == -1);
         }
 
-        Exo(Context c, String auth, Playback.Plan pl, SurfaceHolder holder, Cb cb) {
-            this.cb = cb;
-            stall = () -> { if (!dead && readySeen) cb.buffering(true); };
+        /** The file from the server, with the login only for the Jellyfin host. */
+        static androidx.media3.datasource.DataSource.Factory http(String auth) {
             DefaultHttpDataSource.Factory plain = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
                     .setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000);
             // Only requests to the Jellyfin host carry the Authorization header (never the token in a URL). A same-protocol redirect is
             // followed by Android's HttpURLConnection (OkHttp), which drops Authorization when the redirect leaves the host.
             final Uri home = Uri.parse(Jf.base);
             final java.util.Map<String, String> hdr = java.util.Collections.singletonMap("Authorization", auth);
-            androidx.media3.datasource.DataSource.Factory http = new androidx.media3.datasource.ResolvingDataSource.Factory(plain, spec ->
+            return new androidx.media3.datasource.ResolvingDataSource.Factory(plain, spec ->
                     auth != null && sameHost(spec.uri, home) ? spec.withAdditionalHeaders(hdr) : spec);
+        }
+
+        /** startMs: loading begins right there, not at 0; audio: Jellyfin index of the wanted track (-1 = the file's own choice). */
+        Exo(Context c, String auth, Playback.Plan pl, long startMs, int audio, SurfaceHolder holder, Cb cb) {
+            this.cb = cb;
+            stall = () -> { if (!dead && readySeen) cb.buffering(true); };
+            androidx.media3.datasource.DataSource.Factory src = pl.ahead ? Ahead.source(c, http(auth)) : new DefaultDataSource.Factory(c, http(auth));
             p = new ExoPlayer.Builder(c, new DefaultRenderersFactory(c).setEnableDecoderFallback(true))
-                    .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(c, http)))
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(src))
+                    .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setTargetBufferBytes(PlayerLogic.bufferBytes(Runtime.getRuntime().maxMemory())).build())
                     .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false) // focus: PlayerActivity handles it
                     .setHandleAudioBecomingNoisy(false) // PlayerActivity's receiver does that
                     .build();
             seekGuard = () -> { // a seek inside the buffer may not leave READY: do not wait for a state change that never comes
                 if (!dead && seeking && p.getPlaybackState() == Player.STATE_READY) { seeking = false; cb.seekDone(); flushFrame(); }
             };
-            p.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF); // PlayerActivity.matchFrameRate decides the display mode
+            p.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF); // the screen keeps its mode: a switch is seconds of black at the start
             p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()); // the app draws the subtitles itself
             p.setVideoSurfaceHolder(holder);
             p.addAnalyticsListener(new AnalyticsListener() {
@@ -116,6 +124,11 @@ interface VideoEngine {
                         else { cb.buffering(false); if (sk) { cb.seekDone(); flushFrame(); } }
                     } else if (s == Player.STATE_ENDED) cb.ended();
                 }
+                @Override public void onTracksChanged(Tracks t) { // the wanted language before anything is buffered in the other one
+                    if (dead || audioDone || t.isEmpty()) return;
+                    audioDone = true;
+                    if (pl.direct && audio >= 0 && pl.audio.size() > 1) selectAudio(pl, audio);
+                }
                 @Override public void onPlayerError(PlaybackException e) {
                     if (dead) return;
                     Log.w(Playback.TAG, "exo error " + e.getErrorCodeName()); // never the message: it can carry the URL
@@ -132,7 +145,7 @@ interface VideoEngine {
             });
             MediaItem.Builder mi = new MediaItem.Builder().setUri(Uri.parse(pl.url));
             if (!pl.direct && !pl.local) mi.setMimeType(MimeTypes.APPLICATION_M3U8); // the server's transcode is HLS
-            p.setMediaItem(mi.build());
+            if (startMs > 0) p.setMediaItem(mi.build(), startMs); else p.setMediaItem(mi.build());
             p.setPlayWhenReady(false);
             p.prepare();
         }
@@ -171,6 +184,7 @@ interface VideoEngine {
         @Override public void pause() { p.setPlayWhenReady(false); }
         @Override public void seekTo(long ms) {
             seeking = true;
+            spare = false;
             p.seekTo(ms);
             h.removeCallbacks(seekGuard);
             h.postDelayed(seekGuard, 1500);
@@ -194,6 +208,7 @@ interface VideoEngine {
         }
 
         @Override public float buffered() { return p.getBufferedPercentage() / 100f; }
+        @Override public boolean spare() { return spare = PlayerLogic.spare(spare, p.getPlaybackState() == Player.STATE_READY, p.isLoading(), p.getTotalBufferedDuration()); }
 
         @Override public String stats() {
             StringBuilder b = new StringBuilder("Engine  ExoPlayer");
@@ -314,6 +329,7 @@ interface VideoEngine {
         }
 
         @Override public float buffered() { return bufferedF; }
+        @Override public boolean spare() { return true; } // MediaPlayer does not tell
 
         @Override public String stats() {
             if (Build.VERSION.SDK_INT < 26) return "";

@@ -78,13 +78,13 @@ const Ai = {
   },
   hit({i, why}) {
     const min = Math.floor((i.RunTimeTicks || 0) / TICKS / 60), series = i.Type === 'Series';
-    return h('button', {className: 'set hit', onclick: () => open(i)}, img(poster(i)), h('span', {}, h('b', {}, i.Name), h('small', {}, [series ? 'Serie' : 'Film', i.ProductionYear, !series && min && min + ' Min.'].filter(Boolean).join(' · ') + (why ? '\n' + why : ''))));
+    return h('button', {className: 'set hit', onclick: () => open(i)}, img(poster(i)), h('span', {}, h('b', {}, i.Name), h('small', {}, [series ? 'Serie' : 'Film', i.ProductionYear, !series && min && length(min)].filter(Boolean).join(' · ') + (why ? '\n' + why : ''))));
   },
 
   /** A question about the running title; only the subtitles up to the current position go along. */
   ask() {
-    const v = Video.v, item = Video.item, was = !v.paused;
-    v.pause();
+    const v = Video.v, item = Video.item, was = !v.paused && !Group.id; // a question of one does not stop the others
+    if (!Group.id) v.pause();
     const out = h('p', {role: 'status', className: 'answer'}), own = h('input', {className: 'field', maxLength: 300, placeholder: 'Eigene Frage …', ariaLabel: 'Eigene Frage'});
     let n = 0, ctl;
     const run = async q => {

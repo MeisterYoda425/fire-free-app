@@ -84,6 +84,16 @@ final class ImgLogic {
     /** Memory-cache decision: bytes of sheets to keep (24 MB). */
     static final long MEM_SHEETS = 24L << 20;
 
+    /** How strongly a hero shade is darkened (0 = as designed, 1 = strongest) for the brightness samples (0..255) under the text: a bright picture, or a bright patch in a dark one (a face). */
+    static float shade(int[] lum) {
+        int[] v = lum.clone();
+        java.util.Arrays.sort(v);
+        float all = 0, top = 0;
+        int q = v.length / 4;
+        for (int i = 0; i < v.length; i++) { all += v[i]; if (i >= v.length - q) top += v[i]; }
+        return Math.max(0f, Math.min(1f, Math.max((all / v.length / 255f - .18f) / .30f, (top / q / 255f - .35f) / .30f)));
+    }
+
     public static void main(String[] a) {
         assert sample(3000, 3000, 540) == 4 && sample(1400, 1400, 540) == 2 && sample(3000, 3000, 1440) == 2 && sample(1400, 1400, 1440) == 1 && sample(3000, 600, 540) == 1 && sample(-1, -1, 540) == 1 && sample(48, 48, 0) == 1;
         assert evict(new long[] {10, 10}, new long[] {1, 2}, 100).length == 0;
@@ -103,6 +113,8 @@ final class ImgLogic {
         assert safe("a/../b c").equals("a____b_c") && sheetFile("ab1", 320, 3).equals("ab1_320_3.jpg");
         assert shrink(1280) == 4 && shrink(640) == 2 && shrink(320) == 1 && shrink(480) == 1 && shrink(160) == 1;
         assert trickCap(1L << 30) == 150L << 20 && trickCap(10L << 20) == 30L << 20;
+        assert shade(new int[] {20, 30, 30, 40, 20, 30, 30, 60}) == 0f && shade(new int[] {200, 210, 220, 230}) == 1f;
+        assert shade(new int[] {10, 10, 10, 10, 10, 10, 200, 200}) == 1f; // dark picture, a face under the text
         System.out.println("ImgLogic OK");
     }
 }

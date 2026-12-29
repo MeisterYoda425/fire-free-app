@@ -182,6 +182,11 @@ final class SearchIndex {
             ensure(jf, old);
         }
 
+        /** Background thread: gives an index that is just being loaded a moment, so its hits do not come after the others. */
+        static void await(long ms) {
+            for (long end = System.currentTimeMillis() + ms; CUR == null && busy && System.currentTimeMillis() < end; ) try { Thread.sleep(40); } catch (InterruptedException e) { return; }
+        }
+
         static boolean ready() { return CUR != null && !CUR.all.isEmpty(); }
 
         /** Loads the stored index at once and asks the server again when it is older than 6 h (force = pull-to-refresh). Background thread, returns at once. */

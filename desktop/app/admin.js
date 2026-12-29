@@ -127,7 +127,7 @@ MetadataCountryCode|Metadaten-Land (z. B. DE)|s
 SaveLocalMetadata|NFO-Dateien speichern|b
 EnableEmbeddedTitles|Eingebettete Titel bevorzugen|b
 EnableEmbeddedExtrasTitles|Eingebettete Titel bei Extras|b
-EnableEmbeddedEpisodeInfos|Eingebettete Episodeninfos|b
+EnableEmbeddedEpisodeInfos|Eingebettete Folgeninfos|b
 SeasonZeroDisplayName|Name von Staffel 0|s
 #Bilder
 EnableChapterImageExtraction|Kapitelbilder extrahieren|b
@@ -150,7 +150,7 @@ const Admin = (() => {
   const bytes = b => { let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return (i ? b.toFixed(1).replace('.', ',') : b) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][i]; };
   let admin, body, load, timer, gen = 0, filter = 'Alle', term = '', stat;
 
-  const allowed = () => admin = admin || api('/Users/Me').then(u => u.Policy.IsAdministrator, () => { admin = null; return false; });
+  const allowed = () => admin = admin || api('/Users/Me').then(u => Admin.is = u.Policy.IsAdministrator, () => { admin = null; return false; });
   /** Loads the page once more, but never under an open panel or while nobody looks. */
   const again = ms => { clearTimeout(timer); const b = body; timer = setTimeout(() => { if (!b.isConnected) return; if (document.hidden || document.querySelector('dialog[open]')) again(ms); else load().catch(() => again(ms)); }, ms); };
   async function act(method, path, ok, after, data) {
@@ -239,7 +239,7 @@ const Admin = (() => {
 
   // ---------------------------------------------------------------- libraries
   const KINDS = [['movies', 'Filme'], ['tvshows', 'Serien'], ['music', 'Musik'], ['musicvideos', 'Musikvideos'], ['homevideos', 'Heimvideos'], ['books', 'Bücher'], ['boxsets', 'Sammlungen'], ['', 'Gemischt']];
-  const COUNT = {movies: ['Movie', 'Filme'], tvshows: ['Episode', 'Episoden'], music: ['Audio', 'Titel'], musicvideos: ['MusicVideo', 'Musikvideos'], books: ['Book,AudioBook', 'Bücher']};
+  const COUNT = {movies: ['Movie', 'Filme'], tvshows: ['Episode', 'Folgen'], music: ['Audio', 'Titel'], musicvideos: ['MusicVideo', 'Musikvideos'], books: ['Book,AudioBook', 'Bücher']};
   const libName = t => /[/\\:*?"<>|]/.test(t) ? 'Keine Zeichen wie / \\ : * ? " < > |' : '';
   /** Folder of the server's file system. */
   async function folder(path, chosen) {
@@ -367,7 +367,7 @@ const Admin = (() => {
       const [i, c, s, t, a] = r.map(x => x instanceof Error ? null : x), users = (s || []).filter(x => x.UserName), play = users.filter(x => x.NowPlayingItem);
       again(10000);
       return [i && box('', item(i.ServerName, 'Jellyfin ' + i.Version, i.HasUpdateAvailable ? 'Update verfügbar' : null)),
-        c && big([[num(c.MovieCount), 'Filme'], [num(c.SeriesCount), 'Serien'], [num(c.SongCount), 'Songs'], [num(users.length), 'Aktive Sitzungen']]),
+        c && big([[num(c.MovieCount), 'Filme'], [num(c.SeriesCount), 'Serien'], [num(c.SongCount), 'Lieder'], [num(users.length), 'Aktive Sitzungen']]),
         box('', item('Bibliotheken scannen', 'Sucht nach neuen und geänderten Dateien', null, scan)),
         s && box('Läuft gerade', play.length ? play.map(session) : item('Gerade läuft nichts')),
         box('Laufende Aufgaben', (t || []).filter(x => x.State !== 'Idle').map(task)),
@@ -403,12 +403,13 @@ const Admin = (() => {
     async check() {
       const r = await report('check');
       if (!r.status) return r;
-      const KINDS = {ohne_cover: 'Ohne Cover', ohne_liedtext: 'Ohne Liedtext', dubletten: 'Doppelt', falsche_staffel: 'Falsche Staffel'}, part = KINDS[kind] ? kind : 'ohne_cover', {anzahl, liste} = r[part];
-      const line = (x, group) => item(x.name, [x.von, part === 'falsche_staffel' && `Steht in Staffel ${x.staffel}, ${x.dateiname != null && x.dateiname !== x.staffel ? 'Dateiname sagt ' + x.dateiname : 'Ordner sagt ' + x.ordner}`, x.pfad].filter(Boolean).join('\n'), x.bytes ? bytes(x.bytes) : null, () => entry(x, x.art, 'check', group));
+      const KINDS = {ohne_cover: 'Ohne Cover', ohne_liedtext: 'Ohne Liedtext', dubletten: 'Doppelt', falsche_staffel: 'Falsche Staffel', ...(r.kaputte_videos && {kaputte_videos: 'Kaputte Videos'})}, part = KINDS[kind] ? kind : 'ohne_cover', {anzahl, liste} = r[part];
+      const line = (x, group) => item(x.name, [x.von, part === 'falsche_staffel' && `Steht in Staffel ${x.staffel}, ${x.dateiname != null && x.dateiname !== x.staffel ? 'Dateiname sagt ' + x.dateiname : 'Ordner sagt ' + x.ordner}`, x.grund, x.pfad].filter(Boolean).join('\n'), x.bytes ? bytes(x.bytes) : null, part === 'kaputte_videos' ? null : () => entry(x, x.art, 'check', group));
       const left = l => l.filter(x => !gone.has(x.id));
       return [again2('check', r), h('div', {className: 'head'}, ...Object.entries(KINDS).map(([k, n]) => pill(`${n} (${num(r[k].anzahl)})`, () => { kind = k; reload(); }, k === part))),
         anzahl > liste.length && note(`Die ersten ${num(liste.length)} von ${num(anzahl)}.`),
-        !anzahl && note('Hier ist alles in Ordnung.', 'ok'),
+        part === 'kaputte_videos' && note(`Geprüfte Dateien: ${num(r[part].geprueft)}`),
+        !anzahl && r[part].geprueft !== 0 && note('Hier ist alles in Ordnung.', 'ok'),
         ...(part === 'dubletten' ? liste.filter(g => left(g).length > 1).map(g => box(g[0].name, left(g).map(x => line(x, g)))) : [box(KINDS[part], left(liste).map(x => line(x)))])];
     },
     async libs() {
@@ -431,9 +432,9 @@ const Admin = (() => {
       try { r = await stat; } catch (e) { stat = null; throw e; }
       const [c, h3, nv, na, users, genres, artists, [films, k4, all, pics], plays, st] = r, share = (a, b) => `${num(a)} (${b > 0 ? Math.round(100 * a / b) : 0} %)`, line = (a, b) => item(a, null, b);
       const ranks = (l, unit) => l.map(([n, v]) => meter(n, `${num(v)} ${unit}`, 100 * v / l[0][1])), space = f => f && f.FreeSpace >= 0 ? `${bytes(f.FreeSpace)} frei von ${bytes(f.FreeSpace + f.UsedSpace)}` : '?', today = new Date().setHours(0, 0, 0, 0);
-      return [big([[num(c.MovieCount), 'Filme'], [num(c.SeriesCount), 'Serien'], [num(c.EpisodeCount), 'Episoden'], [num(c.SongCount), 'Songs']]), box('', line('Alben', num(c.AlbumCount)), line('Musikvideos', num(c.MusicVideoCount)), line('Bücher', num(c.BookCount))),
-        box('Gesamtlaufzeit', ['Filme', 'Episoden', 'Musik'].map((t, k) => line(t, h3[k]))), box('Neu hinzugefügt', line('Filme und Episoden, 7 Tage', num(nv[0])), line('Filme und Episoden, 30 Tage', num(nv[1])), line('Songs, 7 Tage', num(na[0])), line('Songs, 30 Tage', num(na[1]))),
-        box('Nutzung je Benutzer', (users || []).map(x => item(x[0], `Gesehen: ${num(x[1])} · Favoriten: ${num(x[2])} · Angefangen: ${num(x[3])}`))), box('Top-Genres (Filme und Serien)', ranks(genres, 'Titel')), box('Top-Künstler (nach Songs)', ranks(artists, 'Songs')),
+      return [big([[num(c.MovieCount), 'Filme'], [num(c.SeriesCount), 'Serien'], [num(c.EpisodeCount), 'Folgen'], [num(c.SongCount), 'Lieder']]), box('', line('Alben', num(c.AlbumCount)), line('Musikvideos', num(c.MusicVideoCount)), line('Bücher', num(c.BookCount))),
+        box('Gesamtlaufzeit', ['Filme', 'Folgen', 'Musik'].map((t, k) => line(t, h3[k]))), box('Neu hinzugefügt', line('Filme und Folgen, 7 Tage', num(nv[0])), line('Filme und Folgen, 30 Tage', num(nv[1])), line('Lieder, 7 Tage', num(na[0])), line('Lieder, 30 Tage', num(na[1]))),
+        box('Nutzung je Benutzer', (users || []).map(x => item(x[0], `Gesehen: ${num(x[1])} · Favoriten: ${num(x[2])} · Angefangen: ${num(x[3])}`))), box('Top-Genres (Filme und Serien)', ranks(genres, 'Titel')), box('Top-Künstler (nach Liedern)', ranks(artists, 'Lieder')),
         box('Qualität', k4 >= 0 && meter('Filme in 4K', share(k4, films), 100 * k4 / films), all >= 0 && pics >= 0 && meter('Ohne Cover (Filme und Serien)', share(all - pics, all), 100 * (all - pics) / all)),
         plays && box('Wiedergaben', line('Heute', num(plays.filter(e => ago(e.Date) >= today).length)), line('Letzte 7 Tage', num(plays.length))),
         st && box('Speicher', line('Programmdaten', space(st.ProgramDataFolder)), (st.Libraries || []).filter(l => (l.Folders || []).length).map(l => line(l.Name, space(l.Folders[0])))),
@@ -554,7 +555,11 @@ const Admin = (() => {
     const o = await get(`/Items/${i.Id}?userId=${S.user}`), spec = Logic.itemSpec(i.Type);
     if (!o) return;
     for (const f of Logic.fields(spec)) if (f.key && !(f.key in o)) o[f.key] = null; // an empty field can be filled in, too
-    const d = panel('Angaben', form(spec, o, '/Items/' + i.Id, {after: () => { d.close(); route(); }}));
+    const song = i.Type === 'Audio', text = l => (l || []).map(a => a.Name).join('; ');
+    const was = {artistText: text(o.ArtistItems), albumArtistText: text(o.AlbumArtists)}, people = (typed, before, l) => typed === before ? l : Logic.names(typed || ''); // untouched names stay whole
+    if (song) Object.assign(o, was);
+    const d = panel('Angaben', form(spec, o, '/Items/' + i.Id, {after: () => { d.close(); route(); }, ...(song && {warn: 'Die Angaben ändern sich auf dem Server, für alle Benutzer.',
+      wrap: ({artistText, albumArtistText, ...x}) => ({...x, ArtistItems: people(artistText, was.artistText, x.ArtistItems), AlbumArtists: people(albumArtistText, was.albumArtistText, x.AlbumArtists)})})}));
     d.classList.add('folgen');
   }
   async function pictures(i) {
@@ -613,5 +618,5 @@ const Admin = (() => {
     go();
   }
 
-  return {allowed, edit, pictures, page, reset: () => { admin = stat = null; }};
+  return {allowed, edit, details, pictures, send, page, reset: () => { admin = stat = null; Admin.is = false; }};
 })();

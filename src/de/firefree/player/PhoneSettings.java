@@ -59,6 +59,12 @@ final class PhoneSettings extends Screen {
     static final String AUTOPLAY_NEXT = "pref_autoplay_next";
     /** Boolean, default true: 10 seconds back shows the subtitles for that part. */
     static final String ECHO = "pref_echo_subs";
+    /** pref_still: Int, episodes without a sign of life until "Schaust du noch?", 0 = never. pref_jump: Int, seconds one jump takes in a film. */
+    static final String STILL = "pref_still", JUMP = "pref_jump";
+    static final String[] STILL_NAMES = {"Nach 2 Folgen", "Nach 4 Folgen", "Nach 6 Folgen", "Nie"};
+    static final int[] STILL_VALUES = {2, 4, 6, 0};
+    static final String[] JUMP_NAMES = {"5 Sekunden", "10 Sekunden", "15 Sekunden", "30 Sekunden"}, JUMP_BOOK_NAMES = {"10 Sekunden", "15 Sekunden", "30 Sekunden", "60 Sekunden"};
+    static final int[] JUMP_VALUES = {5, 10, 15, 30}, JUMP_BOOK_VALUES = {10, 15, 30, 60};
     /** pref_skip_intro: Int. 0 = Button zeigen (default), 1 = automatisch überspringen, 2 = aus. */
     static final String SKIP_INTRO = "pref_skip_intro";
     /** pref_hero_autoplay: Boolean, default true (the start-page hero switches by itself). Read by HomeView / PhoneRows. */
@@ -92,7 +98,8 @@ final class PhoneSettings extends Screen {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "ff-net"); t.setDaemon(true); return t; });
     private final Page page;
-    private final LinearLayout col;
+    private LinearLayout col; // where the next card goes
+    private TextView stillV, jumpV, jumpBookV, syncV;
     private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, geminiV, cacheV, fadeV, rgV, djV, tellsV, sleepV, introV, themeV;
     private Toggle spoilerT;
     private boolean destroyed;
@@ -123,7 +130,32 @@ final class PhoneSettings extends Screen {
         page.content.addView(col, new LinearLayout.LayoutParams(-1, -2));
 
         col.addView(Ui.text(act, TITLES[mode], P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
-        switch (mode) {
+        if (mode == TOP) buildSearch(); else build(mode);
+
+        View back = PhoneRows.roundButton(act, IconView.BACK, 0xB31E1E20);
+        LayoutParams bl = new LayoutParams(d(P.CTRL), d(P.CTRL), Gravity.TOP | Gravity.START);
+        bl.leftMargin = d(P.EDGE);
+        bl.topMargin = P.top + d(P.TOP_GAP);
+        addView(back, bl);
+        PhoneRows.tap(back, a::back, null);
+
+        if (mode == TOP || mode == ABOUT) PlayerUpdater.hook = () -> ui.post(() -> { if (!destroyed) paint(); });
+        Sync.hook = () -> { if (destroyed) return; paint(); if (rowsBox != null) buildRows(); };
+        paint();
+        cacheSize();
+    }
+
+    private void cacheSize() {
+        if (cacheV != null) io.execute(() -> {
+            long n = size(new File(a.getCacheDir(), "img"));
+            ui.post(() -> { if (!destroyed) cacheV.setText(mb(n)); });
+        });
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    private void build(int m) {
+        switch (m) {
             case ACCOUNT: buildAccount(); break;
             case PLAY: buildPlay(); break;
             case MUSIC: buildMusic(); break;
@@ -134,23 +166,96 @@ final class PhoneSettings extends Screen {
             case ABOUT: buildAbout(); break;
             default: buildTop();
         }
+    }
 
-        View back = PhoneRows.roundButton(act, IconView.BACK, 0xB31E1E20);
-        LayoutParams bl = new LayoutParams(d(P.CTRL), d(P.CTRL), Gravity.TOP | Gravity.START);
-        bl.leftMargin = d(P.EDGE);
-        bl.topMargin = P.top + d(P.TOP_GAP);
-        addView(back, bl);
-        PhoneRows.tap(back, a::back, null);
+    // ------------------------------------------------------------------ search: the rows of all pages, to be used where they are found
 
-        if (mode == TOP || mode == ABOUT) PlayerUpdater.hook = () -> ui.post(() -> { if (!destroyed) paint(); });
-        paint();
-        if (cacheV != null) io.execute(() -> {
-            long n = size(new File(a.getCacheDir(), "img"));
-            ui.post(() -> { if (!destroyed) cacheV.setText(mb(n)); });
+    private final java.util.Map<View, String> texts = new java.util.IdentityHashMap<>(); // row -> its words
+    private LinearLayout main, all;
+    private TextView none;
+    private EditText input;
+
+    /** A touch beside the search field puts the keyboard away, so it does not stay over the page that opens. */
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && input != null && input.hasFocus() && !(input.getGlobalVisibleRect(r) && r.contains((int) e.getRawX(), (int) e.getRawY()))) {
+            InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(input.getWindowToken(), 0);
+            input.clearFocus();
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    private LinearLayout box(LinearLayout into) {
+        LinearLayout l = new LinearLayout(a);
+        l.setOrientation(LinearLayout.VERTICAL);
+        into.addView(l, new LinearLayout.LayoutParams(-1, -2));
+        return l;
+    }
+
+    private void buildSearch() {
+        LinearLayout outer = col;
+        outer.setFocusableInTouchMode(true); // takes the first focus, else the keyboard field would have it
+        EditText in = input = new EditText(a);
+        in.setHint("Einstellung suchen");
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        in.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        in.setHintTextColor(Ui.INK3);
+        in.setTextColor(Ui.TEXT);
+        in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(P.T_BODY + 1));
+        in.setPadding(d(P.S2), 0, d(P.S2), 0);
+        in.setBackground(Ui.box(Ui.CARD, P.R_PANEL, Ui.LINE, Math.max(1, d(1))));
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, d(48));
+        il.topMargin = d(P.S2);
+        outer.addView(in, il);
+        none = Ui.text(a, "Dazu gibt es keine Einstellung.", P.T_BODY, Ui.INK3, Ui.REGULAR);
+        none.setPadding(d(4), d(P.S3), 0, 0);
+        none.setVisibility(GONE);
+        outer.addView(none, new LinearLayout.LayoutParams(-1, -2));
+        col = main = box(outer);
+        build(TOP);
+        all = box(outer);
+        in.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
+            @Override public void onTextChanged(CharSequence s, int x, int y, int z) {}
+            @Override public void afterTextChanged(android.text.Editable s) { find(s.toString()); }
         });
     }
 
-    // ------------------------------------------------------------------ pages
+    private void find(String q) {
+        List<String> words = new ArrayList<>();
+        for (String w : q.trim().split("\\s+")) if (!TasteLogic.fold(w).isEmpty()) words.add(TasteLogic.fold(w));
+        if (!words.isEmpty() && all.getChildCount() == 0) {
+            for (int m = ACCOUNT; m <= ABOUT; m++) {
+                all.addView(label(TITLES[m]), new LinearLayout.LayoutParams(-1, -2));
+                col = box(all);
+                build(m);
+            }
+            col = main;
+            paint();
+            cacheSize();
+        }
+        boolean any = filter(main, "", words);
+        for (int i = 0; i < all.getChildCount(); i += 2) {
+            boolean hit = !words.isEmpty() && filter(all.getChildAt(i + 1), TITLES[ACCOUNT + i / 2], words);
+            all.getChildAt(i).setVisibility(hit ? VISIBLE : GONE);
+            all.getChildAt(i + 1).setVisibility(hit ? VISIBLE : GONE);
+            any |= hit;
+        }
+        none.setVisibility(any || words.isEmpty() ? GONE : VISIBLE);
+    }
+
+    /** Leaves only the rows with all words, and what they stand in; without words everything is there again. */
+    private boolean filter(View v, String head, List<String> words) {
+        boolean hit = words.isEmpty();
+        if (texts.containsKey(v)) {
+            String t = TasteLogic.fold(head + " " + texts.get(v));
+            hit = true;
+            for (String w : words) hit &= t.contains(w);
+        } else if (v instanceof LinearLayout) for (int i = 0; i < ((LinearLayout) v).getChildCount(); i++) hit |= filter(((LinearLayout) v).getChildAt(i), head, words);
+        v.setVisibility(hit ? VISIBLE : GONE);
+        return hit;
+    }
 
     private void sub(int m) { a.push(new PhoneSettings(a, m)); }
 
@@ -205,7 +310,18 @@ final class PhoneSettings extends Screen {
         LinearLayout hc = card(null);
         LinearLayout who = accountHeader(true);
         PhoneRows.tap(who, () -> sub(ACCOUNT), null);
+        texts.put(who, "Konto");
         hc.addView(who, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout house = new LinearLayout(a);
+        house.setOrientation(LinearLayout.VERTICAL);
+        col.addView(house, new LinearLayout.LayoutParams(-1, -2));
+        Runnable show = () -> {
+            house.removeAllViews();
+            if (HomeNet.on) nav(card(null, house), IconView.GEAR, "Zuhause", () -> "Licht, Heizung und mehr", () -> HomeSheet.open(a, jf, true));
+        };
+        show.run();
+        HomeNet.check(jf, () -> ui.post(() -> { if (!destroyed) show.run(); }));
 
         // administrators only (asked once, the row appears when the answer is in)
         adminSlot = new LinearLayout(a);
@@ -243,9 +359,12 @@ final class PhoneSettings extends Screen {
         out.setGravity(Gravity.CENTER_VERTICAL);
         out.setPadding(d(P.S2), 0, d(P.S2), 0);
         PhoneRows.tap(out, this::confirmLogout, null);
+        texts.put(out, "Abmelden");
         acc.addView(out, new LinearLayout.LayoutParams(-1, d(52)));
         divider(acc);
         row(acc, "Quick Connect", () -> a.push(new PhoneAdmin(a, PhoneAdmin.QUICK)));
+        divider(acc);
+        syncV = row(acc, "Einstellungen abgleichen", () -> Sync.toggle(a, jf, () -> { if (!destroyed) paint(); }));
     }
 
     private void buildPlay() {
@@ -259,7 +378,11 @@ final class PhoneSettings extends Screen {
         subLangV = row(play, "Untertitelsprache", () -> pickLang(SUB_LANG, "Untertitelsprache"));
         divider(play);
         switchRow(play, "Nächste Folge automatisch", "Die nächste Folge startet von allein", AUTOPLAY_NEXT, true);
-        switchRow(play, "Untertitel beim Zurückspringen", "10 Sekunden zurück zeigt für diese Stelle, was gesagt wurde", ECHO, true);
+        switchRow(play, "Untertitel beim Zurückspringen", "Zeigt für die Stelle, zu der du zurückspringst, was gesagt wurde", ECHO, true);
+        divider(play);
+        stillV = row(play, "„Schaust du noch?“", () -> pickInt("„Schaust du noch?“", STILL_NAMES, STILL_VALUES, STILL, 4));
+        divider(play);
+        jumpV = row(play, "Springen im Film", () -> pickInt("Springen im Film", JUMP_NAMES, JUMP_VALUES, JUMP, 10));
         divider(play);
         introV = row(play, "Intro überspringen", () -> pickInt("Intro überspringen", INTRO_NAMES, null, SKIP_INTRO, 0));
     }
@@ -271,6 +394,8 @@ final class PhoneSettings extends Screen {
         switchRow(mus, "Lückenlos", "Alben ohne Pause zwischen den Titeln", GAPLESS, true);
         divider(mus);
         rgV = row(mus, "Gleiche Lautstärke", () -> pickInt("Gleiche Lautstärke", RG_NAMES, RG_VALUES, AudioPlayer.RG, 2));
+        divider(mus);
+        switchRow(mus, "Neues von deinen Künstlern", "Fragt einmal pro Woche bei Deezer nach, nur mit dem Namen des Künstlers", Fresh.ON, true);
         divider(mus);
         switchRow(mus, "Künstler gut mischen", "Zufall ohne denselben Künstler zweimal hintereinander", AudioPlayer.SMART_SHUFFLE, true);
         divider(mus);
@@ -286,6 +411,8 @@ final class PhoneSettings extends Screen {
                 "Mit Schlüssel übersetzt Google Gemini die Liedtexte, auch Dialekte wie algerisches Darja. Kostenlos unter aistudio.google.com. Außerdem für Film-Berater, Fragen zum Film und Untertitel-Übersetzung. Gesendet werden Liedzeilen, Titel und Künstler, dein Wunsch oder deine Frage, Titel, Jahr, Genres, Laufzeit, Rollen und Untertitelzeilen. Beim DJ: was du ihm sagst, die Genres und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, der Text der Ansagen. Mit der eigenen Stimme bleiben sie auf deinem Server. Für Hintergründe zu Liedern gehen Titel und Künstler an Wikipedia, dazu kurze Auszüge der Artikel an Google. Im Gratis-Tarif darf Google sie zum Verbessern nutzen. Ohne Schlüssel übersetzt Google Übersetzer. Leer lassen und speichern entfernt ihn.",
                 !Lyrics.geminiKey(jf.prefs).isEmpty(), k -> jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k).apply()));
         divider(mus);
+        jumpBookV = row(mus, "Springen im Hörbuch", () -> pickInt("Springen im Hörbuch und im Podcast", JUMP_BOOK_NAMES, JUMP_BOOK_VALUES, AudioPlayer.JUMP_BOOK, 30));
+        divider(mus);
         sleepV = row(mus, "Einschlaftimer", () -> pickInt("Einschlaftimer", SLEEP_NAMES, SLEEP_VALUES, SLEEP_DEFAULT, 0));
     }
 
@@ -293,6 +420,7 @@ final class PhoneSettings extends Screen {
         LinearLayout look = card(label("Darstellung"));
         switchRow(look, "Hero wechselt automatisch", "Das große Bild oben wechselt alle paar Sekunden", HERO_AUTOPLAY, true);
         rowsBox = card(label("Reihen der Startseite"));
+        texts.put(rowsBox, "Reihen der Startseite ordnen");
         buildRows();
         LinearLayout tp = card(label("Titelseiten"));
         switchRow(tp, "Titelmusik", "Beim Öffnen eines Films oder einer Serie läuft leise deren Titelmelodie (nicht im Lautlos-Modus)", ThemeMusic.ON, true);
@@ -315,7 +443,7 @@ final class PhoneSettings extends Screen {
         net.addView(cellNote, new LinearLayout.LayoutParams(-1, -2));
         divider(net);
         kbpsV = row(net, "Musik im Mobilfunk", () -> pickInt("Musik im Mobilfunk", KBPS_NAMES, KBPS_VALUES, AudioPlayer.CELL_KBPS, 0));
-        TextView kbpsNote = Ui.text(a, "Songs werden im Mobilfunk vom Server kleiner umgewandelt (spart Daten). Downloads sind nicht betroffen.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        TextView kbpsNote = Ui.text(a, "Lieder werden im Mobilfunk vom Server kleiner umgewandelt (spart Daten). Downloads sind nicht betroffen.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         kbpsNote.setLineSpacing(0, 1.25f);
         kbpsNote.setPadding(d(P.S2), 0, d(P.S2), d(P.S2));
         net.addView(kbpsNote, new LinearLayout.LayoutParams(-1, -2));
@@ -401,6 +529,7 @@ final class PhoneSettings extends Screen {
     private void nav(LinearLayout c, int icon, String title, java.util.function.Supplier<String> sum, Runnable tap) {
         if (c.getChildCount() > 0) divider(c);
         LinearLayout r = new LinearLayout(a);
+        texts.put(r, title);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
@@ -489,6 +618,7 @@ final class PhoneSettings extends Screen {
     /** Row with title left and the current value + chevron right; returns the value view. */
     private TextView row(LinearLayout c, String title, Runnable tap) {
         LinearLayout r = new LinearLayout(a);
+        texts.put(r, title);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(d(P.S2), 0, d(P.S2), 0);
@@ -565,6 +695,7 @@ final class PhoneSettings extends Screen {
 
     private Toggle switchRow(LinearLayout c, String title, String sub, String key, boolean def) {
         LinearLayout r = new LinearLayout(a);
+        texts.put(r, title + " " + sub);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
@@ -581,6 +712,7 @@ final class PhoneSettings extends Screen {
         r.addView(tx, tl);
         Toggle t = new Toggle(a, jf.prefs.getBoolean(key, def));
         r.addView(t, new LinearLayout.LayoutParams(d(46), d(28)));
+        sums.add(() -> { boolean on = jf.prefs.getBoolean(key, def); if (on != t.on) t.set(on); });
         PhoneRows.tap(r, () -> { boolean on = !t.on; t.set(on); jf.prefs.edit().putBoolean(key, on).apply(); }, null);
         c.addView(r, new LinearLayout.LayoutParams(-1, -2));
         return t;
@@ -632,6 +764,10 @@ final class PhoneSettings extends Screen {
         set(djV, DjVoice.label(jf.prefs));
         set(sleepV, SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
         if (themeV != null) themeV.setText(ThemeLogic.LEVEL_NAMES[ThemeLogic.nearestLevel(ThemeMusic.volume(jf))]);
+        set(stillV, STILL_NAMES[indexOf(STILL_VALUES, jf.prefs.getInt(STILL, 4))]);
+        set(jumpV, jf.prefs.getInt(JUMP, 10) + " Sekunden");
+        set(jumpBookV, jf.prefs.getInt(AudioPlayer.JUMP_BOOK, 30) + " Sekunden");
+        set(syncV, Sync.on(jf) ? "An" : "Aus");
         set(introV, INTRO_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SKIP_INTRO, 0)))]);
         set(updV, PlayerUpdater.summary(a));
         if (updNote != null) { updNote.setText(PlayerUpdater.desc); updNote.setVisibility(PlayerUpdater.desc.isEmpty() ? GONE : VISIBLE); }
@@ -1006,7 +1142,7 @@ final class PhoneSettings extends Screen {
 
     // ------------------------------------------------------------------ lifecycle
 
-    @Override void resume() { paint(); }
-    @Override void destroy() { destroyed = true; if (mode == TOP || mode == ABOUT) PlayerUpdater.hook = null; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
+    @Override void resume() { paint(); if (rowsBox != null) buildRows(); }
+    @Override void destroy() { destroyed = true; Sync.hook = null; if (mode == TOP || mode == ABOUT) PlayerUpdater.hook = null; ui.removeCallbacksAndMessages(null); io.shutdownNow(); }
     @Override boolean handleKey(KeyEvent e) { return false; }
 }

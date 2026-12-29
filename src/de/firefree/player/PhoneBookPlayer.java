@@ -114,12 +114,12 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         col.addView(row, rw);
         Ico prev = new Ico(a, Ico.PREV, 28), back = new Ico(a, Ico.BACK, 34), fwd = new Ico(a, Ico.FWD, 34), next = new Ico(a, Ico.NEXT, 28);
         play = new Ico(a, Ico.PAUSE, 30);
-        back.setLabel(String.valueOf(ap.backSec));
-        fwd.setLabel(String.valueOf(ap.fwdSec));
+        back.setLabel(String.valueOf(ap.bookSec()));
+        fwd.setLabel(String.valueOf(ap.bookSec()));
         play.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         play.setColor(0xFF000000);
         View[] bs = {prev, back, play, fwd, next};
-        Runnable[] go = {ap::prev, () -> ap.skipBy(-ap.backSec * 1000L), ap::toggle, () -> ap.skipBy(ap.fwdSec * 1000L), ap::next};
+        Runnable[] go = {ap::prev, () -> ap.skipBy(-ap.bookSec() * 1000L), ap::toggle, () -> ap.skipBy(ap.bookSec() * 1000L), ap::next};
         for (int i = 0; i < bs.length; i++) {
             int sz = bs[i] == play ? 68 : 52;
             FrameLayout cell = new FrameLayout(a);

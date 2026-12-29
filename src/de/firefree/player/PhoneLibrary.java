@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  * a swipe to the right queues.
  */
 final class PhoneLibrary extends Screen {
-    private static final String[] FILTERS = {"Alle", "Playlists", "Alben", "Künstler", "Merkliste Filme", "Merkliste Serien", "Mediatheken", "Mixe"};
+    private static final String[] FILTERS = {"Alle", "Playlists", "Alben", "Künstler", "Lieblingsfilme", "Lieblingsserien", "Mediatheken", "Mixe"};
     private static final int F_ALL = 0, F_LISTS = 1, F_ALBUMS = 2, F_ARTISTS = 3, F_MOVIES = 4, F_SERIES = 5, F_VIEWS = 6, F_MIX = 7;
     private static final String KIND = "FfKind";
     private final PhoneActivity a;
@@ -311,9 +311,9 @@ final class PhoneLibrary extends Screen {
         if (matches("heruntergeladen")) pins.add(1);
         if (filter == F_ALL && matches("dein jahr")) pins.add(2);
         boolean merk = filter == F_MOVIES || filter == F_SERIES;
-        sortBtn.setText("↕  " + (merk ? "Merkliste · " + (byName ? "alphabetisch" : "zuletzt hinzugefügt") : byName ? "Alphabetisch" : "Zuletzt verwendet"));
+        sortBtn.setText("↕  " + (merk ? "Favoriten · " + (byName ? "alphabetisch" : "zuletzt hinzugefügt") : byName ? "Alphabetisch" : "Zuletzt verwendet"));
         sortBtn.setVisibility(filter == F_VIEWS || filter == F_MIX ? GONE : VISIBLE);
-        msg.setText(!items.isEmpty() || pending || failed ? "" : !query.isEmpty() ? "Nichts gefunden." : merk ? "Deine Merkliste ist leer.\nTippe bei einem Titel auf das Herz." : "Hier ist noch nichts.");
+        msg.setText(!items.isEmpty() || pending || failed ? "" : !query.isEmpty() ? "Nichts gefunden." : merk ? "Noch keine Favoriten.\nTippe bei einem Titel auf das Herz." : "Hier ist noch nichts.");
         adapter.notifyDataSetChanged();
         if (toTop) list.setSelection(0); // a new filter or sort starts at the top; a refresh keeps the place
     }
@@ -452,7 +452,7 @@ final class PhoneLibrary extends Screen {
             PhoneNowIcon h = new PhoneNowIcon(a, PhoneNowIcon.HEART, 26);
             h.setColor(0xFFFFFFFF);
             tile.addView(h, new FrameLayout.LayoutParams(-1, -1));
-            name.setText("Lieblingssongs");
+            name.setText("Lieblingslieder");
             sub.setText("Playlist · deine Favoriten");
             wire(PhoneAlbum.likedItem(), PhoneAlbum.LIKED);
         }

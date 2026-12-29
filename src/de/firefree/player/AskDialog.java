@@ -61,7 +61,7 @@ final class AskDialog extends Dialog {
         if (touch) {
             EditText in = new EditText(act);
             in.setHint("Eigene Frage …");
-            in.setHintTextColor(Ui.INK3);
+            in.setHintTextColor(Dim.INK3);
             in.setTextColor(Ui.TEXT);
             in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(Dim.T_BODY));
             in.setSingleLine(true);
@@ -78,7 +78,7 @@ final class AskDialog extends Dialog {
         if (col.getChildCount() > 1) col.getChildAt(1).requestFocus();
     }
 
-    private void own(String q) { if (!q.trim().isEmpty() && isShowing()) ask(q.trim()); }
+    void own(String q) { if (!q.trim().isEmpty() && isShowing()) ask(q.trim()); }
 
     private void ask(String q) {
         col.removeAllViews();
@@ -105,7 +105,7 @@ final class AskDialog extends Dialog {
     }
 
     private void head(String s) {
-        TextView h = Ui.text(act, s, Dim.T_CAPTION, Ui.INK3, Ui.BOLD);
+        TextView h = Ui.text(act, s, Dim.T_CAPTION, Dim.INK3, Ui.BOLD);
         h.setPadding(Ui.dp(Dim.U12), 0, 0, Ui.dp(Dim.U8));
         h.setGravity(Gravity.CENTER_VERTICAL);
         if (light == null) light = KiLight.beside(h, 24, LoopLogic.SIGN, false); else light.to(h, false);

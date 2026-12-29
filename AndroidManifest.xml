@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.firefree.player"
-    android:versionCode="23"
-    android:versionName="0.5.8">
+    android:versionCode="24"
+    android:versionName="0.5.9">
 
     <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28" />
     <!-- INTERNET + cleartext: only used to talk to your own Jellyfin server (often plain http on the local network) -->
@@ -55,6 +55,14 @@
             </intent-filter>
         </activity>
 
+        <!-- TV: words of the voice key from the Fire Free launcher (cut out of the phone APK) -->
+        <activity android:name=".SayActivity" android:theme="@android:style/Theme.NoDisplay" android:exported="true">
+            <intent-filter>
+                <action android:name="de.firefree.player.SAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- phone: portrait, touch; on a TV it hands over to MainActivity -->
         <activity
             android:name=".PhoneActivity"
@@ -77,7 +85,9 @@
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density" />
-        <service android:name=".AudioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".DjWake" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- directBootAware: the alarm rings after a restart too, before the phone is unlocked -->
+        <service android:name=".AudioService" android:directBootAware="true" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name=".RemoteService" android:exported="false" />
         <service android:name=".RemoteTile" android:exported="true" android:label="Fernbedienung" android:icon="@drawable/ic_tile_remote" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
@@ -91,9 +101,10 @@
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <!-- alarm clock (PhoneAlarm): setAlarmClock needs no exact-alarm permission; set again after a reboot -->
         <receiver android:name=".UpdateResult" android:exported="false" />
-        <receiver android:name=".AlarmReceiver" android:exported="false">
+        <receiver android:name=".AlarmReceiver" android:directBootAware="true" android:exported="false">
             <intent-filter>
                 <action android:name="de.firefree.player.ALARM" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />

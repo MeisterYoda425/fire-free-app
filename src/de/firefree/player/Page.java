@@ -32,27 +32,26 @@ final class Page extends ScrollView {
         addView(content, new LayoutParams(-1, -2));
     }
 
+    Near[] parts; // rows of a long page (in a box inside `content`): those far from the screen are not drawn
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) { super.onLayout(changed, l, t, r, b); near(getScrollY()); }
+
+    @Override
+    protected void onScrollChanged(int l, int t, int ol, int ot) { super.onScrollChanged(l, t, ol, ot); near(t); }
+
+    private void near(int y) {
+        int h = getHeight();
+        if (parts != null && h > 0) for (Near p : parts) {
+            int top = y - ((View) p.getParent()).getTop();
+            p.window(top - h / 4, top + h + h / 4);
+        }
+    }
+
     @Override
     protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) { return 0; }
 
-    private android.animation.ValueAnimator glide;
-    private int glideTarget = -1;
-
-    /** One calm scroll to y (220 ms, decelerating); a new target restarts from where the page is now. */
-    void glideTo(int y) {
-        int max = Math.max(0, content.getHeight() - getHeight());
-        y = Math.max(0, Math.min(y, max));
-        if (y == glideTarget && glide != null && glide.isRunning()) return;
-        if (glide != null) glide.cancel();
-        int from = getScrollY();
-        glideTarget = y;
-        if (from == y) return;
-        final int to = y;
-        glide = android.animation.ValueAnimator.ofInt(from, to).setDuration(220);
-        glide.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
-        glide.addUpdateListener(an -> scrollTo(0, (int) an.getAnimatedValue()));
-        glide.start();
-    }
+    void glideTo(int y) { Glide.y(this, Math.max(0, Math.min(y, content.getHeight() - getHeight()))); }
 
     /** Glides so that the top of `section` (a direct child of `content`) is `anchorPx` below the screen top. */
     void scrollToSection(View section, int anchorPx) { glideTo(section.getTop() - anchorPx); }

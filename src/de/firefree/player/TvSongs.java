@@ -32,7 +32,7 @@ final class TvSongs extends FrameLayout {
         this.a = a;
         this.ap = ap;
         this.menu = menu;
-        status = Ui.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+        status = Ui.text(a, "", Dim.T_META, Dim.INK3, Ui.REGULAR);
         status.setPadding(Ui.dp(Dim.EDGE + Dim.S1), 0, 0, 0);
         addView(status, new LayoutParams(-1, Ui.dp(Dim.S3)));
         lv = new ListView(a);
@@ -145,13 +145,13 @@ final class TvSongs extends FrameLayout {
             LinearLayout tx = new LinearLayout(a);
             tx.setOrientation(VERTICAL);
             name = MusicUi.text(a, "", Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
-            artist = MusicUi.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+            artist = MusicUi.text(a, "", Dim.T_META, Dim.INK3, Ui.REGULAR);
             tx.addView(name, new LayoutParams(-1, -2));
             tx.addView(artist, new LayoutParams(-1, -2));
             LayoutParams xl = new LayoutParams(0, -2, 3f);
             xl.leftMargin = xl.rightMargin = Ui.dp(Dim.S2);
             addView(tx, xl);
-            album = MusicUi.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+            album = MusicUi.text(a, "", Dim.T_META, Dim.INK3, Ui.REGULAR);
             addView(album, new LayoutParams(0, -2, 2f));
             year = column(56);
             plays = column(40);
@@ -160,7 +160,7 @@ final class TvSongs extends FrameLayout {
         }
 
         private TextView column(int dp) {
-            TextView t = Ui.text(a, "", Dim.T_META, MusicUi.INK3, Ui.REGULAR);
+            TextView t = Ui.text(a, "", Dim.T_META, Dim.INK3, Ui.REGULAR);
             t.setGravity(Gravity.END);
             addView(t, new LayoutParams(Ui.dp(dp), -2));
             return t;

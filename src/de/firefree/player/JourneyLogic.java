@@ -64,6 +64,17 @@ final class JourneyLogic {
         return Math.max(0, Math.min(1, e));
     }
 
+    /** The quiet part of `l`; with too few quiet songs also the middle ones, loud ones only when there is nothing else (few genres on the server). */
+    static <T> List<T> calm(List<T> l, java.util.function.ToDoubleFunction<T> energy) {
+        List<T> r = new ArrayList<>();
+        for (double max : new double[] {.4, .6, 1}) {
+            r.clear();
+            for (T t : l) if (energy.applyAsDouble(t) <= max) r.add(t);
+            if (r.size() >= 15 || max > .5 && !r.isEmpty()) break;
+        }
+        return r;
+    }
+
     /** Wanted energy at position f (0..1) of the journey: starts a little below the peak, climbs to it, eases off at the very end. */
     static double target(double peak, double f) {
         double t = peak - .2 * (1 - Math.min(1, f / .6)) - .1 * Math.max(0, (f - .8) / .2);
@@ -146,6 +157,12 @@ final class JourneyLogic {
         // energy guesses
         assert energy("Ambient", 2001) < .25 && energy("Heavy Metal", 1985) > .8 && energy("", 0) == .5 && energy("Indie Rock", 2015) > .6;
         assert energy("Classical", 1950) < .15;
+        List<String> songs = new ArrayList<>(java.util.Collections.nCopies(15, "Ambient"));
+        songs.add("Heavy Metal"); songs.add("");
+        assert calm(songs, g -> energy(g, 0)).size() == 15;
+        songs.subList(0, 10).clear();
+        assert calm(songs, g -> energy(g, 0)).size() == 6 : "few quiet ones: unknown genres too, no metal";
+        assert calm(java.util.Arrays.asList("Metal"), g -> energy(g, 0)).size() == 1 && calm(new ArrayList<String>(), g -> 0).isEmpty();
         // arc
         assert target(.8, 0) < target(.8, .6) && target(.8, 1) < target(.8, .6) && Math.abs(target(.8, .6) - .8) < 1e-9;
         // years / title

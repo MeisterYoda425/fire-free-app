@@ -74,7 +74,7 @@ final class Overlays {
         if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         for (Row r : rows) {
             if (r.header) {
-                TextView h = Ui.text(a, r.label, Dim.T_CAPTION, Ui.INK3, Ui.BOLD);
+                TextView h = Ui.text(a, r.label, Dim.T_CAPTION, Dim.INK3, Ui.BOLD);
                 h.setPadding(Ui.dp(Dim.U12), Ui.dp(Dim.U6), Ui.dp(Dim.U12), Ui.dp(Dim.U4));
                 col.addView(h, new LinearLayout.LayoutParams(-1, -2));
                 continue;
@@ -94,7 +94,7 @@ final class Overlays {
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             if (r.small != null) {
-                TextView s = Ui.text(a, r.small, Dim.T_CAPTION, Ui.INK3, Ui.MEDIUM);
+                TextView s = Ui.text(a, r.small, Dim.T_CAPTION, Dim.INK3, Ui.MEDIUM);
                 row.addView(s, new LinearLayout.LayoutParams(-2, -2));
             }
             if (r.checked) {
@@ -132,6 +132,27 @@ final class Overlays {
     }
 
     /** Opens the settings page: the host activity's openSettings() (MainActivity, like PhoneActivity.openSettings); nothing happens if it has none. */
+    /** Asks before something bigger; "Abbrechen" has the focus. */
+    static void confirm(Activity a, Nav nav, String title, String yes, Runnable go) {
+        List<Row> ask = new ArrayList<>();
+        if (a instanceof PhoneActivity) {
+            ask.add(new Row(yes, null, go));
+            ask.add(new Row("Abbrechen", null, null));
+            nav.showOverlay(PhoneRows.sheet((PhoneActivity) a, title, ask));
+            return;
+        }
+        ask.add(Row.head(title));
+        ask.add(new Row("Abbrechen", null, null).first());
+        ask.add(new Row(yes, null, go));
+        menuAt(a, nav, ask);
+    }
+
+    /** "Gesehen" for a title: a series or a collection changes everything in it, so it asks first. */
+    static void all(Activity a, Nav nav, Jf.Item it, boolean seen, Runnable go) {
+        if (!"Series".equals(it.type) && !"BoxSet".equals(it.type)) { go.run(); return; }
+        confirm(a, nav, "Series".equals(it.type) ? "Alle Folgen ändern?" : "Alle Filme ändern?", seen ? "Alle als gesehen markieren" : "Alle als ungesehen markieren", go);
+    }
+
     static void openSettings(Activity a) {
         try {
             java.lang.reflect.Method m = a.getClass().getDeclaredMethod("openSettings");

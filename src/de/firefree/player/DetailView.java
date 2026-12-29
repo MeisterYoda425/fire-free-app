@@ -234,7 +234,7 @@ final class DetailView extends Screen implements Zoner.Host {
             if (src == null || destroyed) return;
             heroExec.execute(() -> {
                 Bitmap b = null;
-                try { b = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_H)); } catch (Throwable ignored) {}
+                try { b = Img.heroScrim(src, Math.min(1920, Ui.dp(Ui.W)), Ui.dp(HERO_H), false); } catch (Throwable ignored) {}
                 final Bitmap fb = b;
                 ui.post(() -> { if (!destroyed && fb != null) { heroPic.setImageBitmap(fb); } });
             });
@@ -302,7 +302,8 @@ final class DetailView extends Screen implements Zoner.Host {
             if (min > 0) p.add(Ui.duration(min));
         }
         if (it.stars > 0) p.add(Ui.stars(it.stars));
-        for (int i = 0; i < it.genres.size() && i < 2; i++) p.add(it.genres.get(i));
+        List<String> g = it.shownGenres();
+        p.addAll(g.subList(0, Math.min(2, g.size())));
         return Ui.joinMeta(p);
     }
 
@@ -354,7 +355,7 @@ final class DetailView extends Screen implements Zoner.Host {
     private void buildBadges(Jf.Item it, JSONObject o) {
         badges.removeAllViews();
         List<String> b = new ArrayList<>();
-        String fsk = Ui.fskLabel(it.rating);
+        String fsk = ShowLogic.fsk(it.rating);
         if (fsk != null && !it.isEpisode()) b.add(fsk);
         b.addAll(Badges.of(it, o)); // 4K / HDR10 / Dolby Vision / Dolby Atmos / 5.1 ...
         if (it.isEpisode() && stream(o, "Subtitle") != null) b.add("CC");
@@ -382,7 +383,7 @@ final class DetailView extends Screen implements Zoner.Host {
     private void addBadges(List<String> list) {
         badges.removeAllViews();
         for (String s : list) {
-            TextView t = Ui.text(act, s, Dim.T_CAPTION, 0xFFF0F0F2, Ui.BOLD);
+            TextView t = Ui.text(act, s, Dim.T_TAG, 0xFFF0F0F2, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
             t.setPadding(Ui.dp(Dim.U6), 0, Ui.dp(Dim.U6), 0);
             t.setBackground(Ui.box(0, Dim.R_TAG, 0x8CFFFFFF, Math.max(1, Ui.dp(Dim.HAIR))));
@@ -459,7 +460,7 @@ final class DetailView extends Screen implements Zoner.Host {
         // "Später ansehen": the Jellyfin like flag of the title (of the series on an episode page); plus -> check when set
         final String laterId = Browse.laterId(it);
         laterIcon = round(IconView.PLUS);
-        labelOnFocus(laterIcon, "Später ansehen");
+        labelOnFocus(laterIcon, "Merken");
         paintLater();
         Press.click(laterIcon, Focus.SCALE, .94f, () -> {
             boolean want = !later;
@@ -486,19 +487,7 @@ final class DetailView extends Screen implements Zoner.Host {
     }
 
     /** Picks a random regular episode of the series (specials excluded) and plays it. */
-    private void playRandomEpisode() {
-        io.execute(() -> {
-            try {
-                List<Jf.Item> all = Jf.parse(jf.http("GET", "/Shows/" + item.id + "/Episodes?userId=" + jf.user() + "&IsMissing=false" + Jf.FIELDS, null));
-                List<Jf.Item> pool = new ArrayList<>();
-                for (Jf.Item e : all) if (e.season > 0) pool.add(e);
-                if (pool.isEmpty()) pool = all;
-                if (pool.isEmpty()) return;
-                final Jf.Item pick = pool.get(new java.util.Random().nextInt(pool.size()));
-                ui.post(() -> { if (!destroyed) { ThemeMusic.stop(); PlayerActivity.play(act, pick.id, 0); } });
-            } catch (Exception ignored) {}
-        });
-    }
+    private void playRandomEpisode() { ThemeMusic.stop(); Play.random(act, jf, item.id, () -> destroyed); }
 
     /** Active state of ♡ / ✓: white disc with a black symbol (the heart solid). */
     private void paintFlag(IconView v, boolean on) {
@@ -510,6 +499,10 @@ final class DetailView extends Screen implements Zoner.Host {
     /** Sets favorite (fav = true) or watched through the server, flips the button only after the server said yes. */
     private void flag(boolean fav) {
         boolean want = fav ? !item.isFav : !item.isPlayed;
+        if (fav) applyFlag(true, want); else Overlays.all(act, nav, item, want, () -> applyFlag(false, want));
+    }
+
+    private void applyFlag(boolean fav, boolean want) {
         io.execute(() -> {
             try {
                 if (fav) jf.setFavorite(item.id, want); else jf.setPlayed(item.id, want);
@@ -781,7 +774,7 @@ final class DetailView extends Screen implements Zoner.Host {
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
             nl.topMargin = Ui.dp(Dim.S1);
             cm.addView(n, nl);
-            TextView rl = Ui.text(act, role(p), Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+            TextView rl = Ui.text(act, role(p), Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
             rl.setSingleLine(true);
             rl.setEllipsize(TextUtils.TruncateAt.END);
             rl.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -837,7 +830,7 @@ final class DetailView extends Screen implements Zoner.Host {
     private static String join(List<String> l) { return TextUtils.join(", ", l); }
 
     private static String langName(String code) {
-        if (code == null || code.isEmpty()) return null;
+        if (code == null || code.isEmpty() || code.matches("(?i)und|zxx|mis|mul")) return null; // codes for "unknown", "none", "other", "several"
         String c = code.toLowerCase(Locale.ROOT);
         switch (c) { case "ger": c = "deu"; break; case "fre": c = "fra"; break; case "dut": c = "nld"; break; case "chi": c = "zho"; break; case "cze": c = "ces"; break; case "gre": c = "ell"; break; case "rum": c = "ron"; break; default: }
         String n = new Locale(c).getDisplayLanguage(Locale.GERMAN);
@@ -846,7 +839,7 @@ final class DetailView extends Screen implements Zoner.Host {
 
     private void buildInfo(Jf.Item it, JSONObject o) {
         List<String[]> c1 = new ArrayList<>(), c2 = new ArrayList<>(), c3 = new ArrayList<>();
-        if (!it.genres.isEmpty()) c1.add(new String[] {"Genres", join(it.genres)});
+        if (!it.genres.isEmpty()) c1.add(new String[] {"Genres", join(it.shownGenres())});
         String d = germanDate(it.premiere);
         if (d != null) c1.add(new String[] {"Veröffentlicht", d});
         long min = it.runTicks / 600_000_000L;
@@ -878,7 +871,7 @@ final class DetailView extends Screen implements Zoner.Host {
         }
         if (!au.isEmpty()) c3.add(new String[] {"Audio", join(au)});
         if (!su.isEmpty()) c3.add(new String[] {"Untertitel", join(su)});
-        String fsk = Ui.fskLabel(it.rating);
+        String fsk = ShowLogic.fsk(it.rating);
         if (fsk != null) c3.add(new String[] {"Altersfreigabe", fsk});
         JSONArray st = o.optJSONArray("Studios");
         List<String> studios = new ArrayList<>();
@@ -895,7 +888,7 @@ final class DetailView extends Screen implements Zoner.Host {
             cv.setOrientation(LinearLayout.VERTICAL);
             boolean first = true;
             for (String[] kv : col) {
-                TextView k = Ui.text(act, kv[0], Dim.T_CAPTION, Ui.INK3, Ui.MEDIUM);
+                TextView k = Ui.text(act, kv[0], Dim.T_CAPTION, Dim.INK3, Ui.MEDIUM);
                 LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, -2);
                 kl.topMargin = Ui.dp(first ? 0 : 12);
                 cv.addView(k, kl);
@@ -917,8 +910,9 @@ final class DetailView extends Screen implements Zoner.Host {
         FocusRow r = row(sec, 10, 24);
         Zoner.Zone z = zone(sec, r);
         // genres first: each opens that genre as a grid (films or series, like this title)
-        for (int i = 0; i < it.genres.size() && i < 4; i++) {
-            final String genre = it.genres.get(i);
+        final List<String> genres = it.shownGenres();
+        for (int i = 0; i < genres.size() && i < 4; i++) {
+            final String genre = genres.get(i);
             TextView chip = Ui.text(act, genre, Dim.T_CAPTION, 0xFFFFFFFF, Ui.BOLD);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
@@ -964,12 +958,15 @@ final class DetailView extends Screen implements Zoner.Host {
 
     // ------------------------------------------------------------------ series: seasons and episodes
 
-    private void loadSeries(Jf.Item it) {
+    private void loadSeries(Jf.Item it) { loadSeries(it, true); }
+
+    private void loadSeries(Jf.Item it, boolean again) {
         io.execute(() -> {
             try {
+                java.util.concurrent.Future<List<Jf.Item>> up = Jf.beside(() -> Jf.parse(jf.nextUp(it.id))); // seasons and next episode at the same time
                 List<Jf.Item> ss = Jf.seasonList(jf.seasons(it.id));
                 Jf.Item next = null;
-                try { List<Jf.Item> n = Jf.parse(jf.nextUp(it.id)); if (!n.isEmpty()) next = n.get(0); } catch (Exception ignored) {}
+                try { List<Jf.Item> n = up.get(); if (!n.isEmpty()) next = n.get(0); } catch (java.util.concurrent.ExecutionException ignored) {}
                 final Jf.Item nx = next;
                 ui.post(() -> {
                     if (destroyed) return;
@@ -991,7 +988,9 @@ final class DetailView extends Screen implements Zoner.Host {
                     if (!seasons.isEmpty()) showSeason(pick);
                     buildRest();
                 });
-            } catch (Exception ignored) { ui.post(this::buildRest); }
+            } catch (Exception e) { // a short network gap must not leave a series without episodes
+                if (again) ui.postDelayed(() -> { if (!destroyed) loadSeries(it, false); }, 1500); else ui.post(this::buildRest);
+            }
         });
     }
 
@@ -1046,9 +1045,9 @@ final class DetailView extends Screen implements Zoner.Host {
             if (seasons.isEmpty()) return;
             final boolean want = !seasonAllPlayed;
             final String sid = seasons.get(season).id;
-            io.execute(() -> {
+            Overlays.confirm(act, nav, "Alle Folgen dieser Staffel ändern?", want ? "Alle als gesehen markieren" : "Alle als ungesehen markieren", () -> io.execute(() -> {
                 try { Browse.setSeasonPlayed(jf, sid, want); ui.post(() -> { if (!destroyed) { loadEpisodes(item.id, sid, null); refresh(); } }); } catch (Exception ignored) {}
-            });
+            }));
         });
         LinearLayout.LayoutParams sap = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.S3 + Dim.U6));
         sap.leftMargin = Ui.dp(Dim.S1);
@@ -1084,20 +1083,75 @@ final class DetailView extends Screen implements Zoner.Host {
         loadEpisodes(item.id, s.id, null);
     }
 
+    private String epSeason; // season of the drawn list
+    private int epShown; // counts the drawn episode lists: late missing episodes only go into the one they belong to
+
+    /** Pale line for an episode the server knows but has no file for: not focusable, nothing plays. */
+    private View missingRow(Jf.Item m) {
+        LinearLayout row = new LinearLayout(act);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1));
+        row.setAlpha(.45f);
+        View box = new View(act);
+        box.setBackground(Ui.box(0, Dim.S1, 0x66FFFFFF, Math.max(1, Ui.dp(Dim.HAIR))));
+        row.addView(box, new LinearLayout.LayoutParams(Ui.dp(Dim.WIDE_W / 2), Ui.dp(Dim.U40)));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = Ui.dp(Dim.U14);
+        row.addView(Ui.text(act, "Folge " + m.episode + " fehlt", Dim.T_BODY, Ui.TEXT, Ui.REGULAR), tl);
+        return row;
+    }
+
     /** Episode list of a season; `exceptId` = the episode page's own episode (not listed). */
     private void loadEpisodes(String seriesId, String seasonId, String exceptId) {
         final int want = season;
         io.execute(() -> {
             try {
                 List<Jf.Item> list = Jf.parse(jf.episodes(seriesId, seasonId));
-                ui.post(() -> { if (!destroyed && want == season) showEpisodes(list, exceptId); });
-            } catch (Exception ignored) {}
+                final int[] n = {-1};
+                ui.post(() -> { if (!destroyed && want == season) { showEpisodes(list, exceptId); epSeason = seasonId; n[0] = ++epShown; } });
+                List<Jf.Item> gone;
+                try { gone = jf.missingEpisodes(seriesId, seasonId, list); } catch (Exception e) { return; } // only an extra
+                if (!gone.isEmpty()) ui.post(() -> {
+                    if (destroyed || n[0] != epShown || eps == null) return;
+                    for (int i = 0; i < gone.size(); i++) {
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        lp.topMargin = Ui.dp(Dim.U6);
+                        eps.addView(missingRow(gone.get(i)), Math.min(eps.getChildCount(), Jf.missingAt(list, exceptId, gone.get(i)) + i), lp);
+                    }
+                    windowSoon();
+                });
+            } catch (Exception e) {
+                ui.post(() -> { if (!destroyed && want == season && eps != null && !seasonId.equals(epSeason)) failEpisodes(seriesId, seasonId, exceptId); });
+            }
         });
     }
 
+    /** The list did not come: never leave the rows of another season under this heading. */
+    private void failEpisodes(String seriesId, String seasonId, String exceptId) {
+        boolean had = epRows.contains(act.getCurrentFocus());
+        epShown++;
+        epSeason = null;
+        if (seasonAll != null) seasonAllPlayed = false;
+        epZone.v.removeAll(epRows);
+        for (View v : epRows) pics.remove(v.getTag());
+        epRows.clear();
+        eps.removeAllViews();
+        TextView t = Ui.text(act, "Konnte nicht geladen werden. Erneut versuchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(Dim.U28), 0, Ui.dp(Dim.U28), 0);
+        t.setBackground(Glass.pill(Dim.CTA));
+        Focus.make(t, Dim.CTA / 2f);
+        Press.click(t, Focus.SCALE, .94f, () -> loadEpisodes(seriesId, seasonId, exceptId));
+        eps.addView(t, new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTA)));
+        epZone.v.add(t);
+        epRows.add(t);
+        if (had) t.requestFocus();
+        windowSoon();
+    }
+
     private void showEpisodes(List<Jf.Item> list, String exceptId) {
-        if (eps == null) { // episode page: list is "Weitere Episoden"
-            TextView h = Ui.text(act, "Weitere Episoden", Dim.T_ROW, Ui.TEXT, Ui.BOLD);
+        if (eps == null) { // episode page: list is "Weitere Folgen"
+            TextView h = Ui.text(act, "Weitere Folgen", Dim.T_ROW, Ui.TEXT, Ui.BOLD);
             seasonHead = new LinearLayout(act);
             seasonHead.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.S2), Ui.dp(MARGIN), 0);
             seasonHead.addView(h);
@@ -1152,7 +1206,7 @@ final class DetailView extends Screen implements Zoner.Host {
 
     private void buildBadgesFromSeries(JSONObject e0) {
         List<String> b = new ArrayList<>();
-        String fsk = Ui.fskLabel(item.rating);
+        String fsk = ShowLogic.fsk(item.rating);
         if (fsk != null) b.add(fsk);
         b.addAll(Badges.of(item, e0));
         addBadges(b);
@@ -1193,7 +1247,7 @@ final class DetailView extends Screen implements Zoner.Host {
         col.setOrientation(LinearLayout.VERTICAL);
         long min = e.runTicks / 600_000_000L;
         String rest = Cards.remaining(e);
-        TextView small = Ui.text(act, "Episode " + e.episode + (min > 0 ? " · " + (rest != null ? rest : min + " Min.") : ""), Dim.T_CAPTION, Ui.INK3, Ui.REGULAR);
+        TextView small = Ui.text(act, "Folge " + e.episode + (min > 0 ? " · " + (rest != null ? rest : min + " Min.") : ""), Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
         col.addView(small, new LinearLayout.LayoutParams(-2, -2));
         TextView name = Ui.text(act, e.name, Dim.T_BODY, Ui.TEXT, Ui.BOLD);
         name.setSingleLine(true);

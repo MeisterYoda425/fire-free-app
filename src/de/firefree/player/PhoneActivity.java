@@ -62,6 +62,7 @@ public final class PhoneActivity extends Activity implements Nav {
             getWindow().setAttributes(lp);
         }
         root = new FrameLayout(this);
+        fly = new PosterFly(root);
         root.setBackgroundColor(Ui.BG);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -100,6 +101,7 @@ public final class PhoneActivity extends Activity implements Nav {
         root.addView(offBanner, ol);
         checkServer();
         offUi.postDelayed(() -> PhoneCommon.prebuffer(this), 2500); // after the first screen is up
+        offUi.postDelayed(() -> Line.warm(this, jf, false), 3000); // the first film start finds the line measured
     }
 
     // ------------------------------------------------------------------ offline mode
@@ -242,6 +244,7 @@ public final class PhoneActivity extends Activity implements Nav {
     private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear || s instanceof DjView; }
 
     @Override public void goTab(int i) {
+        fly.finish();
         if (i == tab) { while (!stack.isEmpty()) pop(false); } // the same tab asked for: back to its root page (resumed once below)
         else {
             while (!stack.isEmpty() && full(stack.get(stack.size() - 1))) pop(false); // a full-screen player does not wait behind a tab
@@ -261,11 +264,16 @@ public final class PhoneActivity extends Activity implements Nav {
     }
 
     /** Puts a page on top (title page, grid, album, Läuft gerade ...). */
+    private PosterFly fly;
+
     void push(Screen s) {
+        fly.finish();
         Screen old = current();
-        if (old != null) { old.pause(); old.trim(); old.setVisibility(View.GONE); }
+        PhoneDetail film = resumed && old != null && s instanceof PhoneDetail ? (PhoneDetail) s : null;
+        if (old != null) { old.pause(); if (film == null) { old.trim(); old.setVisibility(View.GONE); } }
         stack.add(s);
         host.addView(s, new FrameLayout.LayoutParams(-1, -1));
+        if (film != null) fly.go(true, film, film.from, film.poster, () -> { old.trim(); old.setVisibility(View.GONE); film.landed(); });
         if (full(s)) chrome(false);
         if (resumed) s.resume();
     }
@@ -280,11 +288,13 @@ public final class PhoneActivity extends Activity implements Nav {
     }
 
     private void pop(boolean res) {
+        fly.finish();
         Screen s = stack.remove(stack.size() - 1);
         s.pause();
         s.destroy();
-        host.removeView(s);
         Screen now = current();
+        if (res && resumed && now != null && s instanceof PhoneDetail) fly.go(false, s, ((PhoneDetail) s).from, ((PhoneDetail) s).poster, () -> host.removeView(s));
+        else host.removeView(s);
         if (now != null) { now.setVisibility(View.VISIBLE); if (resumed && res) now.resume(); }
         if (full(s)) chrome(!full(now));
     }
@@ -352,7 +362,12 @@ public final class PhoneActivity extends Activity implements Nav {
         openNowPlaying();
     }
 
-    @Override public void openDetail(String itemId) { push(new PhoneDetail(this, itemId)); }
+    @Override public void openDetail(String itemId) {
+        RoundImage card = PosterFly.tapped(itemId);
+        PhoneDetail p = new PhoneDetail(this, itemId);
+        if (card != null) p.from(card);
+        push(p);
+    }
     /** Series page with that season selected ("Zur Staffel"). */
     void openDetail(String seriesId, String seasonId) { push(new PhoneDetail(this, seriesId, seasonId)); }
     void openSettings() { if (!(current() instanceof PhoneSettings)) push(new PhoneSettings(this)); }
@@ -388,6 +403,7 @@ public final class PhoneActivity extends Activity implements Nav {
     @Override public void addServer() { showLogin(); }
 
     private void showLogin() {
+        fly.finish();
         closeOverlay();
         for (List<Screen> l : stacks.values()) for (Screen p : l) { p.pause(); p.destroy(); host.removeView(p); }
         stacks.clear();
@@ -436,8 +452,19 @@ public final class PhoneActivity extends Activity implements Nav {
         super.onBackPressed();
     }
 
-    @Override protected void onStart() { super.onStart(); if (jf != null) { Remote.hold(this, jf); Remote.setNav(this); } }
-    @Override protected void onStop() { Remote.clearNav(this); Remote.drop(this); super.onStop(); }
+    private HomeNews house;
+    private volatile boolean front;
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (jf == null) return;
+        Sync.start();
+        front = true;
+        if (house == null) house = new HomeNews(jf, () -> { AudioPlayer p = AudioPlayer.peek(); return front || p != null && p.wantsPlay(); /* off the main thread: playing() may not be asked here */ }, n -> HouseNote.show(getApplicationContext(), jf, n));
+        Remote.hold(this, jf);
+        Remote.setNav(this);
+    }
+    @Override protected void onStop() { front = false; Remote.clearNav(this); Remote.drop(this); super.onStop(); }
 
     @Override protected void onResume() {
         super.onResume();
@@ -450,10 +477,11 @@ public final class PhoneActivity extends Activity implements Nav {
         if (built) { checkServer(); Handoff.openPending(this); }
         if (mini != null) mini.run(true);
     }
-    @Override protected void onPause() { resumed = false; if (mini != null) mini.run(false); Screen s = current(); if (s != null) s.pause(); super.onPause(); }
+    @Override protected void onPause() { resumed = false; fly.finish(); Fresh.stop(true); if (mini != null) mini.run(false); Screen s = current(); if (s != null) s.pause(); super.onPause(); }
 
     @Override
     protected void onDestroy() {
+        if (house != null) house.close();
         offUi.removeCallbacksAndMessages(null);
         if (Jf.onSignedOut == signedOut) Jf.onSignedOut = null;
         for (List<Screen> l : stacks.values()) for (Screen s : l) s.destroy();

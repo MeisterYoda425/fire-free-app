@@ -9,14 +9,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
-import android.net.Uri;
+import android.media.ToneGenerator;
 import android.os.Handler;
 import android.os.Looper;
 import android.media.session.MediaSession;
 import android.os.Build;
 import android.os.IBinder;
+
+import java.io.File;
+import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * Keeps the process in the foreground while music plays, so Android does not stop playback when another app (or the home screen)
@@ -36,6 +41,7 @@ public final class AudioService extends Service {
     private static final int RING_ID = 8;
     private static final long RING_MAX_MS = 10 * 60_000L; // never rings forever
     private static MediaPlayer ring;
+    private static ToneGenerator beep; // when the system has no ringtone that plays
     private static final Handler ringMain = new Handler(Looper.getMainLooper());
     private static Context ringApp;
     private static final Runnable ringTimeout = () -> ringStop(ringApp);
@@ -116,38 +122,116 @@ public final class AudioService extends Service {
     /** Starts the system alarm ringtone (main thread). The sound starts here at once; the service + notification with "Stopp" follow if Android allows. */
     static void ring(Context c) {
         final Context app = c.getApplicationContext();
-        if (ring != null) return;
+        if (ringing()) return;
         ringApp = app;
-        try {
-            Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            if (u == null) u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            MediaPlayer m = new MediaPlayer();
-            try {
-                m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                m.setDataSource(app, u);
+        for (int type : new int[] {RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE, RingtoneManager.TYPE_NOTIFICATION}) {
+            MediaPlayer m = alarmPlayer(app);
+            try { // each on its own: "no alarm tone" in the system settings fails here, not in getDefaultUri
+                m.setDataSource(app, RingtoneManager.getDefaultUri(type));
                 m.setLooping(true);
                 m.prepare();
                 m.start();
-            } catch (Exception e) { m.release(); throw e; }
-            ring = m;
-        } catch (Exception e) { send(app, new Intent(app, AudioService.class).setAction(A_RINGSTOP)); return; } // no ringtone: at least let the service leave
+                ring = m;
+                break;
+            } catch (Exception e) { m.release(); }
+        }
+        if (ring == null) try {
+            beep = new ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME);
+            beep.startTone(ToneGenerator.TONE_SUP_RINGTONE); // repeats until stopped
+        } catch (Exception e) { beep = null; send(app, new Intent(app, AudioService.class).setAction(A_RINGSTOP)); return; } // no sound at all: at least let the service leave
+        ringMain.removeCallbacks(ringTimeout);
         ringMain.postDelayed(ringTimeout, RING_MAX_MS);
+        ringShow(app);
+    }
+
+    static boolean ringing() { return ring != null || beep != null; }
+
+    private static MediaPlayer alarmPlayer(Context app) {
+        MediaPlayer m = new MediaPlayer();
+        m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        m.setWakeMode(app, android.os.PowerManager.PARTIAL_WAKE_LOCK);
+        return m;
+    }
+
+    /** The service and the notification with "Stopp" for what rings. */
+    private static void ringShow(Context app) {
         try {
-            if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(new Intent(app, AudioService.class).setAction(A_RINGSTOP).putExtra("ring", true));
-            else app.startService(new Intent(app, AudioService.class).setAction(A_RINGSTOP).putExtra("ring", true));
+            Intent i = new Intent(app, AudioService.class).setAction(A_RINGSTOP).putExtra("ring", true);
+            if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i); else app.startService(i);
         } catch (Exception e) { // not allowed from the background: a plain notification still gives the "Stopp" button
             try { ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).notify(RING_ID, ringNote(app)); } catch (Exception ignored) {}
         }
     }
 
+    /**
+     * "DJ weckt dich": the prepared files one after the other, as loud as an alarm. Then `next` starts the music (false = there is none);
+     * its start ends this through ringStop. Without music 15 s later the song starts again, and without a song the ringtone rings.
+     */
+    static void wake(Context c, List<File> files, BooleanSupplier next) {
+        final Context app = c.getApplicationContext();
+        if (ringing()) return;
+        ringApp = app;
+        if (!piece(app, files, 0, next)) { ring(app); return; }
+        ringMain.removeCallbacks(ringTimeout);
+        ringMain.postDelayed(ringTimeout, 2 * RING_MAX_MS);
+        ringShow(app);
+    }
+
+    private static boolean piece(Context app, List<File> files, int from, BooleanSupplier next) {
+        for (int i = from; i < files.size(); i++) {
+            final int at = i;
+            final MediaPlayer m = alarmPlayer(app);
+            try {
+                m.setDataSource(files.get(i).getPath());
+                m.prepare();
+                m.setOnCompletionListener(x -> ended(app, files, at, next, m));
+                m.setOnErrorListener((x, what, extra) -> { ended(app, files, at, next, m); return true; });
+                m.setVolume(.02f, .02f);
+                m.start();
+            } catch (Exception e) { m.release(); continue; }
+            if (ring != null) ring.release();
+            ring = m;
+            final boolean song = DjWake.SONG.equals(files.get(i).getName());
+            final long t0 = android.os.SystemClock.elapsedRealtime();
+            new Runnable() {
+                @Override public void run() {
+                    if (ring != m) return;
+                    long e = android.os.SystemClock.elapsedRealtime() - t0;
+                    float v = song ? AlarmLogic.ramp(e + 10_000, 90_000) : .6f; // the voice is understood from the first word, the song comes slowly
+                    try { m.setVolume(v, v); } catch (Exception ignored) {}
+                    if (song && v < 1f) ringMain.postDelayed(this, 500);
+                }
+            }.run();
+            return true;
+        }
+        return false;
+    }
+
+    private static void ended(Context app, List<File> files, int at, BooleanSupplier next, MediaPlayer m) {
+        if (ring != m || piece(app, files, at + 1, next)) return; // stopped meanwhile, or the next file plays
+        ringMain.postDelayed(() -> {
+            if (ring != m) return; // "Stopp", or the music plays
+            try {
+                if (!DjWake.SONG.equals(files.get(at).getName())) throw new IllegalStateException();
+                m.setLooping(true);
+                m.start();
+                ringMain.removeCallbacks(ringTimeout);
+                ringMain.postDelayed(ringTimeout, RING_MAX_MS);
+            } catch (Exception e) { ring = null; m.release(); ring(app); }
+        }, next.getAsBoolean() ? 15_000 : 0);
+    }
+
     /** Stops the fallback ringtone (the alarm music started, the user pressed Stopp or opened the app). Safe when nothing rings. */
     static void ringStop(Context c) {
+        if (!ringing()) return;
         MediaPlayer m = ring;
-        if (m == null) return;
         ring = null;
         ringMain.removeCallbacks(ringTimeout);
-        try { m.stop(); } catch (Exception ignored) {}
-        try { m.release(); } catch (Exception ignored) {}
+        if (m != null) {
+            try { m.stop(); } catch (Exception ignored) {}
+            try { m.release(); } catch (Exception ignored) {}
+        }
+        if (beep != null) { beep.stopTone(); beep.release(); beep = null; }
         if (c == null) return;
         Context app = c.getApplicationContext();
         try { ((NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).cancel(RING_ID); } catch (Exception ignored) {}
@@ -165,7 +249,7 @@ public final class AudioService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, RING_CHANNEL) : new Notification.Builder(c);
         PendingIntent stop = act(c, A_RINGSTOP, 9);
         b.setSmallIcon(R.drawable.ic_stat_music).setContentTitle("Wecker").setContentText("Tippen zum Stoppen").setOngoing(true).setContentIntent(stop)
-                .setCategory(Notification.CATEGORY_ALARM).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stopp", stop).build());
+                .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stopp", stop).build());
         return b.build();
     }
 
@@ -174,13 +258,20 @@ public final class AudioService extends Service {
         String action = i == null ? null : i.getAction();
         if (A_RINGSTOP.equals(action)) { // alarm ringtone: started with "ring" (notification), ended without
             try { startForeground(RING_ID, ringNote(this)); } catch (Exception e) { stopSelf(startId); return START_NOT_STICKY; }
-            if (!i.getBooleanExtra("ring", false)) ringStop(null);
-            if (ring != null) return START_NOT_STICKY; // still ringing
+            if (!i.getBooleanExtra("ring", false) && ringing()) { // still ringing: this is "Stopp", not the player taking over
+                ringStop(null);
+                if (AudioPlayer.peek() != null && AudioPlayer.peek().wantsPlay()) AudioPlayer.peek().pause(); // music that is only being loaded
+            }
+            if (ringing()) return START_NOT_STICKY; // still ringing
             AudioPlayer p = AudioPlayer.peek();
             if (p != null && p.wantsPlay() && p.hasTrack()) { try { startForeground(ID, build(this)); } catch (Exception ignored) {} }
             else stopForeground(true);
             try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(RING_ID); } catch (Exception ignored) {}
             if (p == null || !p.wantsPlay()) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (action == null && ringing()) { // the player loads or gave up while the alarm sounds: "Stopp" and the foreground stay the alarm's
+            try { startForeground(RING_ID, ringNote(this)); } catch (Exception ignored) {}
             return START_NOT_STICKY;
         }
         try {
@@ -196,8 +287,8 @@ public final class AudioService extends Service {
                 case A_PREV: p.prev(); break;
                 case A_NEXT: p.next(); break;
                 case A_TOGGLE: p.toggle(); break;
-                case A_BACK: p.skipBy(-p.backSec * 1000L); break;
-                case A_FWD: p.skipBy(p.fwdSec * 1000L); break;
+                case A_BACK: p.skipBy(-p.bookSec() * 1000L); break;
+                case A_FWD: p.skipBy(p.bookSec() * 1000L); break;
                 case A_SLEEP10: p.sleepExtend(10); break;
                 case A_STOP: p.stop(); break;
                 default:

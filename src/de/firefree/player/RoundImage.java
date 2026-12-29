@@ -19,6 +19,7 @@ import android.view.View;
  */
 final class RoundImage extends View {
     float radius;
+    Jf.Item film; // whose poster this card shows, for the way to its page (PosterFly)
 
     void setRadius(float r) { if (r != radius) { radius = r; invalidate(); } }
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);

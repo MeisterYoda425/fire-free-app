@@ -97,7 +97,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         scroll.addView(col, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, 0, 1f));
 
-        msg = Ui.text(a, "", Dim.T_BODY, MusicUi.INK3, Ui.REGULAR);
+        msg = Ui.text(a, "", Dim.T_BODY, Dim.INK3, Ui.REGULAR);
         Spinner.onLoadingText(msg);
         msg.setVisibility(GONE);
         col.addView(msg, new LinearLayout.LayoutParams(-2, -2));
