@@ -107,6 +107,9 @@ final class PhoneMusic extends Screen {
         addView(head, hl);
         TextView title = Ui.text(a, "Musik", P.T_PAGE, Ui.TEXT, Ui.BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams hol = new LinearLayout.LayoutParams(Ui.dp(P.CTRL), Ui.dp(P.CTRL));
+        hol.rightMargin = Ui.dp(P.S1);
+        head.addView(HomeUi.door(a), hol);
         DlButton dlb = DlButton.button(a, 20); // "Downloads" page: what is stored for offline use
         dlb.setBackground(Glass.circle());
         dlb.setContentDescription("Downloads");
@@ -139,7 +142,7 @@ final class PhoneMusic extends Screen {
             TextView p = pill(MusicView.SUBS[i], false);
             PhoneNowPlaying.tap(p, () -> selectSub(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -1);
-            if (i > 0) lp.leftMargin = Ui.dp(8);
+            if (i > 0) lp.leftMargin = Ui.dp(P.S1);
             pillBox.addView(p, lp);
             pills.add(p);
         }
@@ -196,7 +199,7 @@ final class PhoneMusic extends Screen {
     private TextView pill(String s, boolean on) {
         TextView t = Ui.text(a, s, P.T_META, on ? 0xFF000000 : 0xD9FFFFFF, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        t.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
         t.setBackground(pillBg(on));
         return t;
     }
@@ -226,13 +229,13 @@ final class PhoneMusic extends Screen {
             TextView p = pill(names[i], i == on);
             PhoneNowPlaying.tap(p, () -> { for (int k = 0; k < ps.size(); k++) stylePill(ps.get(k), k == idx); pick.accept(idx); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(32));
-            if (i > 0) lp.leftMargin = Ui.dp(8);
+            if (i > 0) lp.leftMargin = Ui.dp(P.S1);
             row.addView(p, lp);
             ps.add(p);
         }
         for (TextView x : extras) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(32));
-            lp.leftMargin = Ui.dp(8);
+            lp.leftMargin = Ui.dp(P.S1);
             row.addView(x, lp);
         }
         hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
@@ -463,8 +466,8 @@ final class PhoneMusic extends Screen {
                 Ico mi = new Ico(a, Ico.SHUFFLE, 18);
                 mi.setColor(0xFF000000);
                 mix.addView(mi, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
-                TextView mt = Ui.text(a, "Alle zufällig abspielen", 15, 0xFF000000, Ui.BOLD);
-                mt.setPadding(Ui.dp(8), 0, 0, 0);
+                TextView mt = Ui.text(a, "Alle zufällig abspielen", P.T_LEAD, 0xFF000000, Ui.BOLD);
+                mt.setPadding(Ui.dp(P.S1), 0, 0, 0);
                 mix.addView(mt);
                 PhoneNowPlaying.tap(mix, () -> { List<JSONObject> l = new ArrayList<>(videoShown); Collections.shuffle(l); playVideos(l, 0); });
                 LinearLayout mh = new LinearLayout(a);
@@ -499,6 +502,16 @@ final class PhoneMusic extends Screen {
         return row;
     }
 
+    private View drivePill() {
+        return tile("Fahrmodus", P.T_BODY, Ui.box(0xFF1C1C1E, P.R_CARD, 0, 0), a::openDrive);
+    }
+
+    private LinearLayout.LayoutParams driveLp() {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA));
+        l.setMargins(Ui.dp(P.EDGE), Ui.dp(GAP), Ui.dp(P.EDGE), 0);
+        return l;
+    }
+
     private View tile(String label, float size, android.graphics.drawable.Drawable bg, Runnable tap) {
         TextView t = Ui.text(a, label, size, 0xFFFFFFFF, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
@@ -515,13 +528,13 @@ final class PhoneMusic extends Screen {
         JSONObject hero = !recent.isEmpty() ? recent.get(0) : albums.isEmpty() ? null : albums.get(Math.abs(jf.deviceId.hashCode()) % albums.size());
         if (hero != null) recentBox.addView(heroCard(hero, !recent.isEmpty()), heroLp());
         boolean any = hero != null;
-        if (jf.connected() && !offline) { recentBox.addView(forYou()); any = true; }
+        if (jf.connected() && !offline) { recentBox.addView(forYou()); recentBox.addView(drivePill(), driveLp()); any = true; }
         any |= addRow("Zuletzt gehört", recent, 0);
         any |= addRow("Für dich", lists, 1);
         any |= freshRow();
         if (jf.connected() && !offline) { // Klang-Reise, right under "Für dich": the same 22 dp above and below as between two rows
             LinearLayout.LayoutParams jl = heroLp();
-            jl.topMargin = Ui.dp(24);
+            jl.topMargin = Ui.dp(P.S3);
             jl.bottomMargin = 0;
             recentBox.addView(PhoneJourney.card(a), jl);
             any = true;
@@ -539,17 +552,17 @@ final class PhoneMusic extends Screen {
         if (used > 0 || Downloads.queuedCount(a) > 0) {
             LinearLayout tile = new LinearLayout(a);
             tile.setGravity(Gravity.CENTER_VERTICAL);
-            tile.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+            tile.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
             tile.setBackground(Glass.panel(P.R_PANEL));
             DlButton ic = DlButton.button(a, 20);
             ic.setColor(0xFF1ED760);
             tile.addView(ic, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
             LinearLayout tx = new LinearLayout(a);
             tx.setOrientation(LinearLayout.VERTICAL);
-            tx.addView(Ui.text(a, offline ? "Offline verfügbar" : "Heruntergeladen", P.T_BODY + 1, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+            tx.addView(Ui.text(a, offline ? "Offline verfügbar" : "Heruntergeladen", P.T_LEAD, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
             tx.addView(Ui.text(a, DownloadLogic.size(used) + " auf diesem Gerät", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams txl = new LinearLayout.LayoutParams(0, -2, 1f);
-            txl.leftMargin = Ui.dp(12);
+            txl.leftMargin = Ui.dp(P.GAP);
             tile.addView(tx, txl);
             PhoneNowPlaying.tap(tile, () -> a.push(new PhoneDownloads(a, null)));
             LinearLayout.LayoutParams tl = heroLp();
@@ -588,18 +601,18 @@ final class PhoneMusic extends Screen {
         TextView k = MusicUi.text(a, resume ? "WEITERHÖREN" : "ENTDECKEN", 11, 0xFF9A9AA2, Ui.BOLD);
         k.setLetterSpacing(.08f);
         tx.addView(k, new LinearLayout.LayoutParams(-1, -2));
-        TextView t = Ui.text(a, it.name, 20, Ui.TEXT, Ui.BOLD);
+        TextView t = Ui.text(a, it.name, P.T_ROW, Ui.TEXT, Ui.BOLD);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = Ui.dp(4);
+        tl.topMargin = Ui.dp(Dim.S0);
         tx.addView(t, tl);
         tx.addView(MusicUi.text(a, it.artist == null ? "" : it.artist, 14, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);
-        ml.topMargin = Ui.dp(4);
+        ml.topMargin = Ui.dp(Dim.S0);
         tx.addView(MusicUi.text(a, AudioLogic.albumLine(it.year, al.optInt("ChildCount"), al.optLong("RunTimeTicks") / Lyrics.MS), 12, 0xFF9A9AA2, Ui.REGULAR), ml);
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
-        xl.leftMargin = Ui.dp(14);
+        xl.leftMargin = Ui.dp(P.GAP);
         top.addView(tx, xl);
         PhoneNowPlaying.tap(top, () -> openAlbum(al));
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
@@ -613,7 +626,7 @@ final class PhoneMusic extends Screen {
         Ico pi = new Ico(a, Ico.PLAY, 16);
         pi.setColor(0xFF000000);
         play.addView(pi, new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
-        TextView pt = Ui.text(a, "Abspielen", 15, 0xFF000000, Ui.BOLD);
+        TextView pt = Ui.text(a, "Abspielen", P.T_LEAD, 0xFF000000, Ui.BOLD);
         Runnable paint = () -> {
             AudioPlayer.Track c = ap.current();
             boolean same = c != null && al.optString("Id").equals(c.it.albumId);
@@ -622,7 +635,7 @@ final class PhoneMusic extends Screen {
         };
         paint.run();
         LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(-2, -2);
-        ptl.leftMargin = Ui.dp(8);
+        ptl.leftMargin = Ui.dp(P.S1);
         play.addView(pt, ptl);
         PhoneNowPlaying.tap(play, () -> heroPlay(al, paint));
         btns.addView(play, new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f));
@@ -632,11 +645,11 @@ final class PhoneMusic extends Screen {
         PhoneNowPlaying.tap(plus, () -> queueAlbum(al, plus));
         for (View v : new View[] {sh, plus}) {
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));
-            rp.leftMargin = Ui.dp(12);
+            rp.leftMargin = Ui.dp(P.GAP);
             btns.addView(v, rp);
         }
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-        bp.topMargin = Ui.dp(16);
+        bp.topMargin = Ui.dp(P.S2);
         card.addView(btns, bp);
         return card;
     }
@@ -649,13 +662,13 @@ final class PhoneMusic extends Screen {
         TextView lab = Ui.text(a, "Neu von deinen Künstlern", P.T_ROW, Ui.TEXT, Ui.BOLD);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
         ll.leftMargin = Ui.dp(P.EDGE);
-        ll.topMargin = Ui.dp(24);
+        ll.topMargin = Ui.dp(P.S3);
         recentBox.addView(lab, ll);
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout row = new LinearLayout(a);
-        row.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), 0);
         hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
         for (FitLogic.Release r : fresh) {
             LinearLayout card = new LinearLayout(a);
@@ -664,7 +677,7 @@ final class PhoneMusic extends Screen {
             if (!r.pic.isEmpty()) Img.into(ri, new Jf.Pic(r.pic, null));
             card.addView(ri, new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), Ui.dp(P.SQUARE)));
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2);
-            tl.topMargin = Ui.dp(8);
+            tl.topMargin = Ui.dp(P.S1);
             card.addView(MusicUi.text(a, r.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM), tl);
             card.addView(MusicUi.text(a, r.artist, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(P.SQUARE), -2));
             TextView state = MusicUi.text(a, Fresh.line(r), P.T_CAPTION, Ui.INK3, Ui.REGULAR);
@@ -683,14 +696,14 @@ final class PhoneMusic extends Screen {
         TextView lab = Ui.text(a, label, P.T_ROW, Ui.TEXT, Ui.BOLD);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
         ll.leftMargin = Ui.dp(P.EDGE);
-        ll.topMargin = Ui.dp(24);
+        ll.topMargin = Ui.dp(P.S3);
         recentBox.addView(lab, ll);
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), 0);
         hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
         int n = 0;
         for (JSONObject o : list) {
@@ -714,27 +727,27 @@ final class PhoneMusic extends Screen {
                 l2 = ar + (it.year > 0 ? (ar.isEmpty() ? "" : " · ") + it.year : "");
             } else Img.into(ri, MusicUi.pic(it, h));
             if (kind == 2) {
-                TextView rank = Ui.text(a, String.valueOf(n + 1), 13, 0xFFFFFFFF, Ui.BOLD);
+                TextView rank = Ui.text(a, String.valueOf(n + 1), P.T_META, 0xFFFFFFFF, Ui.BOLD);
                 rank.setGravity(Gravity.CENTER);
-                rank.setBackground(Ui.box(0xCC000000, 12, 0, 0));
+                rank.setBackground(Ui.box(0xCC000000, P.R_CARD, 0, 0));
                 holder.addView(rank, new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(20), Gravity.TOP | Gravity.START));
-                ((FrameLayout.LayoutParams) rank.getLayoutParams()).setMargins(Ui.dp(6), Ui.dp(6), 0, 0);
+                ((FrameLayout.LayoutParams) rank.getLayoutParams()).setMargins(Ui.dp(P.S1), Ui.dp(P.S1), 0, 0);
             }
             if (kind != 3) { // small play button on the cover: starts the album / playlist without opening it
                 Ico pp = new Ico(a, Ico.PLAY, 14);
                 pp.setColor(0xFFFFFFFF);
-                pp.setPadding(Ui.dp(9), Ui.dp(9), Ui.dp(9), Ui.dp(9));
+                pp.setPadding(Ui.dp(P.S1), Ui.dp(P.S1), Ui.dp(P.S1), Ui.dp(P.S1));
                 pp.setBackground(Ui.oval(0xB3000000, 0, 0));
                 final int pk = kind == 1 ? PhoneAlbum.PLAYLIST : PhoneAlbum.ALBUM;
                 PhoneNowPlaying.tap(pp, () -> playItem(o, pk, false));
                 FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(Ui.dp(34), Ui.dp(34), Gravity.BOTTOM | Gravity.END);
-                pl.setMargins(0, 0, Ui.dp(6), Ui.dp(6));
+                pl.setMargins(0, 0, Ui.dp(P.S1), Ui.dp(P.S1));
                 holder.addView(pp, pl);
             }
             card.addView(holder, new LinearLayout.LayoutParams(Ui.dp(w), Ui.dp(h)));
             TextView t1 = MusicUi.text(a, l1, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM);
             LinearLayout.LayoutParams t1l = new LinearLayout.LayoutParams(Ui.dp(w), -2);
-            t1l.topMargin = Ui.dp(8);
+            t1l.topMargin = Ui.dp(P.S1);
             card.addView(t1, t1l);
             if (l2 != null && !l2.isEmpty()) card.addView(MusicUi.text(a, l2, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(w), -2));
             final int fk = kind;
@@ -821,7 +834,7 @@ final class PhoneMusic extends Screen {
             t2 = MusicUi.text(a, "", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
             if (round) { t1.setGravity(Gravity.CENTER); t2.setGravity(Gravity.CENTER); }
             LayoutParams l1 = new LayoutParams(wPx, -2);
-            l1.topMargin = Ui.dp(8);
+            l1.topMargin = Ui.dp(P.S1);
             addView(t1, l1);
             addView(t2, new LayoutParams(wPx, -2));
             holder.setBackground(round ? Ui.oval(Ui.TILE, 0, 0) : Ui.box(Ui.TILE, aspect < 1f ? 10 : P.R_CARD, 0, 0));
@@ -884,7 +897,7 @@ final class PhoneMusic extends Screen {
             lv.setPadding(0, headPx, 0, P.pageEnd());
             if (sorts != null) { // scrolls with the list, so it flows under the header too
                 LinearLayout sw = new LinearLayout(a);
-                sw.setPadding(0, 0, 0, Ui.dp(10));
+                sw.setPadding(0, 0, 0, Ui.dp(P.S1));
                 sw.addView(sortRow(sorts, sortOn, onSort), new LinearLayout.LayoutParams(-1, Ui.dp(32)));
                 lv.addHeaderView(sw, null, false);
             }
@@ -894,7 +907,7 @@ final class PhoneMusic extends Screen {
             if (strip) {
                 az = new AzStrip(a);
                 FrameLayout.LayoutParams zl = new FrameLayout.LayoutParams(Ui.dp(26), -1, Gravity.END);
-                zl.rightMargin = Ui.dp(12); // clear of the system back-gesture edge (PH-50)
+                zl.rightMargin = Ui.dp(P.GAP); // clear of the system back-gesture edge (PH-50)
                 zl.bottomMargin = P.bottom + Ui.dp(P.BAR_SIDE + P.BAR_H + P.MINI_GAP + P.MINI_H + 4);
                 zl.topMargin = headPx;
                 box.addView(az, zl);
@@ -939,7 +952,7 @@ final class PhoneMusic extends Screen {
                 else {
                     r = new LinearLayout(a);
                     r.setOrientation(HORIZONTAL);
-                    r.setPadding(Ui.dp(P.EDGE), 0, 0, Ui.dp(16));
+                    r.setPadding(Ui.dp(P.EDGE), 0, 0, Ui.dp(P.S2));
                     r.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
                     for (int c = 0; c < cols; c++) {
                         final Cell cell = new Cell(cardPx, aspect, round);
@@ -1154,7 +1167,7 @@ final class PhoneMusic extends Screen {
     private View buildBooks() {
         final TextView started = pill("Angefangen", false);
         LinearLayout sw = new LinearLayout(a);
-        sw.setPadding(0, 0, 0, Ui.dp(10));
+        sw.setPadding(0, 0, 0, Ui.dp(P.S1));
         sw.addView(sortRow(AudiobookView.SORTS, bookSort, k -> { bookSort = k; rebuildBooks(); }, started), new LinearLayout.LayoutParams(-1, Ui.dp(32)));
         PhoneNowPlaying.tap(started, () -> { onlyStarted = !onlyStarted; stylePill(started, onlyStarted); rebuildBooks(); });
         bookList = new ListView(a);
@@ -1200,7 +1213,7 @@ final class PhoneMusic extends Screen {
         @Override public View getView(int i, View v, ViewGroup parent) {
             FrameLayout w = v instanceof FrameLayout ? (FrameLayout) v : new FrameLayout(a);
             w.removeAllViews();
-            w.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), Ui.dp(10));
+            w.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), Ui.dp(P.S1));
             w.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
             w.addView(bookRow(shownBooks.get(i)), new FrameLayout.LayoutParams(-1, -2));
             return w;
@@ -1210,15 +1223,15 @@ final class PhoneMusic extends Screen {
     private View bookRow(AudiobookView.Book b) {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+        r.setPadding(Ui.dp(P.GAP), Ui.dp(P.S1), Ui.dp(P.GAP), Ui.dp(P.S1));
         r.setBackground(Ui.box(0x0AFFFFFF, P.R_PANEL, 0x12FFFFFF, Math.max(1, Ui.dp(1))));
         Jf.Item it = Jf.item(b.raw);
-        RoundImage c = new RoundImage(a, Ui.dp(6));
+        RoundImage c = new RoundImage(a, Ui.dp(P.R_SMALL));
         Img.into(c, Jf.poster(it, Ui.dp(200)));
         r.addView(c, new LinearLayout.LayoutParams(Ui.dp(64), Ui.dp(96)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(a, b.title, 16, Ui.TEXT, Ui.BOLD);
+        TextView t = Ui.text(a, b.title, P.T_LEAD, Ui.TEXT, Ui.BOLD);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(t, new LinearLayout.LayoutParams(-1, -2));
@@ -1229,7 +1242,7 @@ final class PhoneMusic extends Screen {
         if (b.totalMs > 0) parts.add(b.finished() ? "Gehört" : AudioLogic.left(b.totalMs - b.overallMs));
         if (!parts.isEmpty()) {
             LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, -2);
-            kl.topMargin = Ui.dp(4);
+            kl.topMargin = Ui.dp(Dim.S0);
             tx.addView(MusicUi.text(a, TextUtils.join(" · ", parts), P.T_META, 0xFFD0D0D6, Ui.REGULAR), kl);
         }
         if (b.started() && b.totalMs > 0) {
@@ -1237,18 +1250,18 @@ final class PhoneMusic extends Screen {
             bar.set(b.frac());
             bar.color(0xFFFFFFFF);
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, Ui.dp(3));
-            bl.topMargin = Ui.dp(8);
+            bl.topMargin = Ui.dp(P.S1);
             tx.addView(bar, bl);
         }
         String go = b.finished() ? "Erneut hören" : b.started() ? "Fortsetzen bei " + AudioLogic.clock(b.overallMs) : "Anhören";
         TextView g = Ui.text(a, go, P.T_META, Ui.TEXT, Ui.BOLD);
-        g.setPadding(Ui.dp(14), Ui.dp(7), Ui.dp(14), Ui.dp(7));
+        g.setPadding(Ui.dp(P.GAP), Ui.dp(P.S1), Ui.dp(P.GAP), Ui.dp(P.S1));
         g.setBackground(Ui.box(0x1FFFFFFF, 16, 0, 0));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, -2);
-        gl.topMargin = Ui.dp(12);
+        gl.topMargin = Ui.dp(P.GAP);
         tx.addView(g, gl);
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
-        xl.leftMargin = Ui.dp(12);
+        xl.leftMargin = Ui.dp(P.GAP);
         r.addView(tx, xl);
         PhoneNowPlaying.tap(r, () -> playBook(b, r));
         return r;

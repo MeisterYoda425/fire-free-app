@@ -85,7 +85,7 @@ final class LibraryView extends Screen implements Zoner.Host {
         gridBox = new LinearLayout(a);
         gridBox.setOrientation(LinearLayout.VERTICAL);
         gridBox.setClipChildren(false);
-        gridBox.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.U14), Ui.dp(MARGIN), Ui.dp(Dim.U60));
+        gridBox.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.S1H), Ui.dp(MARGIN), Ui.dp(Dim.U60));
         page.content.addView(gridBox, new LinearLayout.LayoutParams(-1, -2));
 
         // title block and controls (fixed, below the header)
@@ -131,7 +131,7 @@ final class LibraryView extends Screen implements Zoner.Host {
             final int idx = i;
             TextView s = Ui.text(a, SEG[i], Dim.T_CAPTION, 0xBFFFFFFF, Ui.BOLD);
             s.setGravity(Gravity.CENTER);
-            s.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+            s.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             s.setFocusable(true);
             s.setClickable(true);
             s.setOnFocusChangeListener((v, f) -> { float sc = f && Focus.kb ? Focus.SCALE : 1f; v.animate().scaleX(sc).scaleY(sc).setDuration(Focus.MS).start(); paintSeg(); });
@@ -180,7 +180,7 @@ final class LibraryView extends Screen implements Zoner.Host {
             Press.click(sh, Focus.SCALE, .94f, this::shuffle);
             LayoutParams sl = new LayoutParams(Ui.dp(Dim.SHUFFLE), Ui.dp(Dim.SHUFFLE), Gravity.BOTTOM | Gravity.END);
             sl.rightMargin = Ui.dp(MARGIN);
-            sl.bottomMargin = Ui.dp(Dim.U22);
+            sl.bottomMargin = Ui.dp(Dim.S3);
             addView(sh, sl);
             shuffleZone.v.add(sh);
         }
@@ -206,7 +206,7 @@ final class LibraryView extends Screen implements Zoner.Host {
     private TextView pill(String text) {
         TextView p = Ui.text(act, text, Dim.T_CAPTION, Ui.TEXT, Ui.MEDIUM);
         p.setGravity(Gravity.CENTER);
-        p.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+        p.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         p.setBackground(Ui.box(Ui.CARD, Dim.CTRL / 2f, Ui.LINE, Math.max(1, Ui.dp(Dim.HAIR))));
         Focus.make(p, Dim.CTRL / 2f);
         return p;
@@ -246,6 +246,7 @@ final class LibraryView extends Screen implements Zoner.Host {
 
     private void genreMenu() {
         List<Overlays.Row> rows = new ArrayList<>();
+        rows.add(Overlays.Row.head("Genre"));
         rows.add(new Overlays.Row("Alle Genres", null, () -> { spec.genre = null; genrePill.setText("Genres"); reload(); }).checked(spec.genre == null));
         for (String g : spec.video ? jf.musicVideoGenres(false) : ShowLogic.menu(jf.genres(false))) {
             rows.add(new Overlays.Row(g, null, () -> { spec.genre = g; genrePill.setText(g); reload(); }).checked(g.equals(spec.genre)));
@@ -333,7 +334,7 @@ final class LibraryView extends Screen implements Zoner.Host {
                     // later page: the same pill sits at the bottom, one DOWN from the last poster
                     LayoutParams rp = (LayoutParams) retry.getLayoutParams();
                     rp.gravity = first ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                    rp.bottomMargin = first ? 0 : Ui.dp(Dim.U22);
+                    rp.bottomMargin = first ? 0 : Ui.dp(Dim.S3);
                     retry.setLayoutParams(rp);
                     retry.setVisibility(VISIBLE);
                     if (first && !navigated && !embedded) retry.requestFocus();

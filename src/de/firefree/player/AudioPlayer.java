@@ -52,6 +52,7 @@ final class AudioPlayer {
         int bits, hz, channels, plays;
         boolean transcoded; // set after the direct stream failed: Info and the quality badge say so
         int early;          // streams that ended long before the end of the file (dropped connection) and were resumed
+        volatile boolean unknown; // the server did not get the start of this play
         boolean retried;    // the direct stream failed once and was tried again (a Wi-Fi change is no reason to transcode)
         // audiobook parts
         String bookId;
@@ -261,9 +262,9 @@ final class AudioPlayer {
                     new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(c, MediaButtonReceiver.class), android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT));
         } catch (Exception ignored) {}
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { play(); }
+            @Override public void onPlay() { if (q.current() == null) AutoService.resume(AudioPlayer.this); else play(); }
             @Override public void onPlayFromMediaId(String id, android.os.Bundle extras) { AutoService.play(AudioPlayer.this, id); } // Android Auto
-            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { AutoService.playSearch(AudioPlayer.this, AutoService.voiceQuery(query, extras)); } // voice
+            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { AutoService.playSearch(AudioPlayer.this, query, extras); } // voice
             @Override public void onPause() { pause(); }
             @Override public void onSkipToNext() { next(); }
             @Override public void onSkipToPrevious() { prev(); }
@@ -389,6 +390,12 @@ final class AudioPlayer {
         if ((what & (TRACK | QUEUE)) != 0) publishQueue();
     }
 
+    private static android.net.Uri cover(Track t) {
+        Jf.Pic p = t.isExternal() ? null : Jf.poster(t.it, 256);
+        String u = ArtProvider.uri(t.isExternal() ? t.imageUrl : p == null ? null : p.url);
+        return u == null ? null : android.net.Uri.parse(u);
+    }
+
     /** The queue for Android Auto's "Warteschlange": a window of 100 around the current song; the id is the index in the queue (onSkipToQueueItem). */
     private void publishQueue() {
         try {
@@ -397,7 +404,8 @@ final class AudioPlayer {
             List<MediaSession.QueueItem> l = new ArrayList<>();
             for (int i = from; i < to; i++) {
                 Track t = q.items.get(i);
-                l.add(new MediaSession.QueueItem(new android.media.MediaDescription.Builder().setMediaId(t.id()).setTitle(t.title).setSubtitle(t.artist).build(), i));
+                l.add(new MediaSession.QueueItem(new android.media.MediaDescription.Builder().setMediaId(t.id()).setTitle(t.title).setSubtitle(t.artist)
+                        .setIconUri(AutoService.carSeen ? cover(t) : null).build(), i));
             }
             session.setQueue(l);
             session.setQueueTitle(journey != null ? journey : "Warteschlange");
@@ -470,8 +478,10 @@ final class AudioPlayer {
     /** True while sound is (or should be) running. */
     boolean playing() { return xp != null ? xp.getPlaybackState() == Player.STATE_READY && want && !lostFocus : mp != null && prepared && want && !lostFocus; }
     boolean wantsPlay() { return want; }
-    boolean loading() { return xp != null ? xp.getPlaybackState() == Player.STATE_BUFFERING && error.isEmpty()
-            : mp != null && !prepared && error.isEmpty(); }
+    boolean loading() {
+        if (waiting != null) return true; // for the server
+        return xp != null ? xp.getPlaybackState() == Player.STATE_BUFFERING && error.isEmpty() : mp != null && !prepared && error.isEmpty();
+    }
     /** Seek bar / skip buttons make sense (false for live radio). */
     boolean canSeek() { Track t = q.current(); return t != null && !t.isRadio(); }
     /** The current track is a live radio stream. */
@@ -637,7 +647,7 @@ final class AudioPlayer {
     void play() {
         if (q.current() == null) return;
         TrailerBg.stopAll(); // music and the trailer behind the title never run together
-        if (ended) { ended = false; loadCurrent(0, true); fire(TRACK | STATE); return; }
+        if (ended) { ended = false; loadCurrent(pendingStart, true); fire(TRACK | STATE); return; } // 0, or where the bar was dragged to since
         want = true;
         if (!focus()) { want = false; fire(STATE); return; }
         if (q.current().isExternal()) {
@@ -665,6 +675,7 @@ final class AudioPlayer {
 
     void pause() {
         want = false;
+        stopWaiting(); // play() asks the server anew
         endFade(); // a running crossfade ends: the old track stops, the new one stays (at full volume on resume)
         if (mp != null && prepared) { try { mp.pause(); } catch (Exception ignored) {} }
         if (xp != null) { xp.setPlayWhenReady(false); saveExt(); }
@@ -674,7 +685,7 @@ final class AudioPlayer {
         fire(STATE);
     }
 
-    void toggle() { if (want && !lostFocus) pause(); else play(); }
+    void toggle() { if (want && !lostFocus) { AudioService.stops++; pause(); } else play(); }
 
     void stop() {
         clearSleep();
@@ -1182,6 +1193,7 @@ final class AudioPlayer {
         if (t == null) return;
         error = "";
         ended = false;
+        goesOn = t == started && !stopSent;
         stopSent = false;
         pendingStart = startMs;
         lastPosMs = startMs;
@@ -1221,7 +1233,7 @@ final class AudioPlayer {
         if (want && !lostFocus) { try { startPlayer(mp); } catch (Exception ignored) {} AudioService.ringStop(app); } // alarm fallback ringtone ends when real playback starts
         setVol(duck ? .25f : 1f);
         errors = 0;
-        report("Playing");
+        reportStart();
         scheduleTick();
         maybePrepareNext();
         fire(STATE);
@@ -1244,6 +1256,7 @@ final class AudioPlayer {
         boolean more = q.peekNext(true) >= 0;
         if (sleepEnd) { // sleep timer "Ende des Titels": the next track is loaded but stays paused
             sleepEnd = false;
+            HomeNet.night(jf); // before the pause
             main.removeCallbacks(sleepTick);
             fade = 1f;
             if (more) { q.advance(true); loadCurrent(0, false); fire(TRACK | QUEUE); }
@@ -1272,7 +1285,7 @@ final class AudioPlayer {
             setVol(duck ? .25f : 1f);
             if (!wasChained) { try { startPlayer(mp); } catch (Exception e) { loadCurrent(0, true); fire(TRACK | QUEUE); return; } }
             else if (speed() != 1f || paramsDirty) applyParams(mp); // it is running now, so the speed can be set without starting anything
-            report("Playing");
+            reportStart();
             maybePrepareNext();
             AudioService.sync(app, this); // the notification shows the new title
             fire(TRACK | QUEUE | STATE);
@@ -1302,19 +1315,74 @@ final class AudioPlayer {
             long from = prepared ? lastPosMs : pendingStart; // the failed player cannot tell its position any more
             if (!t.retried && local(t) == null) { t.retried = true; loadCurrent(from, want); return true; } // network hiccup: same stream again
             if (local(t) != null) { failed(t); return true; } // a downloaded file never switches to the server (it may be offline)
-            t.transcoded = true;
-            loadCurrent(from, want);
-            fire(TRACK);
+            ask(t, from, 0, () -> {
+                t.transcoded = true;
+                loadCurrent(from, want);
+                fire(TRACK);
+            });
             return true;
         }
-        failed(t);
+        if (t == null) return true;
+        ask(t, prepared ? lastPosMs : pendingStart, 0, () -> failed(t));
         return true;
     }
+
+    private Object waiting; // the wait for the server that still counts; null = none
+    private PowerManager.WakeLock waitLock;
+
+    private void stopWaiting() {
+        waiting = null;
+        if (waitLock != null && waitLock.isHeld()) try { waitLock.release(); } catch (Exception ignored) {}
+    }
+
+    /**
+     * A stream broke twice: is it this song or the server? With the server there `song` runs at once. Without it the song keeps its place and goes on
+     * as soon as the server answers again; pause, stop or another song ends the wait (stopWaiting).
+     */
+    private void ask(Track t, long from, int tries, Runnable song) {
+        if (tries == 0) { releaseAll(); pendingStart = lastPosMs = from; } // also ends an older wait; the bar may be dragged meanwhile
+        final Object me = waiting = new Object();
+        if (tries == 0) {
+            if (waitLock == null) { PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE); if (pm != null) { waitLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "firefree:wait"); waitLock.setReferenceCounted(false); } }
+            if (waitLock != null) waitLock.acquire(12 * 60_000L); // no player holds the CPU now (screen off)
+            fire(STATE);
+        }
+        new Thread(() -> {
+            boolean away = false;
+            try { jf.http("GET", "/System/Info/Public", null, 4000); } catch (Exception e) { away = DownloadLogic.serverDown(e instanceof java.io.IOException, e.getMessage()); }
+            final boolean off = away;
+            main.post(() -> {
+                if (waiting != me || q.current() != t) return;
+                if (!off && !lostFocus) {
+                    stopWaiting();
+                    if (tries == 0) { song.run(); return; }
+                    t.retried = false;
+                    loadCurrent(pendingStart, want);
+                    return;
+                }
+                if (tries == 0 && off) say("Keine Verbindung, versuche es weiter");
+                if (tries >= AudioLogic.WAIT_LOCAL && off) for (int i : q.upcoming()) if (!q.items.get(i).isExternal() && local(q.items.get(i)) != null) {
+                    reportStop();
+                    q.jump(i);
+                    loadCurrent(0, want);
+                    fire(TRACK | QUEUE);
+                    return;
+                }
+                int d = AudioLogic.waitMs(tries);
+                if (d >= 0) { main.postDelayed(() -> { if (waiting == me && q.current() == t) ask(t, from, tries + 1, song); }, d); return; }
+                say("Keine Verbindung zum Server.");
+                pause(); // song and place stay
+            });
+        }, "ff-wait").start();
+    }
+
+    private void say(String s) { android.widget.Toast.makeText(app, s, android.widget.Toast.LENGTH_LONG).show(); }
 
     /** Unplayable track: say so, and try the next ones (at most three in a row). */
     private void failed(Track t) {
         errors++;
         error = "Dieser Titel lässt sich nicht abspielen.";
+        if (errors == 1) say(t.title.isEmpty() ? error : "„" + t.title + "“ lässt sich nicht abspielen.");
         releaseAll();
         if (errors < 3 && q.peekNext(false) >= 0) {
             q.advance(false);
@@ -1381,6 +1449,7 @@ final class AudioPlayer {
     private void releaseAll() {
         main.removeCallbacks(seekReload);
         reloadTrack = null;
+        stopWaiting();
         killFade();
         dropNext();
         if (mp != null) { try { mp.release(); } catch (Exception ignored) {} }
@@ -1442,6 +1511,7 @@ final class AudioPlayer {
                     .build();
             ex.setWakeMode(C.WAKE_MODE_NETWORK);
             if (audioSession > 0) { try { ex.setAudioSessionId(audioSession); } catch (Exception ignored) {} }
+            final boolean[] ran = {false};
             ex.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int s) {
                     if (xp != ex) return;
@@ -1451,6 +1521,7 @@ final class AudioPlayer {
                         if (t.isPodcast() && d != C.TIME_UNSET && d > 0) t.runMs = d;
                         errors = 0;
                         xRetry = 0;
+                        ran[0] = true;
                         if (want) AudioService.ringStop(app);
                     }
                     AudioService.sync(app, AudioPlayer.this);
@@ -1474,9 +1545,10 @@ final class AudioPlayer {
                         fire(STATE);
                         return;
                     }
-                    if (xRetry < 3) { // a dropped connection: same stream again after 2 s (Exo keeps the position)
+                    if (xRetry < (ran[0] ? 8 : 3)) { // a dropped connection: same stream again (Exo keeps the position); one that has played before gets about two minutes
+                        int d = ran[0] ? AudioLogic.waitMs(xRetry) : 2000;
                         xRetry++;
-                        main.postDelayed(() -> { if (xp == ex) { ex.prepare(); ex.setPlayWhenReady(want); } }, 2000);
+                        main.postDelayed(() -> { if (xp == ex) { ex.prepare(); ex.setPlayWhenReady(want && !lostFocus); } }, d);
                         return;
                     }
                     failExt(t);
@@ -1527,7 +1599,7 @@ final class AudioPlayer {
     private void onExtEnded(Track t) {
         saveExt(); // ENDED = heard
         boolean more = q.peekNext(true) >= 0 && !sleepEnd && !t.isRadio();
-        if (sleepEnd) { sleepEnd = false; main.removeCallbacks(sleepTick); fade = 1f; }
+        if (sleepEnd) { sleepEnd = false; HomeNet.night(jf); main.removeCallbacks(sleepTick); fade = 1f; }
         if (more) {
             q.advance(true);
             loadCurrent(0, true);
@@ -1588,7 +1660,7 @@ final class AudioPlayer {
         setVol(duck ? .25f : 1f);
         try { startPlayer(mp); } catch (Exception e) { killFade(); loadCurrent(0, true); fire(TRACK | QUEUE); return; }
         main.post(rampTick);
-        report("Playing");
+        reportStart();
         AudioService.sync(app, this);
         fire(TRACK | QUEUE | STATE);
     }
@@ -1647,6 +1719,7 @@ final class AudioPlayer {
                 if (q.current() != t) return; // something else plays by now: the late answer must not stop it
                 if (add.isEmpty()) {
                     if (fromEnd) { ended = true; want = false; AudioService.sync(app, this); fire(STATE); }
+                    else say("Keine weiteren Titel gefunden"); // the press on "next" gets an answer
                     return;
                 }
                 for (Track x : add) q.append(x);
@@ -1758,13 +1831,34 @@ final class AudioPlayer {
 
     private void report(String kind) { report(kind, null); }
 
+    private Track started; // the song whose start was reported last
+    private boolean goesOn; // loaded again in the middle of a play (seek or retry of a stream)
+
+    /** The server counts a play with every "Playing": a song that only had to be loaded again must not count twice. */
+    private void reportStart() {
+        Track t = q.current();
+        boolean same = goesOn && t == started && !t.unknown;
+        goesOn = false;
+        started = t;
+        if (same) report("Progress", "TimeUpdate"); else report("Playing");
+    }
+
     private void report(String kind, String event) {
         Track t = q.current();
         if (t == null || t.isExternal()) return; // external tracks are never reported to Jellyfin
         lastReport = SystemClock.elapsedRealtime();
         String b = body(t, positionMs(), event), path = kind.equals("Playing") ? "/Sessions/Playing" : "/Sessions/Playing/Progress";
-        io.execute(() -> { try { jf.http("POST", path, b); } catch (Exception ignored) {} });
+        final boolean start = kind.equals("Playing");
+        io.execute(() -> {
+            try {
+                jf.http("POST", path, b);
+                if (start) t.unknown = false;
+                if (late) { late = false; ProgressQueue.flush(app, jf, null); } // back online: the songs heard meanwhile
+            } catch (Exception e) { if (start) t.unknown = true; }
+        });
     }
+
+    private boolean late = true; // songs may wait in ProgressQueue, also from an earlier run (io thread)
 
     private void reportStop() { Track t = q.current(); if (t != null) reportStopAt(t, positionMs()); }
 
@@ -1788,8 +1882,16 @@ final class AudioPlayer {
             jf.prefs.edit().putString("heard", String.join(",", heard)).apply();
             if (posMs >= 30_000) Taste.note(jf, t.id(), false);
         }
-        String b = body(t, posMs, null);
-        io.execute(() -> { try { jf.http("POST", "/Sessions/Playing/Stopped", b); } catch (Exception ignored) {} });
+        String b = body(t, posMs, null), user = jf.user();
+        final long now = System.currentTimeMillis();
+        io.execute(() -> {
+            boolean sent = true;
+            try { jf.http("POST", "/Sessions/Playing/Stopped", b); } catch (Exception e) { sent = false; }
+            if (t.isBook() || !ProgressQueue.songMissing(t.unknown, posMs, t.runMs)) return;
+            ProgressQueue.addSong(app, user, t.id(), now);
+            late = !sent;
+            if (sent) ProgressQueue.flush(app, jf, null);
+        });
     }
 
     /** Local resume point of an audiobook: file index, position in the file, position in the whole book, time. */
@@ -1818,12 +1920,32 @@ final class AudioPlayer {
     private String artFor = "", litFor = "";
     private android.graphics.Bitmap artBm;
 
+    private boolean carBusy;
+    private String carNote = "";
+
+    /** The car asked for something: busy = still looking for it; note = why nothing came of it ("" = fine). Main thread. */
+    void car(boolean busy, String note) {
+        carBusy = busy;
+        carNote = note;
+        if (!note.isEmpty() && DriveReceiver.front != null) say(note); // asked on the phone itself (driving mode): the note must be seen
+        publish();
+        carNote = "";
+    }
+
+    /** Nothing loaded: the car and the Assistant still have to know what they may ask for. */
+    private void publishIdle() {
+        PlaybackState.Builder b = new PlaybackState.Builder().setState(carBusy ? PlaybackState.STATE_CONNECTING : carNote.isEmpty() ? PlaybackState.STATE_NONE : PlaybackState.STATE_ERROR, 0, 0f)
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH);
+        if (!carNote.isEmpty()) b.setErrorMessage(carNote);
+        session.setPlaybackState(b.build());
+    }
+
     private void publish() {
         Remote.audioState(this); // remote control through Jellyfin: link while playing, Playstate commands while a track is loaded
         Track t = q.current();
         try {
             session.setActive(t != null);
-            if (t == null) { if (!litFor.isEmpty()) HomeNet.light(jf, null); artFor = litFor = ""; artBm = null; return; }
+            if (t == null) { if (!litFor.isEmpty()) HomeNet.light(jf, null); artFor = litFor = ""; artBm = null; publishIdle(); return; }
             if (!artFor.equals(t.id())) {
                 artFor = t.id();
                 artBm = null;
@@ -1867,6 +1989,7 @@ final class AudioPlayer {
             session.setMetadata(mb.build());
             int st = want && !lostFocus ? (playing() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_BUFFERING) : PlaybackState.STATE_PAUSED; // playing() also knows the external (Exo) path
             if (!error.isEmpty() && !want) st = PlaybackState.STATE_ERROR;
+            if (carBusy && st != PlaybackState.STATE_PLAYING) st = PlaybackState.STATE_CONNECTING;
             long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
                     | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS; // previous = restart / previous chapter, always possible
@@ -1889,6 +2012,7 @@ final class AudioPlayer {
                 }
             }
             if (st == PlaybackState.STATE_ERROR) pb.setErrorMessage(error);
+            else if (!carNote.isEmpty()) pb.setErrorMessage(carNote); // shown for a moment, what plays goes on
             session.setPlaybackState(pb.build());
         } catch (Exception ignored) {}
     }

@@ -384,8 +384,11 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         }
     }
 
+    int backSub; // the part the launcher opened: BACK there leaves, as on the overview
+    int sub() { return sub; }
+
     void selectSub(int i) {
-        if (i == sub) { page.smoothScrollTo(0, 0); return; }
+        if (i == sub) { page.glideTo(0); return; }
         sub = i;
         subLine.last = i;
         paintSub();
@@ -563,7 +566,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         heroView = wh;
         page.content.addView(wh, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.SQUARE + Dim.S2)));
         heroLine = new Dpad.Line();
-        heroLine.onEnter = () -> page.smoothScrollTo(0, 0);
+        heroLine.onEnter = () -> page.glideTo(0);
         heroLine.last = 1; // focus starts on "Abspielen", not the cover
         wh.setVisibility(GONE);
 
@@ -1348,7 +1351,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
     }
 
     // ------------------------------------------------------------------ focus + keys
-    private void focusDefault() {
+    void focusDefault() {
         if (destroyed) return;
         View v = null;
         if (sub == SUB_RECENT && heroLine != null && !heroLine.v.isEmpty()) v = heroLine.v.get(Math.min(1, heroLine.v.size() - 1)); // "Abspielen"
@@ -1424,7 +1427,7 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
                 backDown = false;
                 if (detail != null) { closeDetail(); backDown = true; }
                 else if (sub == SUB_SONGS && songs.focused()) { songs.toTop(); pillLine.v.get(0).requestFocus(); backDown = true; } // back up to the filters
-                else if (sub != SUB_RECENT) { selectSub(SUB_RECENT); focusDefault(); backDown = true; }
+                else if (sub != SUB_RECENT && sub != backSub) { selectSub(SUB_RECENT); focusDefault(); backDown = true; }
                 return backDown;
             }
             boolean r = backDown;

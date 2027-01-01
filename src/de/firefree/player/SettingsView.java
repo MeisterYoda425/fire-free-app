@@ -67,7 +67,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.U8), Ui.dp(Dim.EDGE), Ui.dp(Dim.U60));
+        box.setPadding(Ui.dp(Dim.EDGE), Ui.dp(Dim.S1), Ui.dp(Dim.EDGE), Ui.dp(Dim.U60));
         page.content.addView(box, new LinearLayout.LayoutParams(-1, -2));
 
         TextView t = Ui.text(a, "Einstellungen", Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
@@ -90,7 +90,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         label("App");
         choice("Updates", () -> PlayerUpdater.summary(act), this::updateTap);
         TextView updNote = Ui.text(act, "", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
-        updNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
+        updNote.setPadding(Ui.dp(Dim.S2), Ui.dp(Dim.S0), Ui.dp(Dim.S2), 0);
         box.addView(updNote, new LinearLayout.LayoutParams(rowW, -2));
         painters.add(() -> { updNote.setText(PlayerUpdater.desc); updNote.setVisibility(PlayerUpdater.desc.isEmpty() ? GONE : VISIBLE); });
         PlayerUpdater.hook = () -> ui.post(() -> { if (!destroyed) paint(); });
@@ -123,8 +123,8 @@ final class SettingsView extends Screen implements Zoner.Host {
         choice("Gleiche Lautstärke", () -> PhoneSettings.RG_NAMES[PhoneSettings.indexOf(PhoneSettings.RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))],
                 () -> pickInt("Gleiche Lautstärke", PhoneSettings.RG_NAMES, PhoneSettings.RG_VALUES, AudioPlayer.RG, 2));
         choice("Springen im Hörbuch", () -> jf.prefs.getInt(AudioPlayer.JUMP_BOOK, 30) + " Sekunden",
-                () -> pickInt("Springen im Hörbuch", PhoneSettings.JUMP_BOOK_NAMES, PhoneSettings.JUMP_BOOK_VALUES, AudioPlayer.JUMP_BOOK, 30));
-        toggle("Smart Shuffle", AudioPlayer.SMART_SHUFFLE, true);
+                () -> pickInt("Springen im Hörbuch und im Podcast", PhoneSettings.JUMP_BOOK_NAMES, PhoneSettings.JUMP_BOOK_VALUES, AudioPlayer.JUMP_BOOK, 30));
+        toggle("Künstler gut mischen", AudioPlayer.SMART_SHUFFLE, true);
         toggle("Lückenlos", PhoneSettings.GAPLESS, true);
         toggle("Danach ähnliche Titel", PhoneSettings.AUTOMIX, true);
         toggle("Neues von deinen Künstlern", Fresh.ON, true);
@@ -141,11 +141,11 @@ final class SettingsView extends Screen implements Zoner.Host {
 
         // ---- Gemini (film advisor, questions, subtitle and lyrics translation)
         label("Gemini");
-        choice("Gemini-Schlüssel", () -> Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an", // never shown; OK with an empty line removes it
+        choice("Gemini-Schlüssel", () -> Lyrics.geminiKey(jf.prefs).isEmpty() ? "Aus" : "An", // never shown; OK with an empty line removes it
                 () -> TvKeyboard.ask(act, "Gemini-API-Schlüssel (aistudio.google.com)", "", k -> { jf.prefs.edit().putString(Lyrics.GEMINI_KEY, k.trim()).apply(); paint(); }));
         TextView gemNote = Ui.text(act, "Für Liedtexte, Untertitel, Film-Berater, Fragen und den DJ. An Google gehen dafür der Text selbst und Angaben zum Titel; beim DJ, was du ihm sagst, die Genres "
                 + "und bis zu 250 Künstler deiner Sammlung, das laufende Lied und, wenn Gemini spricht, der Text der Ansagen. Mit der eigenen Stimme bleiben sie auf deinem Server. Für Hintergründe zu Liedern gehen Titel und Künstler an Wikipedia, dazu kurze Auszüge der Artikel an Google.", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
-        gemNote.setPadding(Ui.dp(Dim.U16), Ui.dp(Dim.U4), Ui.dp(Dim.U16), 0);
+        gemNote.setPadding(Ui.dp(Dim.S2), Ui.dp(Dim.S0), Ui.dp(Dim.S2), 0);
         box.addView(gemNote, new LinearLayout.LayoutParams(rowW, -2));
 
         // ---- title pages
@@ -157,13 +157,13 @@ final class SettingsView extends Screen implements Zoner.Host {
 
         // ---- look
         label("Darstellung");
-        toggle("Hero wechselt automatisch", PhoneSettings.HERO_AUTOPLAY, true);
+        toggle("Titelbild wechselt automatisch", PhoneSettings.HERO_AUTOPLAY, true);
         toggle("Spoiler ausblenden", PhoneSettings.SPOILER, false);
 
         // ---- child mode
         label("Kindersicherung");
         choice("Maximale Altersfreigabe", () -> RatingFilter.name(jf.prefs.getInt(RatingFilter.PREF, RatingFilter.ALL)), this::pickMaxRating);
-        choice("PIN", () -> RatingFilter.hasPin(jf) ? "gesetzt" : "nicht gesetzt", this::pinMenu);
+        choice("PIN", () -> RatingFilter.hasPin(jf) ? "Gesetzt" : "Nicht gesetzt", this::pinMenu);
 
         // ---- start page rows
         label("Reihen der Startseite");
@@ -176,7 +176,7 @@ final class SettingsView extends Screen implements Zoner.Host {
 
         // ---- Top 10 + storage
         label("Top 10");
-        choice("TMDB-API-Schlüssel", () -> Top10.key(jf).isEmpty() ? "nicht gesetzt" : "gesetzt", this::tmdbDialog);
+        choice("TMDB-API-Schlüssel", () -> Top10.key(jf).isEmpty() ? "Nicht gesetzt" : "Gesetzt", this::tmdbDialog);
         label("Speicher und Info");
         cacheV = choice("Bild-Cache leeren", null, this::clearCache);
         TextView ver = choice("Version", null, null);
@@ -194,7 +194,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         TextView v = Ui.text(act, text, Dim.T_CAPTION, Dim.INK3, Ui.BOLD);
         v.setAllCaps(true);
         v.setLetterSpacing(.06f);
-        v.setPadding(Ui.dp(Dim.U4), Ui.dp(Dim.S3), 0, Ui.dp(Dim.S1));
+        v.setPadding(Ui.dp(Dim.S0), Ui.dp(Dim.S3), 0, Ui.dp(Dim.S1));
         box.addView(v, new LinearLayout.LayoutParams(rowW, -2));
     }
 
@@ -203,7 +203,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         LinearLayout r = new LinearLayout(act);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(Dim.U16), 0, Ui.dp(Dim.U16), 0);
+        r.setPadding(Ui.dp(Dim.S2), 0, Ui.dp(Dim.S2), 0);
         r.setBackground(Ui.box(Ui.CARD, Dim.R_CARD, 0, 0));
         TextView t = Ui.text(act, title, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
         t.setSingleLine(true);
@@ -300,7 +300,7 @@ final class SettingsView extends Screen implements Zoner.Host {
             r.setTag(new RowTag(e.key));
             TextView arrows = Ui.text(act, "‹ ›", Dim.T_BODY, Dim.INK3, Ui.MEDIUM);
             LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, -2);
-            al.rightMargin = Ui.dp(Dim.U16);
+            al.rightMargin = Ui.dp(Dim.S2);
             r.addView(arrows, al);
             r.addView(sw, new LinearLayout.LayoutParams(Ui.dp(Dim.U44), Ui.dp(Dim.U24)));
             ((TextView) r.getChildAt(0)).setTextColor(e.visible ? Ui.TEXT : Dim.INK3);
@@ -480,7 +480,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         TextView sub = Ui.text(act, "Für die Reihen „Top 10 dieser Woche“. Der Schlüssel bleibt nur auf diesem Gerät; leer speichern entfernt ihn.", Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
         sub.setLineSpacing(0, 1.25f);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = Ui.dp(Dim.U6);
+        sl.topMargin = Ui.dp(Dim.S1);
         panel.addView(sub, sl);
         EditText in = new EditText(act);
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -490,7 +490,7 @@ final class SettingsView extends Screen implements Zoner.Host {
         in.setTextColor(Ui.TEXT);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(Dim.T_BODY));
         in.setIncludeFontPadding(false);
-        in.setPadding(Ui.dp(Dim.U16), 0, Ui.dp(Dim.U16), 0);
+        in.setPadding(Ui.dp(Dim.S2), 0, Ui.dp(Dim.S2), 0);
         in.setBackground(Ui.box(0xFF000000, Dim.FIELD / 2f, 0xFFFFFFFF, 0));
         in.setOnFocusChangeListener((v, f) -> in.setBackground(Ui.box(0xFF000000, Dim.FIELD / 2f, 0xFFFFFFFF, f && Focus.kb ? Math.max(1, Ui.dp(Dim.RING)) : 0)));
         TvKeyboard.bind(act, in);

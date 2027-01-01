@@ -104,6 +104,7 @@ final class PhoneRows {
         v.setFocusable(false);
         v.setClickable(true);
         v.setOnClickListener(x -> PhoneLogin.run(v, click));
+        Reach.of(v);
         if (hold != null) v.setOnLongClickListener(x -> { x.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); hold.run(); return true; });
         v.setOnTouchListener((x, e) -> {
             int m = e.getActionMasked();
@@ -165,23 +166,23 @@ final class PhoneRows {
         handle.setBackground(Ui.box(0x33FFFFFF, 2, 0, 0));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(4));
         hl.gravity = Gravity.CENTER_HORIZONTAL;
-        hl.topMargin = Ui.dp(12);
+        hl.topMargin = Ui.dp(P.GAP);
         panel.addView(handle, hl);
         if (title != null) {
             TextView t = Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
-            t.setPadding(Ui.dp(P.EDGE), Ui.dp(14), Ui.dp(P.EDGE), Ui.dp(6));
+            t.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), Ui.dp(P.S1));
             panel.addView(t, new LinearLayout.LayoutParams(-1, -2));
         }
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, Ui.dp(6), 0, 0);
+        col.setPadding(0, Ui.dp(P.S1), 0, 0);
         if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         for (Overlays.Row row : rows) {
             if (row.header) {
                 TextView h = Ui.text(a, row.label, P.T_CAPTION, Ui.INK3, Ui.BOLD);
-                h.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), Ui.dp(4));
+                h.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), Ui.dp(Dim.S0));
                 col.addView(h, new LinearLayout.LayoutParams(-1, -2));
                 continue;
             }
@@ -193,7 +194,7 @@ final class PhoneRows {
             sl.addState(new int[] {android.R.attr.state_pressed}, new ColorDrawable(0x1AFFFFFF));
             sl.addState(new int[0], new ColorDrawable(Color.TRANSPARENT));
             line.setBackground(sl);
-            TextView t = Ui.text(a, row.label, 16, row.color, Ui.MEDIUM);
+            TextView t = Ui.text(a, row.label, P.T_LEAD, row.color, Ui.MEDIUM);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -319,7 +320,7 @@ final class PhoneRows {
             htxt.setVisibility(INVISIBLE);
             LayoutParams tp = new LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
             tp.leftMargin = tp.rightMargin = Ui.dp(P.EDGE);
-            tp.bottomMargin = Ui.dp(24);
+            tp.bottomMargin = Ui.dp(P.S3);
             hero.addView(htxt, tp);
             trailer = new TrailerBg(act, jf, true, true);
             hero.addView(trailer.box, hero.indexOfChild(htxt), new LayoutParams(-1, -1));
@@ -335,14 +336,14 @@ final class PhoneRows {
             meta = Ui.text(act, "", P.T_META, Ui.META, Ui.REGULAR);
             meta.setMaxLines(2); // no ellipsize: it would turn the FSK BoxSpan into "[OBJ]"
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-            mp.topMargin = Ui.dp(12);
+            mp.topMargin = Ui.dp(P.GAP);
             htxt.addView(meta, mp);
 
             LinearLayout btns = new LinearLayout(act);
             btns.setOrientation(LinearLayout.HORIZONTAL);
             btns.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-            bp.topMargin = Ui.dp(16);
+            bp.topMargin = Ui.dp(P.S2);
             htxt.addView(btns, bp);
 
             LinearLayout pill = new LinearLayout(act);
@@ -353,9 +354,9 @@ final class PhoneRows {
             IconView pi = new IconView(act, IconView.PLAY, 16);
             pi.setColor(0xFF000000);
             pill.addView(pi, new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
-            playText = Ui.text(act, "Abspielen", 15, 0xFF000000, Ui.BOLD);
+            playText = Ui.text(act, "Abspielen", P.T_LEAD, 0xFF000000, Ui.BOLD);
             LinearLayout.LayoutParams ptp = new LinearLayout.LayoutParams(-2, -2);
-            ptp.leftMargin = Ui.dp(8);
+            ptp.leftMargin = Ui.dp(P.S1);
             pill.addView(playText, ptp);
             btns.addView(pill, new LinearLayout.LayoutParams(-2, Ui.dp(P.CTA)));
             tap(pill, () -> { Jf.Item it = heroItem(); if (it != null) playFresh(it); }, null);
@@ -363,7 +364,7 @@ final class PhoneRows {
             IconView info = new IconView(act, IconView.INFO, 18);
             info.setBackground(Glass.circle());
             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));
-            ip.leftMargin = Ui.dp(8);
+            ip.leftMargin = Ui.dp(P.S1);
             btns.addView(info, ip);
             tap(info, () -> { Jf.Item it = heroItem(); if (it != null) a.openDetail(it.id); }, null);
             if ("wheelMovie".equals(wheelKey)) { // Filme tab: "Überrasch mich" = a random unwatched film
@@ -371,7 +372,7 @@ final class PhoneRows {
                 sur.setBackground(Glass.circle());
                 sur.setContentDescription("Überrasch mich");
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Ui.dp(P.CTA), Ui.dp(P.CTA));
-                sp.leftMargin = Ui.dp(8);
+                sp.leftMargin = Ui.dp(P.S1);
                 btns.addView(sur, sp);
                 tap(sur, () -> io.execute(() -> {
                     try { Jf.Item it = jf.surprise("", 0); if (it != null) ui.post(() -> a.openDetail(it.id)); } catch (Exception ignored) {}
@@ -425,6 +426,9 @@ final class PhoneRows {
             rlp.rightMargin = 2 * Ui.dp(P.CTRL + 8);
             top.addView(remote, rlp);
             tap(remote, () -> PhoneRemote.open(a), null);
+            LayoutParams hlp = new LayoutParams(Ui.dp(P.CTRL), Ui.dp(P.CTRL), Gravity.CENTER_VERTICAL | Gravity.END);
+            hlp.rightMargin = 3 * Ui.dp(P.CTRL + 8);
+            top.addView(HomeUi.door(a), hlp);
             LayoutParams topLp = new LayoutParams(-1, Ui.dp(P.CTRL), Gravity.TOP);
             topLp.topMargin = P.top + Ui.dp(P.TOP_GAP);
             topLp.leftMargin = topLp.rightMargin = Ui.dp(P.EDGE);
@@ -706,7 +710,7 @@ final class PhoneRows {
                 LinearLayout head = new LinearLayout(a);
                 head.setOrientation(LinearLayout.HORIZONTAL);
                 head.setGravity(Gravity.CENTER_VERTICAL);
-                head.setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), 0);
+                head.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), 0);
                 r.titleView = Ui.text(a, r.title, P.T_ROW, Ui.TEXT, Ui.BOLD);
                 r.titleView.setSingleLine(true);
                 r.titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -715,7 +719,7 @@ final class PhoneRows {
                     LinearLayout all = new LinearLayout(a);
                     all.setOrientation(LinearLayout.HORIZONTAL);
                     all.setGravity(Gravity.CENTER_VERTICAL);
-                    all.setPadding(Ui.dp(10), Ui.dp(8), 0, Ui.dp(8));
+                    all.setPadding(Ui.dp(P.GAP), Ui.dp(P.S1), 0, Ui.dp(P.S1));
                     all.addView(Ui.text(a, "Alle", P.T_META, Ui.INK3, Ui.MEDIUM), new LinearLayout.LayoutParams(-2, -2));
                     IconView ch = new IconView(a, IconView.CHEVRON, 16);
                     ch.setColor(Ui.INK3);
@@ -876,6 +880,8 @@ final class PhoneRows {
 
         // ---------------------------------------------------------------- long-press menu
 
+        private void failed() { a.runOnUiThread(() -> PhoneTrackMenu.say(a, "Das hat nicht geklappt")); }
+
         private void menu(Jf.Item it, String resumeRow) {
             List<Overlays.Row> rows = new ArrayList<>();
             final String favId = it.isEpisode() && it.seriesId != null ? it.seriesId : it.id;
@@ -885,22 +891,22 @@ final class PhoneRows {
             if (!"BoxSet".equals(it.type)) {
                 rows.add(new Overlays.Row(it.isFav ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", null, () -> {
                     boolean want = !it.isFav;
-                    io.execute(() -> { try { jf.setFavorite(favId, want); it.isFav = want; ui.post(() -> refresh("fav")); } catch (Exception ignored) {} });
+                    io.execute(() -> { try { jf.setFavorite(favId, want); it.isFav = want; ui.post(() -> refresh("fav")); } catch (Exception ignored) { failed(); } });
                 }));
                 rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> {
                     boolean want = !it.isPlayed;
-                    Overlays.all(a, a, it, want, () -> io.execute(() -> { try { jf.setPlayed(it.id, want); it.isPlayed = want; ui.post(() -> refresh("resume", Browse.STALE, "fav", Browse.NEW_EPS)); } catch (Exception ignored) {} }));
+                    Overlays.all(a, a, it, want, () -> io.execute(() -> { try { jf.setPlayed(it.id, want); it.isPlayed = want; ui.post(() -> refresh("resume", Browse.STALE, "fav", Browse.NEW_EPS)); } catch (Exception ignored) { failed(); } }));
                 }));
             }
             if (!"BoxSet".equals(it.type)) {
                 final boolean later = Browse.isLater(jf, Browse.laterId(it));
                 rows.add(new Overlays.Row(later ? "Von der Merkliste nehmen" : "Merken", null, () -> io.execute(() -> {
-                    try { Browse.setLater(jf, Browse.laterId(it), !later); ui.post(() -> refresh(Browse.LATER)); } catch (Exception ignored) {}
+                    try { Browse.setLater(jf, Browse.laterId(it), !later); ui.post(() -> { PhoneTrackMenu.say(a, later ? "Entfernt" : "Zur Merkliste hinzugefügt"); refresh(Browse.LATER); }); } catch (Exception ignored) { failed(); }
                 })));
             }
             if (resumeRow != null) {
                 rows.add(new Overlays.Row("Aus " + resumeRow + " entfernen", null, () -> io.execute(() -> {
-                    try { Browse.clearProgress(jf, it.id); ui.post(() -> refresh("resume", Browse.STALE)); } catch (Exception ignored) {}
+                    try { Browse.clearProgress(jf, it.id); ui.post(() -> refresh("resume", Browse.STALE)); } catch (Exception ignored) { failed(); }
                 })));
             }
             a.showOverlay(sheet(a, it.isEpisode() && it.series != null ? it.series : it.name, rows));

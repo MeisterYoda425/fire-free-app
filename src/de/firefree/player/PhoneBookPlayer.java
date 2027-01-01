@@ -66,7 +66,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(side, side);
         cl.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(cover, cl);
-        title = Ui.text(a, "", P.T_PAGE - 4, Ui.TEXT, Ui.BOLD);
+        title = Ui.text(a, "", P.T_HERO, Ui.TEXT, Ui.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
@@ -76,18 +76,18 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         author.setSingleLine(true);
         author.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
-        al.topMargin = Ui.dp(2);
+        al.topMargin = Ui.dp(Dim.NUDGE);
         col.addView(author, al);
 
         chapNo = Ui.text(a, "", P.T_META, Ui.INK3, Ui.MEDIUM);
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
         nl.topMargin = Ui.dp(P.S3);
         col.addView(chapNo, nl);
-        chap = Ui.text(a, "", P.T_ROW + 2, 0xFFFFFFFF, Ui.BOLD);
+        chap = Ui.text(a, "", P.T_ROW, 0xFFFFFFFF, Ui.BOLD);
         chap.setMaxLines(2);
         chap.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = Ui.dp(2);
+        hl.topMargin = Ui.dp(Dim.NUDGE);
         col.addView(chap, hl);
         seek = new Seek(a);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, Ui.dp(28));
@@ -100,7 +100,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(tleft, new LinearLayout.LayoutParams(0, -2, 1f));
         col.addView(times, new LinearLayout.LayoutParams(-1, -2));
-        remain = Ui.text(a, "", P.T_BODY + 1, 0xFFFFFFFF, Ui.MEDIUM);
+        remain = Ui.text(a, "", P.T_LEAD, 0xFFFFFFFF, Ui.MEDIUM);
         remain.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = Ui.dp(P.S1);
@@ -155,7 +155,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         // full width from the screen top, opaque: the scrolled page slides under the status bar and title, not over them
         LayoutParams bp = new LayoutParams(-1, P.top + Ui.dp(P.TOP_GAP + 44 + 12), Gravity.TOP);
-        bar.setPadding(Ui.dp(8), P.top + Ui.dp(P.TOP_GAP), Ui.dp(8), Ui.dp(12));
+        bar.setPadding(Ui.dp(P.S1), P.top + Ui.dp(P.TOP_GAP), Ui.dp(P.S1), Ui.dp(P.GAP));
         bar.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xFF000000, 0xFF000000, 0xFF000000, 0x00000000}));
         addView(bar, bp);
@@ -163,7 +163,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         down.setColor(0xFFF0F0F2);
         PhoneNowPlaying.tap(down, this::closeNow);
         bar.addView(down, new LinearLayout.LayoutParams(Ui.dp(48), -1));
-        TextView tt = Ui.text(a, "Hörbuch", 13, 0xFFF0F0F2, Ui.MEDIUM);
+        TextView tt = Ui.text(a, "Hörbuch", P.T_META, 0xFFF0F0F2, Ui.MEDIUM);
         tt.setGravity(Gravity.CENTER);
         bar.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         bar.addView(new View(a), new LinearLayout.LayoutParams(Ui.dp(48), 1));
@@ -173,7 +173,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         TextView t = Ui.text(getContext(), s, P.T_BODY, on ? 0xFF000000 : 0xFFF0F0F2, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        t.setBackground(Ui.box(on ? 0xFFFFFFFF : 0x1FFFFFFF, 20, 0, 0));
+        t.setBackground(Ui.box(on ? 0xFFFFFFFF : 0x1FFFFFFF, P.CTA / 2f, 0, 0));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
         if (row.getChildCount() > 0) lp.leftMargin = Ui.dp(P.S1);
         row.addView(t, lp);
@@ -182,7 +182,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
     }
 
     private void styleTab(TextView t, boolean on) {
-        t.setBackground(Ui.box(on ? 0xFFFFFFFF : 0x1FFFFFFF, 20, 0, 0));
+        t.setBackground(Ui.box(on ? 0xFFFFFFFF : 0x1FFFFFFF, P.CTA / 2f, 0, 0));
         t.setTextColor(on ? 0xFF000000 : 0xFFF0F0F2);
     }
 
@@ -290,7 +290,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         if (marksTab) {
             if (marks.isEmpty()) {
                 TextView e = Ui.text(a, "Noch kein Lesezeichen. Mit „+ Lesezeichen“ merkst du dir die aktuelle Stelle.", P.T_BODY, Ui.INK3, Ui.REGULAR);
-                e.setPadding(Ui.dp(4), Ui.dp(P.S2), Ui.dp(4), 0);
+                e.setPadding(Ui.dp(Dim.S0), Ui.dp(P.S2), Ui.dp(Dim.S0), 0);
                 listBox.addView(e, new LinearLayout.LayoutParams(-1, -2));
             }
             for (int i = 0; i < marks.size(); i++) listBox.addView(markRow(marks.get(i)), new LinearLayout.LayoutParams(-1, Ui.dp(P.ROW_H)));
@@ -310,7 +310,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(Ui.dp(P.S1), 0, Ui.dp(P.S1), 0);
-        TextView n = Ui.text(a, name, P.T_BODY + 1, 0xFFF0F0F2, Ui.MEDIUM);
+        TextView n = Ui.text(a, name, P.T_LEAD, 0xFFF0F0F2, Ui.MEDIUM);
         n.setSingleLine(true);
         n.setEllipsize(android.text.TextUtils.TruncateAt.END);
         r.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -331,7 +331,7 @@ final class PhoneBookPlayer extends Screen implements AudioPlayer.Listener {
         LinearLayout r = row(m.label, m.bookMs);
         PhoneNowIcon x = new PhoneNowIcon(a, PhoneNowIcon.CLOSE, 18);
         x.setColor(0xFFB0B0B0);
-        x.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
+        x.setPadding(Ui.dp(P.GAP), 0, Ui.dp(P.GAP), 0);
         PhoneNowPlaying.tap(x, () -> { // no deleting by a stray tap: ask first
             List<Overlays.Row> ask = new ArrayList<>();
             ask.add(new Overlays.Row("Lesezeichen löschen", null, () -> {

@@ -23,7 +23,7 @@ final class P {
     // bottom: pill tab bar + floating mini player above it
     static final int BAR_H = 56, BAR_SIDE = 12, MINI_H = 56, MINI_GAP = 8;
     // type
-    static final int T_HERO = 26, T_PAGE = 28, T_ROW = 18, T_BODY = 14, T_META = 13, T_CAPTION = 12, T_TAB = 11;
+    static final int T_HERO = 26, T_PAGE = 28, T_ROW = 18, T_BODY = 14, T_META = 13, T_CAPTION = 12, T_TAB = 11, T_LEAD = 15;
 
     /** Height of the glass top bar under the status bar (logo, avatar, search): P.top + this. */
     static int topBar() { return P.top + Ui.dp(TOP_GAP + CTRL + TOP_GAP); }

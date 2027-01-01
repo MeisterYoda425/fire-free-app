@@ -117,10 +117,36 @@ final class AdminManage {
     /** Details of one title: the whole object goes back to the server, so whatever is not shown here stays as it is. */
     private void item(JSONObject it) throws Exception {
         List<AdminLogic.Field> l = AdminLogic.fields(AdminLogic.itemSpec(it.optString("Type")));
-        for (AdminLogic.Field f : l) if (!it.has(f.key)) it.put(f.key, JSONObject.NULL); // an empty field can be filled in, too
-        form = new AdminForm(p, l, it, "/Items/" + enc(p.arg), JSONObject::toString, null, false);
+        boolean song = "Audio".equals(it.optString("Type"));
+        if (song) { it.put("artistText", String.join("; ", names(it, "ArtistItems"))); it.put("albumArtistText", String.join("; ", names(it, "AlbumArtists"))); }
+        for (AdminLogic.Field f : l) if (!it.has(f.key)) it.put(f.key, f.type.equals("l") ? new JSONArray() : JSONObject.NULL); // an empty field can be filled in, too; a list stays a list
+        form = new AdminForm(p, l, it, "/Items/" + enc(p.arg), song ? AdminManage::songBody : JSONObject::toString,
+                song ? "Die Angaben ändern sich auf dem Server, für alle Benutzer." : null, false);
         form.onSaved = () -> ItemEdit.changed = p.arg;
         form.render();
+    }
+
+    private static List<String> names(JSONObject it, String key) {
+        List<String> l = new ArrayList<>();
+        JSONArray a = it.optJSONArray(key);
+        for (int i = 0; a != null && i < a.length(); i++) l.add(a.optJSONObject(i).optString("Name"));
+        return l;
+    }
+
+    /** The two name fields go back as the server's lists; `o` keeps them, the form shows them again. */
+    private static String songBody(JSONObject o) {
+        try {
+            JSONObject out = new JSONObject(o.toString());
+            for (String[] k : new String[][] {{"artistText", "ArtistItems"}, {"albumArtistText", "AlbumArtists"}}) {
+                String[] typed = AdminLogic.people(out.isNull(k[0]) ? "" : out.optString(k[0]), names(out, k[1]));
+                out.remove(k[0]);
+                if (typed == null) continue;
+                JSONArray a = new JSONArray();
+                for (String n : typed) a.put(new JSONObject().put("Name", n));
+                out.put(k[1], a);
+            }
+            return out.toString();
+        } catch (org.json.JSONException e) { throw new IllegalStateException(e); } // AdminForm says "Fehlgeschlagen"
     }
 
     private void policy(JSONObject o) throws Exception {
@@ -464,8 +490,8 @@ final class AdminManage {
         in.setTextColor(Ui.TEXT);
         in.setText(catQuery);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, PhoneAdmin.d(P.T_BODY));
-        in.setBackground(Ui.box(0xFF000000, 12, Ui.LINE, Math.max(1, PhoneAdmin.d(1))));
-        in.setPadding(PhoneAdmin.d(14), 0, PhoneAdmin.d(14), 0);
+        in.setBackground(Ui.box(0xFF000000, P.R_CARD, Ui.LINE, Math.max(1, PhoneAdmin.d(1))));
+        in.setPadding(PhoneAdmin.d(Dim.S1H), 0, PhoneAdmin.d(Dim.S1H), 0);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, PhoneAdmin.d(48));
         il.topMargin = PhoneAdmin.d(P.S2);
         p.body.addView(in, il);

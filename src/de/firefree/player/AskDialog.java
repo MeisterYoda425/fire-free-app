@@ -35,7 +35,7 @@ final class AskDialog extends Dialog {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U12), Ui.dp(Dim.U14), Ui.dp(Dim.U12));
+        col.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
         col.setBackground(Glass.menu(Dim.R_PANEL));
         setContentView(col);
         Window w = getWindow();
@@ -67,10 +67,10 @@ final class AskDialog extends Dialog {
             in.setSingleLine(true);
             in.setImeOptions(EditorInfo.IME_ACTION_SEND);
             in.setBackground(Ui.box(Ui.CARD, Dim.R_CARD, 0, 0));
-            in.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+            in.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             in.setOnEditorActionListener((v, id, e) -> { own(in.getText().toString()); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(Dim.FIELD));
-            lp.topMargin = Ui.dp(Dim.U8);
+            lp.topMargin = Ui.dp(Dim.S1);
             col.addView(in, lp);
         } else {
             row("Eigene Frage …", () -> TvKeyboard.ask(act, "Deine Frage", "", this::own));
@@ -106,7 +106,7 @@ final class AskDialog extends Dialog {
 
     private void head(String s) {
         TextView h = Ui.text(act, s, Dim.T_CAPTION, Dim.INK3, Ui.BOLD);
-        h.setPadding(Ui.dp(Dim.U12), 0, 0, Ui.dp(Dim.U8));
+        h.setPadding(Ui.dp(Dim.S1H), 0, 0, Ui.dp(Dim.S1));
         h.setGravity(Gravity.CENTER_VERTICAL);
         if (light == null) light = KiLight.beside(h, 24, LoopLogic.SIGN, false); else light.to(h, false);
         col.addView(h, new LinearLayout.LayoutParams(-1, -2));
@@ -115,7 +115,7 @@ final class AskDialog extends Dialog {
     private void row(String label, Runnable run) {
         TextView r = Ui.text(act, label, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+        r.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         r.setFocusable(true);
         r.setOnFocusChangeListener((v, f) -> v.setBackground(f ? Ui.box(0x1AFFFFFF, Dim.R_CARD, 0, 0) : null));
         r.setOnClickListener(v -> run.run());

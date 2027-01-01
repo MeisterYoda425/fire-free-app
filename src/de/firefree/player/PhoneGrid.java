@@ -75,7 +75,7 @@ final class PhoneGrid extends Screen {
         head.addView(t, new LinearLayout.LayoutParams(-1, -2));
         count = Ui.text(a, "", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
-        cl.topMargin = Ui.dp(4);
+        cl.topMargin = Ui.dp(Dim.S0);
         head.addView(count, cl);
 
         // segment pill row (full width, four equal parts)
@@ -94,7 +94,7 @@ final class PhoneGrid extends Screen {
             seg.add(s);
         }
         LinearLayout.LayoutParams sgl = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTRL));
-        sgl.topMargin = Ui.dp(16);
+        sgl.topMargin = Ui.dp(P.S2);
         head.addView(sg, sgl);
         paintSeg();
 
@@ -133,7 +133,7 @@ final class PhoneGrid extends Screen {
             PhoneRows.tap(rnd, this::playRandom, null);
         }
         LinearLayout.LayoutParams prl = new LinearLayout.LayoutParams(-1, -2);
-        prl.topMargin = Ui.dp(12);
+        prl.topMargin = Ui.dp(P.GAP);
         head.addView(pr, prl);
         filterPill = pill(Finder.label(spec));
         azPill = pill("A–Z");
@@ -153,7 +153,7 @@ final class PhoneGrid extends Screen {
         gridBox = new LinearLayout(a);
         gridBox.setOrientation(LinearLayout.VERTICAL);
         gridBox.setClipChildren(false);
-        gridBox.setPadding(Ui.dp(P.EDGE), Ui.dp(18), Ui.dp(P.EDGE), P.pageEnd());
+        gridBox.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S2), Ui.dp(P.EDGE), P.pageEnd());
         page.content.addView(gridBox, new LinearLayout.LayoutParams(-1, -2));
 
         // round back button, fixed top left
@@ -174,8 +174,8 @@ final class PhoneGrid extends Screen {
         TextView p = Ui.text(a, text, P.T_CAPTION, Ui.TEXT, Ui.MEDIUM);
         p.setGravity(Gravity.CENTER);
         p.setSingleLine(true);
-        p.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
-        p.setBackground(Ui.box(Ui.CARD, 17, Ui.LINE, Math.max(1, Ui.dp(1))));
+        p.setPadding(Ui.dp(P.GAP), 0, Ui.dp(P.GAP), 0);
+        p.setBackground(Ui.box(Ui.CARD, P.CTRL / 2f, Ui.LINE, Math.max(1, Ui.dp(1))));
         return p;
     }
 
@@ -320,7 +320,7 @@ final class PhoneGrid extends Screen {
         box.addView(Ui.text(a, "Konnte nicht geladen werden.", P.T_BODY, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         TextView retry = Ui.text(a, "Erneut versuchen", P.T_BODY, Ui.TEXT, Ui.BOLD);
         retry.setGravity(Gravity.CENTER);
-        retry.setPadding(Ui.dp(20), 0, Ui.dp(20), 0);
+        retry.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
         retry.setBackground(Glass.panel(P.CTA / 2f));
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, Ui.dp(P.CTA));
         rl.topMargin = Ui.dp(P.S2);
@@ -410,9 +410,9 @@ final class PhoneGrid extends Screen {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+        row.setPadding(0, Ui.dp(P.S1), 0, Ui.dp(P.S1));
         FrameLayout pf = new FrameLayout(a);
-        RoundImage img = new RoundImage(a, Ui.dp(8));
+        RoundImage img = new RoundImage(a, Ui.dp(P.R_SMALL));
         pf.addView(img, new FrameLayout.LayoutParams(-1, -1));
         img.film = it;
         Img.later(img, Jf.poster(it, Math.min(1080, Ui.dp(96)))); // real height in px, not a fixed guess
@@ -421,7 +421,7 @@ final class PhoneGrid extends Screen {
         row.addView(pf, new LinearLayout.LayoutParams(Ui.dp(64), Ui.dp(96)));
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView name = Ui.text(a, it.name, P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+        TextView name = Ui.text(a, it.name, P.T_LEAD, Ui.TEXT, Ui.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(name, new LinearLayout.LayoutParams(-1, -2));
@@ -434,7 +434,7 @@ final class PhoneGrid extends Screen {
         if (!meta.isEmpty()) {
             TextView m = Ui.text(a, TextUtils.join(" · ", meta), P.T_CAPTION, Ui.META, Ui.REGULAR);
             LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2);
-            ml.topMargin = Ui.dp(4);
+            ml.topMargin = Ui.dp(Dim.S0);
             col.addView(m, ml);
         }
         if (!it.genres.isEmpty()) {
@@ -442,11 +442,11 @@ final class PhoneGrid extends Screen {
             g.setSingleLine(true);
             g.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
-            gl.topMargin = Ui.dp(4);
+            gl.topMargin = Ui.dp(Dim.S0);
             col.addView(g, gl);
         }
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
-        cl.leftMargin = Ui.dp(14);
+        cl.leftMargin = Ui.dp(P.GAP);
         row.addView(col, cl);
         PhoneRows.tap(row, () -> open(it), null);
         return row;

@@ -153,7 +153,12 @@ final class MusicExtras {
             if (open != null) l.add(new M("Öffnen", null, open));
             l.add(new M("Umbenennen", null, () -> askName(a, nav, r.name, n -> { r.name = n; Taste.saveRule(jf, r, false); done.run(); })));
             l.add(new M("Regeln ändern", null, () -> edit(a, jf, nav, r, 0, done)));
-            l.add(new M("Löschen", null, () -> { Taste.saveRule(jf, r, true); done.run(); }));
+            l.add(new M("Löschen", null, () -> {
+                List<M> sure = new ArrayList<>();
+                sure.add(new M("Behalten", null, () -> {}));
+                sure.add(new M("Endgültig löschen", null, () -> { Taste.saveRule(jf, r, true); done.run(); }));
+                menu(a, nav, "„" + r.name + "“ löschen?", "Die Lieder selbst bleiben.", sure);
+            }));
             menu(a, nav, r.name, r.describe(), l);
         }
     }

@@ -75,11 +75,11 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
 
         LinearLayout hd = new LinearLayout(a);
         hd.setOrientation(LinearLayout.VERTICAL);
-        hd.setPadding(Ui.dp(P.EDGE), P.top + Ui.dp(P.TOP_GAP + 52), Ui.dp(P.EDGE), Ui.dp(8));
+        hd.setPadding(Ui.dp(P.EDGE), P.top + Ui.dp(P.TOP_GAP + 52), Ui.dp(P.EDGE), Ui.dp(P.S1));
         hd.addView(Ui.text(a, "Downloads", P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         subtitle = Ui.text(a, "", P.T_BODY, Ui.INK3, Ui.REGULAR);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = Ui.dp(4);
+        sl.topMargin = Ui.dp(Dim.S0);
         hd.addView(subtitle, sl);
         list.addHeaderView(hd, null, false);
         list.setAdapter(adapter);
@@ -350,7 +350,7 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE - 8), 0);
             num = Ui.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
-            pic = new RoundImage(a, Ui.dp(8));
+            pic = new RoundImage(a, Ui.dp(P.R_SMALL));
             addView(pic, new LayoutParams(Ui.dp(52), Ui.dp(52)));
             LinearLayout tx = new LinearLayout(a);
             tx.setOrientation(VERTICAL);
@@ -359,22 +359,22 @@ final class PhoneDownloads extends Screen implements Downloads.Listener {
             tx.addView(title, new LayoutParams(-1, -2));
             tx.addView(sub, new LayoutParams(-1, -2));
             LayoutParams xl = new LayoutParams(0, -2, 1f);
-            xl.leftMargin = Ui.dp(12);
+            xl.leftMargin = Ui.dp(P.GAP);
             addView(tx, xl);
             right = Ui.text(a, "", P.T_BODY, Ui.INK3, Ui.MEDIUM);
             LayoutParams rl = new LayoutParams(-2, -2);
-            rl.rightMargin = Ui.dp(8);
+            rl.rightMargin = Ui.dp(P.S1);
             addView(right, rl);
             more = new IconView(a, IconView.DOTS, 18);
             more.setColor(0xFFB0B0B0);
-            more.setPadding(Ui.dp(9), Ui.dp(9), Ui.dp(9), Ui.dp(9));
+            more.setPadding(Ui.dp(P.S1), Ui.dp(P.S1), Ui.dp(P.S1), Ui.dp(P.S1));
             addView(more, new LayoutParams(Ui.dp(40), Ui.dp(40)));
         }
 
         void bind(M m) {
             boolean grp = m.kind == G, child = m.kind == C, head = m.kind == H, note = m.kind == N;
             setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, head ? Ui.dp(56) : note ? -2 : Ui.dp(grp ? 68 : child ? 52 : 56)));
-            setPadding(Ui.dp(child ? P.EDGE + 20 : P.EDGE), head ? Ui.dp(14) : 0, Ui.dp(P.EDGE - 8), 0);
+            setPadding(Ui.dp(child ? P.EDGE + 20 : P.EDGE), head ? Ui.dp(P.GAP) : 0, Ui.dp(P.EDGE - 8), 0);
             pic.setVisibility(grp ? VISIBLE : GONE);
             if (grp) setPic(m.cover);
             title.setText(m.title);

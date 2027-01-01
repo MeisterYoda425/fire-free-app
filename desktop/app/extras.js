@@ -3,10 +3,10 @@
 const Ext = {
   get base() { return Logic.apiBase(S.server, (S.ext || {})[S.server]); },
   /** The sign-in goes to this one address only, and only after it showed itself to be the service; redirects are refused. A 401 here signs nobody out. */
-  async ask(path, {method = 'GET', wait = 8000, body} = {}) {
+  async ask(path, {method = 'GET', wait = 8000, body, keep} = {}) {
     const base = this.base;
     if (!S.token || !base || !await this.there()) throw new Error('aus');
-    const r = await fetch(base + path, {method, redirect: 'error', headers: {Authorization: auth(), ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(wait)});
+    const r = await fetch(base + path, {method, keepalive: keep, cache: 'no-store', redirect: 'error', headers: {Authorization: auth(), ...(body && {'Content-Type': 'application/json'})}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(wait)});
     if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status: r.status, text: ((await r.json().catch(() => 0)) || {}).text});
     return r;
   },
@@ -185,17 +185,22 @@ const Sync = {
   },
 };
 const House = {
-  list: [], error: '', at: 0, stand: 0, who: '',
+  list: [], scenes: [], cams: [], error: '', at: 0, stand: 0, who: '', given: 0, // given: counts orders, an answer from before one is old
   /** Asks for the devices; the button in the head line is there as long as there are any. */
   async load() {
-    const who = S.server + S.user, r = await Ext.json('/api/zuhause').catch(e => { if (e.status === 403 || e.message === 'aus') return {}; throw e; });
+    const who = S.server + S.user, given = this.given, r = await Ext.json('/api/zuhause').catch(e => { if (e.status === 403 || e.message === 'aus') return {}; throw e; });
     if (who !== S.server + S.user) return;
-    if (who !== this.who) this.stand = 0;
-    this.who = who; this.at = Date.now(); this.on = !!r.an; this.error = r.fehler || ''; this.list = r.an && r.geraete || []; this.follows = !!r.musiklicht;
+    if (who !== this.who) { this.stand = 0; this.bell = null; this.list = []; this.forget(); }
+    this.who = who; this.at = Date.now(); this.on = !!r.an; this.error = r.fehler || ''; this.follows = !!r.musiklicht;
+    if (given !== this.given) return;
+    const old = this.list;
+    this.scenes = r.an && r.szenen || []; this.cams = r.an && r.kameras || [];
+    this.list = (r.an && r.geraete || []).map(d => this.orders.has(d.id) && old.find(x => x.id === d.id) || d); // as ordered, until that is answered
     if (r.an && r.gutenacht) this.list.push({id: 'gutenacht', name: 'Gute Nacht', raum: 'Für die Nacht', art: 'nacht', erreichbar: true, zustand: r.gutenacht === 1 ? '1 Gerät aus' : r.gutenacht + ' Geräte aus', aktionen: ['gutenacht']});
-    document.querySelectorAll('.to-house').forEach(b => { b.hidden = !this.list.length; });
+    document.querySelectorAll('.to-house').forEach(b => { b.hidden = !this.any; });
   },
-  button() { const b = icon('house', 'Zuhause', () => this.open()); b.classList.add('to-house'); b.hidden = !this.list.length; return b; },
+  get any() { return this.list.length + this.scenes.length + this.cams.length > 0; },
+  button() { const b = icon('house', 'Zuhause', () => this.open()); b.classList.add('to-house'); b.hidden = !this.any; return b; },
   /** The sleep timer ran out: call it before anything stops, a pause turns the film light up. Nobody waits for the answer. */
   night() { if (this.on && this.list.some(d => d.id === 'gutenacht')) Ext.ask('/api/zuhause/gutenacht', {method: 'POST', body: {}, wait: 30000}).catch(() => {}); },
   /** `t` begins to play: the lamps take the colour of its cover if the service wants that from this device. Anything but a song, or nothing: back to normal. */
@@ -212,55 +217,11 @@ const House = {
       await Ext.ask('/api/zuhause/musiklicht', {method: 'POST', body: {farben: rgb ? [Logic.lamp(...rgb)] : []}});
     } catch { /* the next song tries again */ }
   },
-  open() {
-    const box = h('div'), d = panel('Zuhause', box);
-    let shown = '';
-    const draw = force => {
-      const now = JSON.stringify([this.list, this.error]);
-      if (!force && (now === shown || box.querySelector(':active,input[type=color]:focus'))) return; // nothing jumps away under the finger
-      const k = [...box.querySelectorAll('input,button')].indexOf(document.activeElement);
-      shown = now;
-      box.replaceChildren(...this.list.length ? Logic.house(this.list).flatMap(([name, l]) => [h('h3', {}, name), h('div', {}, ...l.map(x => this.device(x, send)))]) : [h('p', {className: 'mute'}, this.error || 'Keine Geräte freigegeben.')]);
-      (box.querySelectorAll('input,button')[k] || d).focus({preventScroll: true});
-    };
-    const fresh = () => this.load().then(() => draw(), () => {});
-    const send = (x, aktion, wert) => {
-      const run = async () => {
-        Object.assign(x, {an: aktion === 'an' || (aktion === 'aus' ? false : aktion === 'umschalten' ? !x.an : x.an), ...(['helligkeit', 'farbe', 'soll', 'position'].includes(aktion) && {[aktion]: wert})});
-        shown = ''; // whatever the answer, the next list is drawn: a refused order springs back
-        try { if (aktion === 'gutenacht') toast((await Ext.json('/api/zuhause/gutenacht', {method: 'POST', body: {}, wait: 30000})).text); else await Ext.ask('/api/zuhause/geraet', {method: 'POST', body: {id: x.id, aktion, wert}}); } catch (e) { toast(e.text || 'Das hat nicht geklappt.'); }
-        setTimeout(fresh, 1000); // the new state comes a little later
-      };
-      if (!x.heikel) return run();
-      draw(true); // the switch goes back until the answer
-      ask(`${x.name}: wirklich?`, 'Bei diesem Gerät fragt Fire Free sicherheitshalber nach.', {an: 'Einschalten', aus: 'Ausschalten', zu: 'Schließen', auf: 'Öffnen', stopp: 'Anhalten', abschliessen: 'Abschließen'}[aktion] || 'Ändern', run);
-    };
-    draw(true); fresh();
-    const t = setInterval(() => d.isConnected ? fresh() : clearInterval(t), 5000);
-  },
-  /** One device; only what the service allows can be used. */
-  device(d, send) {
-    const can = a => d.aktionen.includes(a), name = h('span', {}, d.name, h('small', {}, Logic.houseState(d))), flip = can('an') && can('aus') || can('umschalten');
-    const slider = (aktion, title, unit, min, max, step = 1) => {
-      if (!can(aktion)) return null;
-      const known = d[aktion] != null, out = h('output', {}, known ? Logic.short(d[aktion]) + unit : '');
-      const r = h('input', {type: 'range', min, max, step, value: d[aktion] ?? min, ariaLabel: `${d.name}: ${title}`, oninput() { fillBar(r); out.textContent = Logic.short(r.value) + unit; }, onchange: () => send(d, aktion, +r.value)});
-      fillBar(r);
-      return h('div', {className: 'line'}, r, out);
-    };
-    const press = [['auf', 'Öffnen'], ['stopp', 'Anhalten'], ['zu', 'Schließen'], ['abschliessen', 'Abschließen'], ['gutenacht', 'Ausschalten']].filter(a => can(a[0]));
-    return h('div', {className: 'house'},
-      flip ? h('label', {}, name, h('input', {type: 'checkbox', className: 'switch', checked: !!d.an, onchange: () => send(d, can('an') ? d.an ? 'aus' : 'an' : 'umschalten')})) : h('div', {className: 'line'}, name),
-      slider('helligkeit', 'Helligkeit', ' %', 1, 100), slider('soll', 'Temperatur', ' °C', d.soll_min ?? 5, d.soll_max ?? 30, d.schritt || .5), slider('position', 'Öffnung', ' %', 0, 100),
-      can('farbe') && h('label', {}, h('span', {}, 'Farbe'), h('input', {type: 'color', value: d.farbe || '#ffffff', ariaLabel: `${d.name}: Farbe`, onchange() { send(d, 'farbe', this.value); }})),
-      press.length > 0 && h('div', {className: 'line'}, ...press.map(([a, t]) => pill(t, () => send(d, a)))));
-  },
-
   /** Asks for messages for as long as the app runs: every 4 seconds while the service has some for this user, else once a minute. */
   async watch() {
     let wait = 4000;
     try {
-      if (!S.token) { this.list = []; this.who = ''; }
+      if (!S.token) { this.list = []; this.scenes = []; this.cams = []; this.who = ''; this.bell = null; }
       else if (document.hidden) this.stand = 0; // what happened meanwhile is no news any more
       else {
         const who = S.server + S.user;
@@ -275,6 +236,7 @@ const House = {
     setTimeout(() => this.watch(), wait);
   },
   ring(m) {
+    if (m.art === 'klingel') { if (this.bell && this.bell.url) URL.revokeObjectURL(this.bell.url); this.bell = m; m.um = new Date().toLocaleTimeString('de', {hour: '2-digit', minute: '2-digit'}); this.changed(); }
     const box = document.getElementById('ring') || document.body.appendChild(h('div', {id: 'ring', popover: 'manual', role: 'status'}));
     let src = '';
     const end = () => { clearTimeout(t); e.remove(); URL.revokeObjectURL(src); if (!box.children.length) box.remove(); };
@@ -284,6 +246,6 @@ const House = {
     box.className = !Video.v ? '' : opt('subPos') === 'top' ? 'film low' : 'film'; box.prepend(e); while (box.children.length > 3) box.lastChild.click();
     show(over || document.body); // an open panel lets nothing outside it be touched, so the message goes into it and stays when it closes
     if (over) over.addEventListener('close', () => { if (over.contains(box) && box.children.length) show(document.body); }, {once: true});
-    if (m.bild) Ext.ask('/api/zuhause/bild?nr=' + m.nr, {wait: 15000}).then(r => r.blob()).then(b => { if (e.isConnected) e.append(h('img', {alt: 'Bild der Kamera', src: src = URL.createObjectURL(b)})); }).catch(() => {});
+    if (m.bild) Ext.ask('/api/zuhause/bild?nr=' + m.nr, {wait: 15000}).then(r => r.blob()).then(b => { if (this.bell === m) { m.url = URL.createObjectURL(b); this.changed(); } if (e.isConnected) e.append(h('img', {alt: 'Bild der Kamera', src: src = URL.createObjectURL(b)})); }).catch(() => {});
   },
 };

@@ -549,6 +549,12 @@ final class AudioLogic {
     }
 
     /** A stream "completed" more than 5 s before the known length: the connection dropped, the track is not finished. */
+    /** The server is away while a song plays: pause before asking again (`tries` = questions so far), -1 = give up after about ten minutes. */
+    static int waitMs(int tries) { return tries < 0 ? 2000 : tries < 4 ? 2000 << tries : tries < 24 ? 30_000 : -1; }
+
+    /** From this question on (half a minute) a downloaded song further on is better than silence. */
+    static final int WAIT_LOCAL = 4;
+
     static boolean earlyEnd(long posMs, long runMs) { return runMs > 15_000 && posMs >= 0 && runMs - posMs > 5_000; }
 
     /**
@@ -837,6 +843,9 @@ final class AudioLogic {
         sc.reset();
         assert sc.at(4000, 1500, true, 1f) == 1500 : "seek back";
         assert sc.at(4016, 90_000, false, 1f) == 90_000 && sc.at(4032, 10_000, false, 1f) == 10_000 : "far jumps are real";
+        int waited = 0, asked = 0;
+        for (; waitMs(asked) >= 0; asked++) { assert asked == 0 || waitMs(asked) >= waitMs(asked - 1); waited += waitMs(asked); }
+        assert waitMs(0) == 2000 && waitMs(3) == 16_000 && waited > 9 * 60_000 && waited < 12 * 60_000 && WAIT_LOCAL < asked;
         assert earlyEnd(12 * 60_000L, 45 * 60_000L) && !earlyEnd(44 * 60_000L + 58_000L, 45 * 60_000L) && !earlyEnd(0, 0) && !earlyEnd(1000, 10_000);
         for (int hz : new int[] {60, 1000, 9000}) { // a tone shows up in its own place, nowhere else
             Spectrum s = new Spectrum(2048, 44100);

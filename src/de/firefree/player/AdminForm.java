@@ -138,8 +138,8 @@ final class AdminForm {
         LinearLayout r = new LinearLayout(p.a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(PhoneAdmin.d(P.S2), PhoneAdmin.d(12), PhoneAdmin.d(P.S2), PhoneAdmin.d(12));
-        TextView t = Ui.text(p.a, f.label, P.T_BODY + 1, locked(f) ? Ui.INK3 : Ui.TEXT, Ui.MEDIUM);
+        r.setPadding(PhoneAdmin.d(P.S2), PhoneAdmin.d(Dim.S1H), PhoneAdmin.d(P.S2), PhoneAdmin.d(Dim.S1H));
+        TextView t = Ui.text(p.a, f.label, P.T_LEAD, locked(f) ? Ui.INK3 : Ui.TEXT, Ui.MEDIUM);
         t.setLineSpacing(0, 1.15f);
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView v = Ui.text(p.a, "", P.T_META, Ui.INK3, Ui.REGULAR);
@@ -147,7 +147,7 @@ final class AdminForm {
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setMaxWidth(PhoneAdmin.d(150));
         LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(-2, -2);
-        vl.leftMargin = PhoneAdmin.d(10);
+        vl.leftMargin = PhoneAdmin.d(Dim.S1H);
         r.addView(v, vl);
         vals.put(f.key, v);
         paint(f);

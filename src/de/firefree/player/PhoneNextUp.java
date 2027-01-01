@@ -181,6 +181,7 @@ final class PhoneNextUp {
         java.util.concurrent.Future<List<Cand>> fr = POOL.submit(() -> fetchResume(jf));
         java.util.concurrent.Future<List<Cand>> fn = POOL.submit(() -> fetchNew(jf, fp.get(8, java.util.concurrent.TimeUnit.SECONDS)));
         List<Cand> resume = new ArrayList<>(), next = new ArrayList<>();
+        String who = jf.user();
         Exception nextErr = null, resumeErr = null;
         try { next = fetchNext(jf, fp); } catch (Exception e) { nextErr = e; }
         try { resume = fr.get(8, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { resumeErr = e; }
@@ -188,6 +189,7 @@ final class PhoneNextUp {
         if (nextErr != null && resume.isEmpty()) throw nextErr;
         next.addAll(newOnly(resume, next, fn)); // "Neu in deinen Serien" lives in this row too
         List<Cand> all = merge(resume, next, 200);
+        if (!who.equals(jf.user())) throw new Exception("user changed"); // an answer for the old account is not stored
         String[] out = new String[2];
         for (int i = 0; i < 2; i++) {
             JSONArray a = new JSONArray();
@@ -195,6 +197,7 @@ final class PhoneNextUp {
             out[i] = Jf.withoutMusicVideos(new JSONObject().put("Items", a).toString());
             Jf.write(jf.cacheFile(i == 0 ? "phresume" : Browse.STALE), out[i]);
         }
+        ResumeWidget.update(jf.ctx);
         return out;
     }
 

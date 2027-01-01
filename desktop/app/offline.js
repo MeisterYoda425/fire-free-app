@@ -32,10 +32,10 @@ const Offline = {
     for (const id of ids) { const e = this.map.get(id); if (e) { this.map.delete(id); if (!Music.els.some(a => a.src === e.url)) URL.revokeObjectURL(e.url); } } // a song that plays keeps its file
     toast('Von diesem Gerät entfernt');
   },
-  row(l) { const all = l.length && l.every(t => this.map.has(t.Id)); return all ? ['Offline-Kopie entfernen', () => this.remove(l.map(t => t.Id))] : ['Offline speichern', () => this.add(l)]; },
+  row(l) { const all = l.length && l.every(t => this.map.has(t.Id)); return all ? ['Download entfernen', () => this.remove(l.map(t => t.Id))] : ['Herunterladen', () => this.add(l)]; },
   page() {
     const l = [...this.map.values()].map(e => e.t).sort((a, b) => (a.Album || '').localeCompare(b.Album || '') || (a.IndexNumber || 0) - (b.IndexNumber || 0)), mb = [...this.map.values()].reduce((a, e) => a + e.size, 0) / 1048576;
-    if (!l.length) return [h('p', {className: 'mute'}, 'Noch nichts gespeichert. Im Menü eines Lieds, Albums oder einer Playlist gibt es „Offline speichern“. Diese Lieder laufen auch ohne Server.')];
+    if (!l.length) return [h('p', {className: 'mute'}, 'Noch nichts gespeichert. Im Menü eines Lieds, Albums oder einer Playlist gibt es „Herunterladen“. Diese Lieder laufen auch ohne Server.')];
     return [h('div', {className: 'head'}, pill('Abspielen', () => Music.start(l, 0), true, 'play'), pill('Zufall', () => Music.start(l, 0, true), null, 'shuffle'), pill('Alle entfernen', () => ask('Alle Offline-Lieder entfernen?', 'Sie bleiben auf dem Server und werden nur von diesem Gerät gelöscht.', 'Entfernen', async () => { await this.remove([...this.map.keys()]); route(); })), h('small', {}, mb < 1000 ? Math.round(mb) + ' MB' : (mb / 1024).toFixed(1).replace('.', ',') + ' GB')), trackList(l)];
   },
 };

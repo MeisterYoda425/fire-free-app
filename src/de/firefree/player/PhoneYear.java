@@ -195,9 +195,9 @@ final class PhoneYear extends Screen {
         LinearLayout c = col(Gravity.BOTTOM);
         final TextView rank = kicker(kick);
         final FrameLayout name = new FrameLayout(a);
-        final TextView line = Ui.text(a, "", 19, Ui.TEXT, Ui.MEDIUM);
+        final TextView line = Ui.text(a, "", P.T_ROW, Ui.TEXT, Ui.MEDIUM);
         c.addView(rank);
-        c.addView(name, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(12); }});
+        c.addView(name, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.GAP); }});
         c.addView(line, lp(12));
         LinearLayout strip = new LinearLayout(a);
         strip.setClipChildren(false);
@@ -229,7 +229,7 @@ final class PhoneYear extends Screen {
             strip.addView(p, pl);
             taps.add(new Object[] {p, (Runnable) () -> { touched[0] = true; pick.accept(at); if (timer != null) timer.setCurrentPlayTime(0); }});
         }
-        c.addView(strip, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(26); }});
+        c.addView(strip, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.S3); }});
         final int page = idx;
         for (int i = 0; i < n; i++) { // shows all of them by itself until somebody touches one
             final int at = i;
@@ -295,13 +295,13 @@ final class PhoneYear extends Screen {
         for (final YearLogic.Stat s : l) {
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(16), Ui.dp(8));
-            row.setBackground(Ui.box(0x26FFFFFF, 20, 0, 0));
+            row.setPadding(Ui.dp(P.GAP), Ui.dp(P.S1), Ui.dp(P.S2), Ui.dp(P.S1));
+            row.setBackground(Ui.box(0x26FFFFFF, P.R_SHEET, 0, 0));
             row.addView(cover(s, radius), new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
-            TextView n = Ui.text(a, s.name, 19, Ui.TEXT, Ui.BOLD);
+            TextView n = Ui.text(a, s.name, P.T_ROW, Ui.TEXT, Ui.BOLD);
             n.setSingleLine(true);
             n.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            n.setPadding(Ui.dp(14), 0, 0, 0);
+            n.setPadding(Ui.dp(P.GAP), 0, 0, 0);
             row.addView(n, new LinearLayout.LayoutParams(0, -2, 1f));
             rows.add(row);
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
@@ -338,16 +338,16 @@ final class PhoneYear extends Screen {
         row.setBackground(g);
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        TextView k = Ui.text(a, "FIRE FREE", 11, ORANGE, Ui.BOLD);
+        TextView k = Ui.text(a, "FIRE FREE", P.T_TAB, ORANGE, Ui.BOLD);
         k.setLetterSpacing(.2f);
         tx.addView(k, new LinearLayout.LayoutParams(-2, -2));
         TextView t = Ui.text(a, "Dein Jahr " + y, big ? 24 : P.T_BODY + 2, Ui.TEXT, Ui.BOLD);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Ui.dp(4);
+        tl.topMargin = Ui.dp(Dim.S0);
         tx.addView(t, tl);
         TextView s = Ui.text(a, "Dein Rückblick auf Filme, Serien und Musik", P.T_META, Ui.TEXT2, Ui.REGULAR);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-        sl.topMargin = Ui.dp(2);
+        sl.topMargin = Ui.dp(Dim.NUDGE);
         tx.addView(s, sl);
         row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(Ui.text(a, "›", 30, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
@@ -368,7 +368,7 @@ final class PhoneYear extends Screen {
         stage = new FrameLayout(a);
         addView(stage, new LayoutParams(-1, -1));
 
-        loading = Ui.text(a, "Dein Jahr " + year + " wird zusammengestellt", P.T_BODY + 1, Ui.TEXT2, Ui.REGULAR);
+        loading = Ui.text(a, "Dein Jahr " + year + " wird zusammengestellt", P.T_LEAD, Ui.TEXT2, Ui.REGULAR);
         loading.setGravity(Gravity.CENTER);
         addView(loading, new LayoutParams(-1, -2, Gravity.CENTER));
         ValueAnimator pulse = ValueAnimator.ofFloat(.35f, 1f).setDuration(1100);
@@ -381,20 +381,20 @@ final class PhoneYear extends Screen {
         bars = new LinearLayout(a);
         bars.setOrientation(LinearLayout.HORIZONTAL);
         LayoutParams bl = new LayoutParams(-1, Ui.dp(3), Gravity.TOP);
-        bl.topMargin = P.top + Ui.dp(10);
-        bl.leftMargin = bl.rightMargin = Ui.dp(12);
+        bl.topMargin = P.top + Ui.dp(P.S1);
+        bl.leftMargin = bl.rightMargin = Ui.dp(P.GAP);
         addView(bars, bl);
 
         close = Ui.text(a, "×", 30, Ui.TEXT, Ui.REGULAR);
         close.setGravity(Gravity.CENTER);
         LayoutParams cl = new LayoutParams(Ui.dp(44), Ui.dp(44), Gravity.TOP | Gravity.END);
-        cl.topMargin = P.top + Ui.dp(18);
-        cl.rightMargin = Ui.dp(8);
+        cl.topMargin = P.top + Ui.dp(P.S2);
+        cl.rightMargin = Ui.dp(P.S1);
         addView(close, cl);
 
         sound = new Ico(a, Ico.SOUND, 20);
         LayoutParams sl = new LayoutParams(Ui.dp(44), Ui.dp(44), Gravity.TOP | Gravity.END);
-        sl.topMargin = P.top + Ui.dp(18);
+        sl.topMargin = P.top + Ui.dp(P.S2);
         sl.rightMargin = Ui.dp(52);
         addView(sound, sl);
         boolean m = jf.prefs.getBoolean(MUTE, false);
@@ -422,7 +422,7 @@ final class PhoneYear extends Screen {
         ((ValueAnimator) loading.getTag()).cancel();
         removeView(loading);
         if (r == null) {
-            TextView t = Ui.text(a, "Dein Jahr lässt sich gerade nicht laden.", P.T_BODY + 1, Ui.TEXT2, Ui.REGULAR);
+            TextView t = Ui.text(a, "Dein Jahr lässt sich gerade nicht laden.", P.T_LEAD, Ui.TEXT2, Ui.REGULAR);
             t.setGravity(Gravity.CENTER);
             addView(t, new LayoutParams(-1, -2, Gravity.CENTER));
             return;
@@ -459,7 +459,7 @@ final class PhoneYear extends Screen {
             slot.addView(f, new FrameLayout.LayoutParams(-1, -1));
             fills.add(f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (i > 0) lp.leftMargin = Ui.dp(4);
+            if (i > 0) lp.leftMargin = Ui.dp(Dim.S0);
             bars.addView(slot, lp);
         }
         show(0, true);
@@ -537,7 +537,7 @@ final class PhoneYear extends Screen {
     }
 
     private TextView kicker(String s) {
-        TextView t = Ui.text(a, s.toUpperCase(Locale.GERMANY), 12, Ui.TEXT2, Ui.BOLD);
+        TextView t = Ui.text(a, s.toUpperCase(Locale.GERMANY), P.T_CAPTION, Ui.TEXT2, Ui.BOLD);
         t.setLetterSpacing(.18f);
         return t;
     }
@@ -609,7 +609,7 @@ final class PhoneYear extends Screen {
                 TextView n = big("0", 76);
                 w.addView(n);
                 n.setText(t.sub); // a year: no counting, no thousands dot
-                w.addView(Ui.text(a, t.name, 19, Ui.TEXT, Ui.MEDIUM), lp(2));
+                w.addView(Ui.text(a, t.name, P.T_ROW, Ui.TEXT, Ui.MEDIUM), lp(2));
                 p.addView(w, new FrameLayout.LayoutParams(-1, -1));
                 two.addView(p, new LinearLayout.LayoutParams(-1, 0, 1f));
             }
@@ -687,7 +687,7 @@ final class PhoneYear extends Screen {
         c.addView(k);
         c.addView(Ui.text(a, "Dein Jahr", 40, Ui.TEXT, Ui.MEDIUM), lp(14));
         c.addView(window(big(String.valueOf(year), 128), show(0)), lp(0));
-        c.addView(Ui.text(a, "Was du gesehen und gehört hast.", 18, Ui.TEXT2, Ui.REGULAR), lp(18));
+        c.addView(Ui.text(a, "Was du gesehen und gehört hast.", P.T_ROW, Ui.TEXT2, Ui.REGULAR), lp(18));
         return c;
     }
 
@@ -695,7 +695,7 @@ final class PhoneYear extends Screen {
         LinearLayout c = col(Gravity.CENTER_VERTICAL);
         c.addView(kicker("Dein Jahr " + year));
         c.addView(big("Noch ruhig.", 44), lp(14));
-        c.addView(Ui.text(a, "In diesem Jahr gibt es noch keine abgeschlossenen Wiedergaben.", 18, Ui.TEXT2, Ui.REGULAR), lp(16));
+        c.addView(Ui.text(a, "In diesem Jahr gibt es noch keine abgeschlossenen Wiedergaben.", P.T_ROW, Ui.TEXT2, Ui.REGULAR), lp(16));
         return c;
     }
 
@@ -709,8 +709,8 @@ final class PhoneYear extends Screen {
         window(n, show(1));
         countUp(n, hrs ? Math.round(min / 60.0) : min, "");
         c.addView(Ui.text(a, hrs ? "Stunden Filme und Serien" : "Minuten Filme und Serien", 24, Ui.TEXT, Ui.MEDIUM), lp(0));
-        c.addView(Ui.text(a, YearLogic.compareVideo(min), 17, 0xFFFFB38F, Ui.REGULAR), lp(16));
-        c.addView(Ui.text(a, "Geschätzt  ·  " + num(res.movies) + (res.movies == 1 ? " Film" : " Filme") + "  ·  " + num(res.episodes) + (res.episodes == 1 ? " Folge" : " Folgen"), 14, Ui.TEXT2, Ui.REGULAR), lp(10));
+        c.addView(Ui.text(a, YearLogic.compareVideo(min), P.T_LEAD, 0xFFFFB38F, Ui.REGULAR), lp(16));
+        c.addView(Ui.text(a, "Geschätzt  ·  " + num(res.movies) + (res.movies == 1 ? " Film" : " Filme") + "  ·  " + num(res.episodes) + (res.episodes == 1 ? " Folge" : " Folgen"), P.T_BODY, Ui.TEXT2, Ui.REGULAR), lp(10));
         return c;
     }
 
@@ -718,8 +718,8 @@ final class PhoneYear extends Screen {
         LinearLayout c = col(Gravity.BOTTOM);
         back.title(res.topMovie.picId);
         c.addView(kicker("Dein Film des Jahres"));
-        c.addView(logo(res.topMovie, true), new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(12); }});
-        c.addView(Ui.text(a, res.topMovie.count > 1 ? "Den hast du mehrfach gesehen." : "Kein Film lief bei dir öfter.", 19, Ui.TEXT, Ui.MEDIUM), lp(14));
+        c.addView(logo(res.topMovie, true), new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.GAP); }});
+        c.addView(Ui.text(a, res.topMovie.count > 1 ? "Den hast du mehrfach gesehen." : "Kein Film lief bei dir öfter.", P.T_ROW, Ui.TEXT, Ui.MEDIUM), lp(14));
         return c;
     }
 
@@ -727,17 +727,17 @@ final class PhoneYear extends Screen {
     private View rankRow(int rank, String name, String right, double frac) {
         LinearLayout v = new LinearLayout(a);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(0, Ui.dp(10), 0, 0);
+        v.setPadding(0, Ui.dp(P.S1), 0, 0);
         LinearLayout top = new LinearLayout(a);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(Ui.text(a, String.valueOf(rank), 15, Ui.INK3, Ui.BOLD), new LinearLayout.LayoutParams(Ui.dp(26), -2));
-        TextView nm = Ui.text(a, name, 17, Ui.TEXT, Ui.MEDIUM);
+        top.addView(Ui.text(a, String.valueOf(rank), P.T_LEAD, Ui.INK3, Ui.BOLD), new LinearLayout.LayoutParams(Ui.dp(26), -2));
+        TextView nm = Ui.text(a, name, P.T_LEAD, Ui.TEXT, Ui.MEDIUM);
         nm.setSingleLine(true);
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
-        top.addView(Ui.text(a, right, 13, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        top.addView(Ui.text(a, right, P.T_META, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         v.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        v.addView(bar(rank == 1 ? ORANGE : 0xFFFFFFFF, frac, 3, 500 + rank * 110L), new LinearLayout.LayoutParams(-1, Ui.dp(3)) {{ topMargin = Ui.dp(8); leftMargin = Ui.dp(26); }});
+        v.addView(bar(rank == 1 ? ORANGE : 0xFFFFFFFF, frac, 3, 500 + rank * 110L), new LinearLayout.LayoutParams(-1, Ui.dp(3)) {{ topMargin = Ui.dp(P.S1); leftMargin = Ui.dp(P.S3); }});
         return v;
     }
 
@@ -762,7 +762,7 @@ final class PhoneYear extends Screen {
         String line = "Nachteule".equals(type) ? YearLogic.shareOf(res.hours, true) + " % deiner Wiedergaben liefen zwischen 22 und 5 Uhr."
                 : "Frühaufsteher".equals(type) ? YearLogic.shareOf(res.hours, false) + " % deiner Wiedergaben liefen zwischen 5 und 10 Uhr."
                 : "Du bist vor allem tagsüber und am Abend unterwegs.";
-        c.addView(Ui.text(a, line, 16, Ui.TEXT2, Ui.REGULAR), lp(12));
+        c.addView(Ui.text(a, line, P.T_LEAD, Ui.TEXT2, Ui.REGULAR), lp(12));
         LinearLayout chart = new LinearLayout(a);
         chart.setGravity(Gravity.BOTTOM);
         int max = 1, peak = 0;
@@ -774,19 +774,19 @@ final class PhoneYear extends Screen {
             b.setPivotY(h);
             b.setScaleY(0);
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, h, 1f);
-            if (i > 0) l.leftMargin = Ui.dp(3);
+            if (i > 0) l.leftMargin = Ui.dp(Dim.S0);
             chart.addView(b, l);
             b.animate().scaleY(1f).setStartDelay(450 + i * 30L).setDuration(700).setInterpolator(Press.EASE).start();
         }
-        c.addView(chart, new LinearLayout.LayoutParams(-1, Ui.dp(120)) {{ topMargin = Ui.dp(34); }});
+        c.addView(chart, new LinearLayout.LayoutParams(-1, Ui.dp(120)) {{ topMargin = Ui.dp(P.S4); }});
         LinearLayout ax = new LinearLayout(a);
         String[] lab = {"0 Uhr", "6", "12", "18", "24"};
         for (int i = 0; i < lab.length; i++) {
-            TextView t = Ui.text(a, lab[i], 11, Ui.INK3, Ui.BOLD);
+            TextView t = Ui.text(a, lab[i], P.T_TAB, Ui.INK3, Ui.BOLD);
             t.setGravity(i == 0 ? Gravity.START : i == lab.length - 1 ? Gravity.END : Gravity.CENTER);
             ax.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        c.addView(ax, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(8); }});
+        c.addView(ax, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.S1); }});
         return c;
     }
 
@@ -798,7 +798,7 @@ final class PhoneYear extends Screen {
         c.addView(n, lp(6));
         countUp(n, res.bingeCount, "");
         c.addView(Ui.text(a, "Folgen an einem Tag", 24, Ui.TEXT, Ui.MEDIUM), lp(0));
-        c.addView(logo(res.binge, true), new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(22); }});
+        c.addView(logo(res.binge, true), new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.S3); }});
         return c;
     }
 
@@ -810,14 +810,14 @@ final class PhoneYear extends Screen {
         window(n, res.topMovie != null ? res.topMovie : show(0));
         countUp(n, res.audioMin, "");
         c.addView(Ui.text(a, "Minuten Musik", 24, Ui.TEXT, Ui.MEDIUM), lp(0));
-        c.addView(Ui.text(a, YearLogic.compareMusic(res.audioMin), 17, 0xFFFFB38F, Ui.REGULAR), lp(14));
-        c.addView(Ui.text(a, "Geschätzt  ·  " + num(res.songs) + (res.songs == 1 ? " Titel" : " verschiedene Titel"), 14, Ui.TEXT2, Ui.REGULAR), lp(8));
+        c.addView(Ui.text(a, YearLogic.compareMusic(res.audioMin), P.T_LEAD, 0xFFFFB38F, Ui.REGULAR), lp(14));
+        c.addView(Ui.text(a, "Geschätzt  ·  " + num(res.songs) + (res.songs == 1 ? " Titel" : " verschiedene Titel"), P.T_BODY, Ui.TEXT2, Ui.REGULAR), lp(8));
         LinearLayout two = new LinearLayout(a);
         int w = (a.getResources().getDisplayMetrics().widthPixels - Ui.dp(56) - Ui.dp(16)) / 2;
         if (res.topSong != null) two.addView(coverCard("Top-Lied", res.topSong, w), new LinearLayout.LayoutParams(w, -2));
         if (res.topAlbum != null) {
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, -2);
-            if (res.topSong != null) l.leftMargin = Ui.dp(16);
+            if (res.topSong != null) l.leftMargin = Ui.dp(P.S2);
             two.addView(coverCard("Top-Album", res.topAlbum, w), l);
         }
         c.addView(two, lp(26));
@@ -830,13 +830,13 @@ final class PhoneYear extends Screen {
         v.addView(kicker(kick));
         RoundImage p = cover(s, 8);
         lift(p, 8, 12);
-        v.addView(p, new LinearLayout.LayoutParams(w, w) {{ topMargin = Ui.dp(10); }});
-        TextView nm = Ui.text(a, s.name, 16, Ui.TEXT, Ui.BOLD);
+        v.addView(p, new LinearLayout.LayoutParams(w, w) {{ topMargin = Ui.dp(P.S1); }});
+        TextView nm = Ui.text(a, s.name, P.T_LEAD, Ui.TEXT, Ui.BOLD);
         nm.setMaxLines(2);
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         v.addView(nm, lp(10));
         if (s.sub != null) {
-            TextView sb = Ui.text(a, s.sub, 13, Ui.TEXT2, Ui.REGULAR);
+            TextView sb = Ui.text(a, s.sub, P.T_META, Ui.TEXT2, Ui.REGULAR);
             sb.setSingleLine(true);
             sb.setEllipsize(android.text.TextUtils.TruncateAt.END);
             v.addView(sb, lp(2));
@@ -852,8 +852,8 @@ final class PhoneYear extends Screen {
         lift(p, 10, 16);
         c.addView(p, new LinearLayout.LayoutParams(w, w) {{ topMargin = Ui.dp(20); }});
         c.addView(big(res.firstSong.name, 32), lp(24));
-        if (res.firstSong.sub != null) c.addView(Ui.text(a, res.firstSong.sub, 18, Ui.TEXT2, Ui.REGULAR), lp(6));
-        c.addView(Ui.text(a, YearLogic.dayLabel(res.firstSongMs, tz), 14, 0xFFFFB38F, Ui.REGULAR), lp(10));
+        if (res.firstSong.sub != null) c.addView(Ui.text(a, res.firstSong.sub, P.T_ROW, Ui.TEXT2, Ui.REGULAR), lp(6));
+        c.addView(Ui.text(a, YearLogic.dayLabel(res.firstSongMs, tz), P.T_BODY, 0xFFFFB38F, Ui.REGULAR), lp(10));
         return c;
     }
 
@@ -863,15 +863,15 @@ final class PhoneYear extends Screen {
         for (int i = 1; i < res.decades.size(); i++) if (res.decades.get(i).count > res.decades.get(best).count) best = i;
         c.addView(kicker("Deine Jahrzehnte"));
         c.addView(big(res.decades.get(best).name, 64), lp(10));
-        c.addView(Ui.text(a, "Aus diesem Jahrzehnt stammt die meiste deiner Musik.", 16, Ui.TEXT2, Ui.REGULAR), lp(12));
+        c.addView(Ui.text(a, "Aus diesem Jahrzehnt stammt die meiste deiner Musik.", P.T_LEAD, Ui.TEXT2, Ui.REGULAR), lp(12));
         int max = res.decades.get(best).count;
         for (int i = 0; i < res.decades.size(); i++) {
             YearLogic.Stat d = res.decades.get(i);
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(Ui.text(a, d.name, 16, i == best ? Ui.TEXT : Ui.TEXT2, i == best ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(Ui.dp(64), -2));
+            row.addView(Ui.text(a, d.name, P.T_LEAD, i == best ? Ui.TEXT : Ui.TEXT2, i == best ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(Ui.dp(64), -2));
             row.addView(bar(i == best ? 0xFF1FD6C2 : 0xFFFFFFFF, d.count / (double) max, 3, 450 + i * 90L), new LinearLayout.LayoutParams(0, Ui.dp(8), 1f));
-            row.addView(Ui.text(a, String.valueOf(d.count), 13, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(40), -2) {{ leftMargin = Ui.dp(10); }});
+            row.addView(Ui.text(a, String.valueOf(d.count), P.T_META, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(40), -2) {{ leftMargin = Ui.dp(P.GAP); }});
             c.addView(row, lp(i == 0 ? 28 : 14));
         }
         return c;
@@ -893,8 +893,8 @@ final class PhoneYear extends Screen {
             top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
             top.addView(Ui.text(a, g.percent + " %", i == 0 ? 26 : 20, i == 0 ? 0xFFFF5CC0 : Ui.TEXT2, Ui.MEDIUM), new LinearLayout.LayoutParams(-2, -2));
             v.addView(top, new LinearLayout.LayoutParams(-1, -2));
-            v.addView(bar(i == 0 ? 0xFFFF5CC0 : 0xFFFFFFFF, g.percent / (double) max, 3, 500 + i * 160L), new LinearLayout.LayoutParams(-1, Ui.dp(6)) {{ topMargin = Ui.dp(12); }});
-            c.addView(v, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(26); }});
+            v.addView(bar(i == 0 ? 0xFFFF5CC0 : 0xFFFFFFFF, g.percent / (double) max, 3, 500 + i * 160L), new LinearLayout.LayoutParams(-1, Ui.dp(6)) {{ topMargin = Ui.dp(P.GAP); }});
+            c.addView(v, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.S3); }});
         }
         return c;
     }
@@ -911,16 +911,16 @@ final class PhoneYear extends Screen {
                 final int m = row * 4 + k;
                 YearLogic.Stat f = res.faces[m];
                 FrameLayout t = new FrameLayout(a);
-                RoundImage p = cover(f, 10);
-                t.setBackground(Ui.box(0x14FFFFFF, 10, 0, 0));
+                RoundImage p = cover(f, P.R_CARD);
+                t.setBackground(Ui.box(0x14FFFFFF, P.R_CARD, 0, 0));
                 t.addView(p, new FrameLayout.LayoutParams(-1, -1));
                 View sh = new View(a);
                 GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x00000000, 0xD9000000});
-                g.setCornerRadius(Ui.dp(10));
+                g.setCornerRadius(Ui.dp(P.R_CARD));
                 sh.setBackground(g);
                 t.addView(sh, new FrameLayout.LayoutParams(-1, -1));
-                TextView n = Ui.text(a, YearLogic.MONTHS[m].substring(0, 3), 13, Ui.TEXT, Ui.BOLD);
-                n.setPadding(Ui.dp(8), 0, 0, Ui.dp(6));
+                TextView n = Ui.text(a, YearLogic.MONTHS[m].substring(0, 3), P.T_META, Ui.TEXT, Ui.BOLD);
+                n.setPadding(Ui.dp(P.S1), 0, 0, Ui.dp(P.S1));
                 t.addView(n, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM));
                 t.setContentDescription(YearLogic.MONTHS[m] + (f == null ? "" : ": " + f.name));
                 float end = f == null ? .35f : m == res.bestMonth ? 1f : .8f;
@@ -931,7 +931,7 @@ final class PhoneYear extends Screen {
                 l.addView(t, tl);
             }
             l.setClipChildren(false);
-            c.addView(l, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(10); }});
+            c.addView(l, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = Ui.dp(P.S1); }});
         }
         c.setClipChildren(false);
         return c;
@@ -949,9 +949,9 @@ final class PhoneYear extends Screen {
         LinearLayout c = col(Gravity.BOTTOM);
         c.addView(kicker("Dein Hörtyp"));
         c.addView(big(t, 64), lp(10));
-        c.addView(Ui.text(a, YearLogic.typeLine(t), 18, Ui.TEXT2, Ui.REGULAR), lp(14));
+        c.addView(Ui.text(a, YearLogic.typeLine(t), P.T_ROW, Ui.TEXT2, Ui.REGULAR), lp(14));
         String top = res.topArtists.isEmpty() ? "" : "  ·  " + res.topArtistShare + " % für " + res.topArtists.get(0).name;
-        c.addView(Ui.text(a, num(res.artistCount) + (res.artistCount == 1 ? " Künstler" : " Künstler") + top, 14, 0xFFB9A4FF, Ui.REGULAR), lp(12));
+        c.addView(Ui.text(a, num(res.artistCount) + (res.artistCount == 1 ? " Künstler" : " Künstler") + top, P.T_BODY, 0xFFB9A4FF, Ui.REGULAR), lp(12));
         return c;
     }
 
@@ -962,7 +962,7 @@ final class PhoneYear extends Screen {
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.setPadding(0, P.top + Ui.dp(64), 0, Ui.dp(24));
+        c.setPadding(0, P.top + Ui.dp(64), 0, Ui.dp(P.S3));
         int screenW = a.getResources().getDisplayMetrics().widthPixels, screenH = a.getResources().getDisplayMetrics().heightPixels;
         int availH = screenH - (P.top + Ui.dp(64)) - Ui.dp(24 + 16 + 48);
         float w = Math.min(screenW - Ui.dp(40), availH * 9f / 16f);
@@ -974,17 +974,17 @@ final class PhoneYear extends Screen {
         card.setScaleY(scale);
         wrap.addView(card, new FrameLayout.LayoutParams(Ui.dp(CARD_W), Ui.dp(CARD_H), Gravity.CENTER));
         c.addView(wrap, new LinearLayout.LayoutParams(Math.round(w), Math.round(w * 16f / 9f)));
-        TextView b = Ui.text(a, "Teilen", 16, 0xFF000000, Ui.BOLD);
+        TextView b = Ui.text(a, "Teilen", P.T_LEAD, 0xFF000000, Ui.BOLD);
         b.setGravity(Gravity.CENTER);
         b.setBackground(Ui.box(0xFFFFFFFF, 24, 0, 0));
         shareBtn = b;
         LinearLayout two = new LinearLayout(a);
         two.addView(b, new LinearLayout.LayoutParams(0, -1, 1f));
-        TextView mix = Ui.text(a, "Als Mix hören", 16, Ui.TEXT, Ui.BOLD);
+        TextView mix = Ui.text(a, "Als Mix hören", P.T_LEAD, Ui.TEXT, Ui.BOLD);
         mix.setGravity(Gravity.CENTER);
         mix.setBackground(Ui.box(0x33FFFFFF, 24, 0, 0));
         if (!songs.isEmpty()) {
-            two.addView(mix, new LinearLayout.LayoutParams(0, -1, 1f) {{ leftMargin = Ui.dp(10); }});
+            two.addView(mix, new LinearLayout.LayoutParams(0, -1, 1f) {{ leftMargin = Ui.dp(P.GAP); }});
             taps.add(new Object[] {mix, (Runnable) () -> {
                 List<AudioPlayer.Track> t = new ArrayList<>();
                 for (JSONObject o : songs.subList(0, Math.min(50, songs.size()))) t.add(AudioPlayer.Track.of(o));
@@ -994,7 +994,7 @@ final class PhoneYear extends Screen {
             }});
         }
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Math.round(w), Ui.dp(48));
-        bl.topMargin = Ui.dp(16);
+        bl.topMargin = Ui.dp(P.S2);
         c.addView(two, bl);
         return c;
     }
@@ -1009,11 +1009,11 @@ final class PhoneYear extends Screen {
         if (art != null && art.picId != null) v.load(pic(art, 400).url);
         LinearLayout in = new LinearLayout(a);
         in.setOrientation(LinearLayout.VERTICAL);
-        in.setPadding(Ui.dp(28), Ui.dp(30), Ui.dp(28), Ui.dp(26));
-        TextView wm = Ui.text(a, "FIRE FREE", 11, ORANGE, Ui.BOLD);
+        in.setPadding(Ui.dp(28), Ui.dp(P.S4), Ui.dp(28), Ui.dp(P.S3));
+        TextView wm = Ui.text(a, "FIRE FREE", P.T_TAB, ORANGE, Ui.BOLD);
         wm.setLetterSpacing(.32f);
         in.addView(wm);
-        in.addView(Ui.text(a, "Dein Jahr", 18, Ui.TEXT2, Ui.MEDIUM), lp(18));
+        in.addView(Ui.text(a, "Dein Jahr", P.T_ROW, Ui.TEXT2, Ui.MEDIUM), lp(18));
         TextView y = big(String.valueOf(year), 92);
         y.setLetterSpacing(-.04f);
         in.addView(y, lp(0));
@@ -1033,12 +1033,12 @@ final class PhoneYear extends Screen {
         for (int i = 0; i < picks.size(); i += 2) {
             LinearLayout row = new LinearLayout(a);
             row.addView(picks.get(i), new LinearLayout.LayoutParams(0, -2, 1f));
-            if (i + 1 < picks.size()) row.addView(picks.get(i + 1), new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = Ui.dp(10); }});
+            if (i + 1 < picks.size()) row.addView(picks.get(i + 1), new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = Ui.dp(P.GAP); }});
             else row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
             in.addView(row, lp(i == 0 ? 0 : 16));
         }
         in.addView(new View(a), new LinearLayout.LayoutParams(-1, 0, .5f));
-        TextView foot = Ui.text(a, "Dein Rückblick  ·  Fire Free", 11, Ui.INK3, Ui.MEDIUM);
+        TextView foot = Ui.text(a, "Dein Rückblick  ·  Fire Free", P.T_TAB, Ui.INK3, Ui.MEDIUM);
         foot.setLetterSpacing(.08f);
         in.addView(foot);
         card.addView(in, new FrameLayout.LayoutParams(-1, -1));
@@ -1055,11 +1055,11 @@ final class PhoneYear extends Screen {
         TextView k = kicker(label);
         k.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.dp(9));
         tx.addView(k);
-        TextView nm = Ui.text(a, s.name, 13, Ui.TEXT, Ui.BOLD);
+        TextView nm = Ui.text(a, s.name, P.T_META, Ui.TEXT, Ui.BOLD);
         nm.setMaxLines(2);
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tx.addView(nm, lp(3));
-        row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = Ui.dp(9); }});
+        row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = Ui.dp(P.S1); }});
         return row;
     }
 
@@ -1069,7 +1069,7 @@ final class PhoneYear extends Screen {
         TextView bv = big(value, value.length() > 6 ? 22 : value.length() > 4 ? 27 : 34); // never wraps: smaller for longer numbers
         bv.setSingleLine(true);
         v.addView(bv, new LinearLayout.LayoutParams(-2, -2));
-        v.addView(Ui.text(a, label, 11, Ui.TEXT2, Ui.REGULAR), lp(5));
+        v.addView(Ui.text(a, label, P.T_TAB, Ui.TEXT2, Ui.REGULAR), lp(5));
         return v;
     }
 

@@ -77,7 +77,7 @@ final class Header extends FrameLayout {
         // dark glass as the box's own background: drawn under the white pill, and the box still wraps the tabs
         pillBox.setBackground(Glass.pill(Dim.CTRL));
         LayoutParams pbl = new LayoutParams(Ui.dp(Dim.U10), Ui.dp(Dim.CTRL - 6));
-        pbl.topMargin = Ui.dp(Dim.U3);
+        pbl.topMargin = Ui.dp(Dim.S0);
         pillBox.addView(pillBg, pbl);
         pillBox.addView(pill, new LayoutParams(-2, Ui.dp(Dim.CTRL)));
         bar.addView(pillBox, new LayoutParams(-2, Ui.dp(Dim.CTRL), Gravity.CENTER));
@@ -118,7 +118,7 @@ final class Header extends FrameLayout {
         np.setGravity(Gravity.CENTER);
         np.setBackground(Glass.pill(Dim.CTRL));
         np.setContentDescription("Läuft gerade");
-        np.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
+        np.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         npCover = new android.widget.ImageView(a);
         npCover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         npCover.setBackground(Ui.oval(0x26FFFFFF, 0, 0));
@@ -127,7 +127,7 @@ final class Header extends FrameLayout {
         np.addView(npCover, new LinearLayout.LayoutParams(Ui.dp(Dim.U26), Ui.dp(Dim.U26)));
         eq = new Eq(a);
         LinearLayout.LayoutParams eqp = new LinearLayout.LayoutParams(Ui.dp(Dim.S2), Ui.dp(Dim.S2));
-        eqp.leftMargin = Ui.dp(Dim.U10);
+        eqp.leftMargin = Ui.dp(Dim.S1H);
         np.addView(eq, eqp);
         Focus.make(np, Dim.CTRL / 2f);
         lit(np, eq::dark);

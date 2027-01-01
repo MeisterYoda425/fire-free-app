@@ -52,7 +52,7 @@ final class PinDialog {
             TextView s = Ui.text(act, sub, Dim.T_CAPTION, Dim.INK3, Ui.REGULAR);
             s.setLineSpacing(0, 1.25f);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-            sl.topMargin = Ui.dp(Dim.U6);
+            sl.topMargin = Ui.dp(Dim.S1);
             panel.addView(s, sl);
         }
         EditText in = new EditText(act);
@@ -75,7 +75,7 @@ final class PinDialog {
         TextView err = Ui.text(act, "", Dim.T_CAPTION, 0xFFFF6B6B, Ui.MEDIUM);
         err.setVisibility(View.GONE);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, -2);
-        el.topMargin = Ui.dp(Dim.U8);
+        el.topMargin = Ui.dp(Dim.S1);
         panel.addView(err, el);
         Runnable close = () -> {
             nav.closeOverlay();

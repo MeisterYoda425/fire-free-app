@@ -32,7 +32,7 @@ function toast(s, sign) { const t = document.getElementById('toast'); t.replaceC
 const S = JSON.parse(localStorage.getItem('firefree') || '{}'); // server, token, user, name, device, volume, heard, size, set
 const save = () => localStorage.setItem('firefree', JSON.stringify(S));
 if (!S.device) { S.device = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); save(); }
-const VERSION = '0.5.9', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
+const VERSION = '0.6.0', DEVICE = /Windows/.test(navigator.userAgent) ? 'Windows' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Desktop';
 const auth = () => `MediaBrowser Client="Fire Free Desktop", Device="${DEVICE}", DeviceId="${S.device}", Version="${VERSION}"` + (S.token ? `, Token="${S.token}"` : '');
 
 // settings, kept on this device; `opt` reads one, `put` stores one
@@ -52,6 +52,31 @@ async function api(path, {method = 'GET', body, server = S.server, text, raw, wh
   if (method !== 'GET' && j && /^\/User(Played|Favorite)?Items\//.test(path)) for (const e of pages.ix || []) if (path.includes(e.item.Id)) e.item.UserData = {...e.item.UserData, ...j}; // the answer is the new state: the search shows it at once
   if (Kids.max < 99 && !raw && j && Array.isArray(j.Items)) j.Items = await Kids.filter(j.Items);
   return j;
+}
+/** Does the server answer? Never throws, and never takes longer than five seconds. */
+const reach = (server = S.server) => fetch(server + '/System/Info/Public', {cache: 'no-store', signal: AbortSignal.timeout(5000)}).then(r => r.ok, () => false);
+/** Asks until the server is there again, for about ten minutes, and at once when the network returns. back(n): it answers after n failed questions; lost(n): it does not. */
+function away({back, lost, out, there = reach}) {
+  let n = 0, turn = 0, timer = 0;
+  const stop = () => { turn = -1; clearTimeout(timer); removeEventListener('online', ask); };
+  const ask = async () => {
+    if (turn < 0) return;
+    clearTimeout(timer); const mine = ++turn, ok = await there();
+    if (turn !== mine) return;
+    if (ok) { stop(); return back(n); }
+    lost(n);
+    if (turn !== mine) return; // lost() did something else
+    const ms = Logic.waitMs(n++);
+    if (ms < 0) { stop(); out(); } else timer = setTimeout(ask, ms);
+  };
+  addEventListener('online', ask); ask();
+  return {ask, stop};
+}
+const STUCK = 3, STUCK_MADE = 8; // so many times eight seconds without data while the server answers: a dead connection; a conversion may start slowly
+/** A connection that hangs gives no error: calls lost(n) every eight seconds while this element waits for data at the same place. */
+function stalled(el, lost) {
+  clearInterval(el.stall); let n = 0, at = el.currentTime;
+  el.stall = setInterval(() => { if (el.paused || el.readyState > 2) return clearInterval(el.stall); if (el.currentTime !== at) { at = el.currentTime; n = 0; } lost(++n); }, 8000);
 }
 const FIELDS = '&fields=Overview,Genres,OriginalTitle,ChildCount,SortName&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1';
 const items = async q => (await api(`/Items?userId=${S.user}&recursive=true${FIELDS}&${q}`)).Items;
@@ -92,10 +117,32 @@ function row(title, list, shape) {
   if (!list || !list.length) return null;
   const s = h('div', {className: 'scroll'}, ...list.map(i => i instanceof Node ? i : card(i, shape)));
   // a mouse has no sideways wheel: arrows at the title
-  const by = d => s.scrollBy({left: d * s.clientWidth * .8, behavior: 'smooth'});
+  const by = d => glide(s, 'scrollLeft', goal(s, 'scrollLeft') + d * s.clientWidth * .8);
   return h('section', {className: 'row'}, h('div', {className: 'row-head'}, h('h2', {}, title), icon('back', 'Zurückblättern', () => by(-1)), icon('fwd', 'Weiterblättern', () => by(1))), s);
 }
 
+/** Rows and pages move like on a spring. The browser's own smooth scrolling stops and starts anew at every press. */
+const gliding = new Map(); // element -> {scrollLeft: {to, x, v}, scrollTop: …}
+const goal = (el, way) => { const g = (gliding.get(el) || {})[way]; return g ? g.to : el[way]; };
+function glide(el, way, to) {
+  const all = gliding.get(el) || {}, end = way === 'scrollLeft' ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight, g = all[way];
+  to = Math.max(0, Math.min(end, to));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void (el[way] = to);
+  if (g) return void (g.to = to);
+  const n = all[way] = {to, x: el[way], v: 0}; gliding.set(el, all);
+  let last = performance.now();
+  const step = now => {
+    const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;
+    if (el.isConnected && Math.abs(el[way] - n.x) < 2) { // else the wheel or a finger has taken over
+      const [far, v] = Logic.spring(n.x - n.to, n.v, dt);
+      n.x = n.to + far; n.v = v; el[way] = n.x;
+      if (Math.abs(far) > .5 || Math.abs(v) > 20) return requestAnimationFrame(step);
+      el[way] = n.to;
+    }
+    delete all[way]; if (!Object.keys(all).length) gliding.delete(el);
+  };
+  requestAnimationFrame(step);
+}
 // What a page looks like before its content is there: grey shapes in the places of the later ones
 /** A clicked poster travels to its place on the film's page and back again (view transitions of the browser). Without them, without a loaded poster in sight or with reduced motion the poster stays where it is. */
 const Move = {
@@ -144,7 +191,9 @@ const bones = {
   /** For a page by its name; the wheel for everything without a fixed shape. */
   page: (name, arg) => name === 'list' ? [h('div', {className: 'head'}, h('h1', {}, arg === 'Series' ? 'Serien' : arg === 'BoxSet' ? 'Sammlungen' : 'Filme')), bones.grid('poster')] : name === 'item' ? [bones.hero()] : [h('div', {className: 'spin late'})],
 };
-const troubled = e => h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, e.status ? e.message : S.server), pill('Erneut versuchen', route, true), Offline.map.size > 0 && pill('Offline-Musik', () => { location.hash = '#/music/Offline'; }), Films.map.size > 0 && pill('Downloads', () => { location.hash = '#/downloads'; }));
+/** Descriptions from the internet sometimes come as a web page: shown as plain text. */
+const prose = s => !/<\/?[a-z][^>]*>|&[a-z#0-9]+;/i.test(s || '') ? s || '' : new DOMParser().parseFromString(s.replace(/<(br|li|\/p|\/h\d)\b[^>]*>/gi, '\n$&'), 'text/html').body.textContent.replace(/\n\s*\n\s*/g, '\n\n').trim();
+const troubled = e => h('div', {className: 'empty'}, h('h2', {}, e.status ? 'Das ließ sich nicht laden' : 'Keine Verbindung zum Server'), h('p', {className: 'mute'}, !e.status ? S.server : e.status === 404 ? 'Das gibt es auf dem Server nicht mehr.' : e.status === 403 ? 'Dafür fehlt deinem Konto die Berechtigung.' : `Der Server meldet einen Fehler (${e.status}).`), pill('Erneut versuchen', route, true), Offline.map.size > 0 && pill('Offline-Musik', () => { location.hash = '#/music/Offline'; }), Films.map.size > 0 && pill('Downloads', () => { location.hash = '#/downloads'; }));
 
 /** Long lists: 120 cards at a time, more when the end comes into view. */
 function grid(list, shape, tap) {
@@ -468,7 +517,7 @@ const pages = {
     }
     if (i.Type === 'MusicArtist') {
       const [l, songs] = await Promise.all([items(`albumArtistIds=${id}&includeItemTypes=MusicAlbum&sortBy=ProductionYear&sortOrder=Descending`), items(`artistIds=${id}&includeItemTypes=Audio&${byName}&limit=500`)]);
-      return [album(i, 'Künstler', songs, fav), row('Alben', l, 'square'), row('Auftritte', Logic.guestAlbums(songs, l), 'square'), i.Overview && h('section', {}, h('h2', {}, 'Über ' + i.Name), h('p', {className: 'about'}, i.Overview)), h('section', {}, h('h2', {}, 'Lieder'), trackList(songs))];
+      return [album(i, 'Künstler', songs, fav), row('Alben', l, 'square'), row('Auftritte', Logic.guestAlbums(songs, l), 'square'), i.Overview && h('section', {}, h('h2', {}, 'Über ' + i.Name), h('p', {className: 'about'}, prose(i.Overview))), h('section', {}, h('h2', {}, 'Lieder'), trackList(songs))];
     }
     if (i.Type === 'AudioBook') {
       const c = i.Chapters || [], go = s => { Music.start([i], 0); if (s) Music.a.currentTime = s; };
@@ -530,7 +579,7 @@ function episodeView(eps, now, play = e => Video.play(e, at(e)), mark = true, ho
     const list = eps.filter(e => e.SeasonId === s), all = list.every(e => e.UserData.Played);
     if (mark) tabs.append(h('span', {className: 'grow'}), pill('Staffel herunterladen', () => Films.add(list), null, 'save'), pill(all ? 'Staffel ungesehen' : 'Staffel gesehen', () => ask(all ? 'Staffel als ungesehen markieren?' : 'Staffel als gesehen markieren?', `Das gilt für ${list.length} Folgen.`, 'Markieren', async () => { if (await change(all ? 'DELETE' : 'POST', `/UserPlayedItems/${s}?userId=${S.user}`)) route(); }), null, 'check'));
     box.replaceChildren(...Logic.withGaps(list, holes).map(e => holes.includes(e) ? h('p', {className: 'gone'}, `Folge ${e.IndexNumber} fehlt`) : h('button', {className: 'episode' + (veiled(e) ? ' veil' : '') + (e.Id === now.Id ? ' now' : ''), oncontextmenu: x => { x.preventDefault(); if (mark) itemMenu(e); }, onclick: () => play(e)}, h('span', {className: 'pic'}, img(wide(e)), e.UserData.PlayedPercentage > 0 && h('span', {className: 'prog'}, bar(e.UserData.PlayedPercentage)), e.UserData.Played && h('span', {className: 'seen'}, svg('check'))),
-      h('span', {}, h('b', {}, (e.IndexNumber == null ? '' : e.IndexNumber + '. ') + e.Name), h('small', {}, length(Math.round((e.RunTimeTicks || 0) / TICKS / 60))), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : e.Overview || '')))));
+      h('span', {}, h('b', {}, (e.IndexNumber == null ? '' : e.IndexNumber + '. ') + e.Name), h('small', {}, length(Math.round((e.RunTimeTicks || 0) / TICKS / 60))), h('p', {}, veiled(e) ? 'Beschreibung ausgeblendet (Spoilerschutz)' : prose(e.Overview))))));
   };
   show(eps.some(e => e.SeasonId === now.SeasonId) ? now.SeasonId : seasons[0]);
   return [tabs, box];
@@ -538,7 +587,7 @@ function episodeView(eps, now, play = e => Video.play(e, at(e)), mark = true, ho
 
 function heroBox(i, buttons, cover) {
   const logo = pic(i.Id, 'Logo', (i.ImageTags || {}).Logo, 300);
-  return h('div', {className: 'hero'}, img(backdrop(i)), cover, h('div', {}, logo ? h('h1', {}, h('img', {crossOrigin: 'anonymous', alt: i.Name, onload: trim, onerror() { this.onload = this.onerror = null; this.removeAttribute('crossorigin'); this.src = logo; }, src: logo})) : h('h1', {}, i.Name), h('p', {className: 'meta'}, ...meta(i)), h('p', {className: 'text'}, i.Overview || ''), h('div', {className: 'head'}, ...buttons)));
+  return h('div', {className: 'hero'}, img(backdrop(i)), cover, h('div', {}, logo ? h('h1', {}, h('img', {crossOrigin: 'anonymous', alt: i.Name, onload: trim, onerror() { this.onload = this.onerror = null; this.removeAttribute('crossorigin'); this.src = logo; }, src: logo})) : h('h1', {}, i.Name), h('p', {className: 'meta'}, ...meta(i)), h('p', {className: 'text'}, prose(i.Overview)), h('div', {className: 'head'}, ...buttons)));
 }
 /** Many logos carry an empty border: cut it off, so they line up with the text below. */
 function trim() {
@@ -694,7 +743,8 @@ const Tray = {
   can: () => !!shell && DEVICE === 'Windows',
   send() { if (this.can()) shell.postMessage('tray\n' + (opt('tray') ? 1 : 0)); },
   message(m) {
-    if (m === 'hidden') { if (Video.v) { Group.leave(true); Video.v.pause(); } Sample.stop(); Theme.stop(); }
+    if (m === 'hidden') { if (Video.v) { Group.leave(true); Video.v.pause(); } Sample.stop(); Theme.stop(); House.away(); }
+    else if (m === 'away') House.away(); // made small: films and music go on
     else if (m === 'toggle') { if (Music.t) Music.toggle(); }
     else if (m === 'next') { if (Music.t) Music.next(); }
     else if (m === 'dj') { if (S.token) { Small.close(); if (Video.v) Video.close(); Dj.open(); if (Dj.s && Dj.s.started && Music.a.paused) Music.toggle(); } }
@@ -751,9 +801,54 @@ function swipe(el, to) {
     if (run) { e.preventDefault(); run(); }
   });
 }
+// ---- two fingers on the touchpad: a page back or on where nothing scrolls sideways; in a film along it and louder
+const notch = e => !((e.wheelDeltaX || 0) % 120 || (e.wheelDeltaY || 0) % 120);
+const slides2 = x => { for (; x && x !== document.body; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(x).overflowX)) return true; return false; };
+const Pad = {
+  g: null, wait: 0,
+  /** What this gesture moves, decided at its first event: {x: {go(way), end(way)}, y: …}. */
+  aim(at) {
+    if (document.querySelector('dialog[open]') || Small.box) return {};
+    if (Video.v) return {x: !slides2(at) && Video.drag(), y: Video.turn()};
+    if (at.closest('.vol')) { let was = 0; return {y: {go: s => { Music.nudge((s - was) * .002); was = s; }}}; }
+    return document.getElementById('now').hidden && S.token && !slides2(at) ? {x: this.page()} : {};
+  },
+  /** An arrow comes in from the edge; let go when it is white, and the page turns. */
+  page() {
+    const nav = window.navigation, to = s => s < 0 ? nav ? nav.canGoBack : location.hash.length > 2 : !!nav && nav.canGoForward;
+    let e, side;
+    return {
+      go: s => {
+        if (!to(s)) { if (e) e.style.opacity = 0; return; }
+        if (!e || side !== s < 0) { if (e) e.remove(); side = s < 0; e = h('div', {className: 'pull round' + (side ? '' : ' on'), ariaHidden: true}, svg(side ? 'back' : 'fwd')); document.body.append(e); }
+        const p = Math.min(1, Math.abs(s) / Logic.PULL);
+        e.style.opacity = p; e.style.transform = `translateX(${(side ? 1 : -1) * p * 72}px)`; e.classList.toggle('ready', p === 1);
+      },
+      end: s => {
+        if (e) { e.style.opacity = 0; setTimeout(() => e.remove(), 250); }
+        if (Math.abs(s) >= Logic.PULL && to(s)) s < 0 ? history.back() : history.forward();
+      },
+    };
+  },
+  on(e) {
+    if (e.ctrlKey || e.deltaMode) return;
+    const g = Logic.pad(this.g, {x: e.deltaX, y: e.deltaY, t: e.timeStamp, notch: notch(e)});
+    if (g !== this.g) { this.end(); this.g = g; g.to = this.aim(e.target); }
+    const act = !g.over && g.to[g.axis];
+    if (act) act.go(g.sum);
+    clearTimeout(this.wait);
+    if (g.coast) this.end(); else this.wait = setTimeout(() => this.end(), 120);
+  },
+  end() { const g = this.g; if (!g || g.over) return; g.over = true; const act = g.to[g.axis]; if (act && act.end) act.end(g.sum); },
+};
+addEventListener('wheel', e => Pad.on(e), {passive: true});
 const targets = z => [...z.querySelectorAll('button,a[href],input,select,textarea')].filter(x => !x.disabled && x.tabIndex >= 0 && !x.closest('.row-head,[inert]') && x.getClientRects().length && getComputedStyle(x).visibility !== 'hidden');
 function hop(x, up) {
-  arrowed = true; x.focus({preventScroll: true}); x.scrollIntoView({block: up ? 'center' : 'nearest', inline: 'nearest', behavior: 'smooth'});
+  arrowed = true; x.focus({preventScroll: true});
+  const was = [];
+  for (let p = x.parentElement; p; p = p.parentElement) for (const way of ['scrollLeft', 'scrollTop']) { was.push([p, way, p[way]]); if (p[way] !== goal(p, way)) p[way] = goal(p, way); }
+  x.scrollIntoView({block: up ? 'center' : 'nearest', inline: 'nearest', behavior: 'instant'}); // only to learn where to: nothing is drawn in between
+  for (const [p, way, from] of was) { const to = p[way]; if (to !== from) { p[way] = from; glide(p, way, to); } }
   const page = document.getElementById('page'); if (page.contains(x)) spots[location.hash] = {n: targets(page).indexOf(x), t: x.textContent};
 }
 function arrows(e) {

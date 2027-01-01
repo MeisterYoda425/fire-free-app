@@ -357,7 +357,18 @@ final class AdminLogic {
         }
     }
 
+    /** Names typed with ";" between them -> the server's list; unchanged text keeps the old list with its ids. */
+    static String[] people(String typed, List<String> was) {
+        if (typed == null) typed = "";
+        if (typed.equals(String.join("; ", was))) return null;
+        List<String> l = new ArrayList<>();
+        for (String n : typed.split(";")) if (!n.trim().isEmpty()) l.add(n.trim());
+        return l.toArray(new String[0]);
+    }
+
     static String itemSpec(String type) {
+        if ("Audio".equals(type)) return "Name|Titel|s\nartistText|Künstler, mit ; getrennt|s\nalbumArtistText|Album-Künstler, mit ; getrennt|s\nAlbum|Album|s\n"
+                + "ParentIndexNumber|CD|i|0..999?\nIndexNumber|Nummer|i|0..9999?\nProductionYear|Jahr|i|1000..2200?\nGenres|Genres, mit Komma getrennt|l\nLockData|Vor Überschreiben schützen|b";
         return "Name|Titel|s\nOriginalTitle|Originaltitel|s\nOverview|Beschreibung|s\n"
                 + ("Episode".equals(type) ? "ParentIndexNumber|Staffel|i|0..9999?\nIndexNumber|Folge|i|0..99999?\n" : "Season".equals(type) ? "IndexNumber|Staffel|i|0..9999?\n" : "")
                 + "ProductionYear|Jahr|i|1800..2200?\nCommunityRating|Bewertung (0 bis 10)|d|0..10?\nOfficialRating|Altersfreigabe|s\n"
@@ -675,6 +686,7 @@ final class AdminLogic {
 
         List<Field> fl = fields(POLICY_SPEC);
         assert fl.size() > 20 && "h".equals(fl.get(0).type) && "IsAdministrator".equals(fl.get(1).key) && "i".equals(fields("A|x|i|1..65535").get(0).type);
+        assert people("A; B", java.util.Arrays.asList("A", "B")) == null && "C".equals(people(" C ;", java.util.Arrays.asList("A"))[0]) && people("", java.util.Arrays.asList("A")).length == 0 && fields(itemSpec("Audio")).size() == 9;
         Field port = fields("P|Port|i|1..65535").get(0), nul = fields("N|n|i|1..9?").get(0), pk = fields("K|k|p|=Keine;3=Drei").get(0);
         String[] er = {null};
         assert Long.valueOf(8096).equals(parseValue(port, " 8096 ", er)) && er[0] == null;

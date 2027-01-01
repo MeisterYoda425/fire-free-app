@@ -144,6 +144,9 @@ public final class AudioService extends Service {
         ringShow(app);
     }
 
+    /** Counts what the user stopped or paused by hand: an alarm whose music is still loading then stays silent. Main thread. */
+    static int stops;
+
     static boolean ringing() { return ring != null || beep != null; }
 
     private static MediaPlayer alarmPlayer(Context app) {
@@ -259,6 +262,7 @@ public final class AudioService extends Service {
         if (A_RINGSTOP.equals(action)) { // alarm ringtone: started with "ring" (notification), ended without
             try { startForeground(RING_ID, ringNote(this)); } catch (Exception e) { stopSelf(startId); return START_NOT_STICKY; }
             if (!i.getBooleanExtra("ring", false) && ringing()) { // still ringing: this is "Stopp", not the player taking over
+                stops++;
                 ringStop(null);
                 if (AudioPlayer.peek() != null && AudioPlayer.peek().wantsPlay()) AudioPlayer.peek().pause(); // music that is only being loaded
             }
@@ -290,7 +294,7 @@ public final class AudioService extends Service {
                 case A_BACK: p.skipBy(-p.bookSec() * 1000L); break;
                 case A_FWD: p.skipBy(p.bookSec() * 1000L); break;
                 case A_SLEEP10: p.sleepExtend(10); break;
-                case A_STOP: p.stop(); break;
+                case A_STOP: stops++; p.stop(); break;
                 default:
             }
             if (!p.wantsPlay()) { stopForeground(false); stopSelf(startId); } // the press paused (or did not start) it

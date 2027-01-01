@@ -29,6 +29,13 @@ final class Img {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 r.run();
             }));
+    /** At most half the cores decode at once: eight together held up the first frames of a tab on the Fire TV (a frame of 125 to 270 ms). */
+    private static final java.util.concurrent.Semaphore DECODE = new java.util.concurrent.Semaphore(Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
+    private static Bitmap decode(String path, byte[] data, BitmapFactory.Options o) {
+        DECODE.acquireUninterruptibly();
+        try { return path != null ? BitmapFactory.decodeFile(path, o) : BitmapFactory.decodeByteArray(data, 0, data.length, o); } finally { DECODE.release(); }
+    }
+
     static final ExecutorService PREVIEW = Executors.newSingleThreadExecutor(r -> new Thread(r, "ff-preview")); // BlurHash previews never wait behind downloads
     static final Handler MAIN = new Handler(Looper.getMainLooper());
     static final long MAX_DISK_BYTES = 300L << 20; // LRU by size; every hit touches the file's lastModified
@@ -298,11 +305,11 @@ final class Img {
         boolean own = url.contains("/Images/"); // our server sends the size asked for; foreign pictures come as they are, up to 3000 px
         if (f.exists()) {
             if (!own) { o.inJustDecodeBounds = true; BitmapFactory.decodeFile(f.getPath(), o); fit(c, o); }
-            Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+            Bitmap b = decode(f.getPath(), null, o);
             if (b != null) { f.setLastModified(System.currentTimeMillis()); return b; } // touched: the trim is LRU, not FIFO
         }
         File loc = own ? Downloads.imageFor(c, url) : null; // stored with a download: works without a connection
-        if (loc != null) { Bitmap b = BitmapFactory.decodeFile(loc.getPath(), o); if (b != null) return b; }
+        if (loc != null) { Bitmap b = decode(loc.getPath(), null, o); if (b != null) return b; }
         File tmp = null;
         try {
             HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
@@ -319,7 +326,7 @@ final class Img {
             if (!tmp.renameTo(f)) tmp.delete();
             if (downloads.getAndIncrement() % TRIM_EVERY == 0) trim(dir); // at the first download after the start, then every 50th
             if (!own) { o.inJustDecodeBounds = true; BitmapFactory.decodeByteArray(data, 0, data.length, o); fit(c, o); }
-            Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            Bitmap decoded = decode(null, data, o);
             if (decoded == null) status[0] = MISSING; // not a picture
             return decoded;
         } catch (Exception | OutOfMemoryError e) {

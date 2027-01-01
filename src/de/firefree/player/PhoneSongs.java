@@ -52,7 +52,7 @@ final class PhoneSongs extends FrameLayout {
         lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         lv.setVerticalScrollBarEnabled(false);
         lv.setClipToPadding(false);
-        lv.setPadding(0, headPx + Ui.dp(4), 0, P.pageEnd());
+        lv.setPadding(0, headPx + Ui.dp(Dim.S0), 0, P.pageEnd());
         lv.addHeaderView(head, null, false);
         lv.setAdapter(adapter);
         addView(lv, new LayoutParams(-1, -1));
@@ -94,7 +94,7 @@ final class PhoneSongs extends FrameLayout {
             boolean on = songs.active(kind);
             TextView p = Ui.text(a, songs.label(kind), P.T_META, on ? 0xFF000000 : 0xD9FFFFFF, Ui.BOLD);
             p.setGravity(Gravity.CENTER);
-            p.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+            p.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
             p.setBackground(on ? Ui.box(0xFFFFFFFF, 16, 0, 0) : Glass.panel(16));
             PhoneNowPlaying.tap(p, () -> {
                 PhoneSheet s = PhoneSheet.of(a);
@@ -106,7 +106,7 @@ final class PhoneSongs extends FrameLayout {
                 s.show();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(32));
-            lp.rightMargin = Ui.dp(8);
+            lp.rightMargin = Ui.dp(P.S1);
             chips.addView(p, lp);
         }
     }
@@ -132,7 +132,7 @@ final class PhoneSongs extends FrameLayout {
             super(a);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
-            pic = new RoundImage(a, Ui.dp(6));
+            pic = new RoundImage(a, Ui.dp(P.R_SMALL));
             addView(pic, new LayoutParams(Ui.dp(44), Ui.dp(44)));
             LinearLayout tx = new LinearLayout(a);
             tx.setOrientation(VERTICAL);
@@ -141,7 +141,7 @@ final class PhoneSongs extends FrameLayout {
             tx.addView(name, new LayoutParams(-1, -2));
             tx.addView(sub, new LayoutParams(-1, -2));
             LayoutParams xl = new LayoutParams(0, -2, 1f);
-            xl.leftMargin = xl.rightMargin = Ui.dp(12);
+            xl.leftMargin = xl.rightMargin = Ui.dp(P.GAP);
             addView(tx, xl);
             dur = Ui.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
             addView(dur, new LayoutParams(-2, -2));

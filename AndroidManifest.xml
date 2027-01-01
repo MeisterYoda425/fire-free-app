@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.firefree.player"
-    android:versionCode="24"
-    android:versionName="0.5.9">
+    android:versionCode="25"
+    android:versionName="0.6.0">
 
     <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28" />
     <!-- INTERNET + cleartext: only used to talk to your own Jellyfin server (often plain http on the local network) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- driving mode: the list of paired devices and their "connected" (DriveReceiver) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- music keeps playing while another app is in front (AudioService) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -63,6 +66,16 @@
             </intent-filter>
         </activity>
 
+        <!-- TV: the Fire Free launcher asks for the live picture of a camera (cut out of the phone APK) -->
+        <activity android:name=".LiveDoor" android:theme="@android:style/Theme.NoDisplay" android:exported="true">
+            <intent-filter>
+                <action android:name="de.firefree.player.KAMERA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".LiveActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density" />
+
         <!-- phone: portrait, touch; on a TV it hands over to MainActivity -->
         <activity
             android:name=".PhoneActivity"
@@ -75,6 +88,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
@@ -114,6 +131,16 @@
         <receiver android:name=".MusicWidget" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_widget" />
+        </receiver>
+        <receiver android:name=".ResumeWidget" android:exported="true" android:label="Weiterschauen">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/resume_widget" />
+        </receiver>
+        <receiver android:name=".DriveReceiver" android:exported="true"><!-- the Bluetooth process is not "system": unexported it hears nothing; both actions are protected broadcasts -->
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
         </receiver>
         <provider android:name=".ArtProvider" android:authorities="de.firefree.player.art" android:exported="true" />
         <receiver android:name=".MediaButtonReceiver" android:exported="true">

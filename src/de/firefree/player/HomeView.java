@@ -203,7 +203,7 @@ final class HomeView extends Screen implements Zoner.Host {
         meta.setSingleLine(true);
         // no ellipsize: it turns the age-rating box (BoxSpan) into "OBJ"
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.topMargin = Ui.dp(Dim.U10);
+        mp.topMargin = Ui.dp(Dim.S1);
         meta.setPadding(0, Ui.dp(Dim.RING), 0, Ui.dp(Dim.RING));
         htxt.addView(meta, mp);
         desc = Ui.text(a, "", Dim.T_BODY, 0xE6FFFFFF, Ui.REGULAR);
@@ -211,7 +211,7 @@ final class HomeView extends Screen implements Zoner.Host {
         desc.setEllipsize(TextUtils.TruncateAt.END);
         desc.setLineSpacing(0, 1.45f);
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, -2);
-        dp.topMargin = Ui.dp(Dim.U10);
+        dp.topMargin = Ui.dp(Dim.S1);
         htxt.addView(desc, dp);
         HeroFit.attach(htxt, logoView, desc, 31);
 
@@ -221,7 +221,7 @@ final class HomeView extends Screen implements Zoner.Host {
         btns.setClipChildren(false);
         btns.setClipToPadding(false);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.topMargin = Ui.dp(Dim.U18);
+        bp.topMargin = Ui.dp(Dim.S2);
         htxt.addView(btns, bp);
 
         LinearLayout pl = new LinearLayout(a);
@@ -827,7 +827,7 @@ final class HomeView extends Screen implements Zoner.Host {
         TextView t = Ui.text(act, "Alle anzeigen", Dim.T_META, Ui.TEXT, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Ui.dp(Dim.U10);
+        tl.topMargin = Ui.dp(Dim.S1);
         col.addView(t, tl);
         f.addView(col, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         Focus.make(f, Dim.R_CARD);
@@ -866,7 +866,7 @@ final class HomeView extends Screen implements Zoner.Host {
         if (!set) {
             final boolean later = Browse.isLater(jf, tid);
             rows.add(new Overlays.Row(later ? "Von der Merkliste nehmen" : "Merken", null, () -> exec(() -> {
-                try { Browse.setLater(jf, tid, !later); ui.post(() -> reloadRows(Browse.LATER)); } catch (Exception ignored) { failed(); }
+                try { Browse.setLater(jf, tid, !later); ui.post(() -> { if (destroyed) return; android.widget.Toast.makeText(act, later ? "Entfernt" : "Zur Merkliste hinzugefügt", android.widget.Toast.LENGTH_SHORT).show(); reloadRows(Browse.LATER); }); } catch (Exception ignored) { failed(); }
             })));
             rows.add(new Overlays.Row(it.isPlayed ? "Als ungesehen markieren" : "Als gesehen markieren", null, () -> Overlays.all(act, nav, it, !it.isPlayed, () -> exec(() -> {
                 try { jf.setPlayed(it.id, !it.isPlayed); it.isPlayed = !it.isPlayed; ui.post(() -> reloadRows("resume", Browse.STALE, Browse.NEW_EPS, "fav")); } catch (Exception ignored) { failed(); }

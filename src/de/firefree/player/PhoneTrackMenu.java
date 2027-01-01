@@ -37,6 +37,7 @@ final class PhoneTrackMenu {
     static void show(PhoneActivity a, AudioPlayer.Track t, boolean trackRows, Runnable beforeNav, Consumer<PhoneSheet> extra) {
         AudioPlayer ap = AudioPlayer.get(a, a.jf);
         PhoneSheet s = PhoneSheet.of(a).header(t.isExternal() ? null : t.it, t.title, t.artist.isEmpty() ? t.album : t.artist);
+        ItemEdit.ask(a.jf, null); // known by the next long press at the latest
         if (t.isRadio()) {
             java.util.List<String> kept = RadioPlayer.kept(a.jf);
             if (t.title != null && !t.title.isEmpty() && !t.title.equals(t.artist)) s.row(PhoneNowIcon.PLUS, "Lied merken", t.title, () -> {
@@ -67,6 +68,10 @@ final class PhoneTrackMenu {
             else if (dl != DownloadLogic.NONE) s.row(PhoneNowIcon.CLOSE, "Download abbrechen", null, () -> Downloads.remove(a, java.util.Collections.singletonList(t.id())));
             else s.row(PhoneSheet.DL, "Herunterladen", null, () -> DlButton.start(a, t.title, java.util.Collections.singletonList(Downloads.of(t))));
             if (dl != DownloadLogic.NONE) DlButton.keepRow(a, s, java.util.Collections.singletonList(t.id()));
+            if (ItemEdit.may && "Audio".equals(t.it.type)) s.row(-1, "Angaben bearbeiten", null, () -> {
+                if (beforeNav != null) beforeNav.run();
+                a.push(new PhoneAdmin(a, PhoneAdmin.ITEM, t.id(), t.title));
+            });
         }
         if (t.video()) s.row(PhoneNowIcon.NEXT_UP, "Video ansehen", null, () -> {
             List<Jf.Item> l = new ArrayList<>();
@@ -237,7 +242,7 @@ final class PhoneTrackMenu {
         in.setSingleLine(true);
         int pad = Ui.dp(20);
         android.widget.FrameLayout box = new android.widget.FrameLayout(a);
-        box.setPadding(pad, Ui.dp(8), pad, 0);
+        box.setPadding(pad, Ui.dp(P.S1), pad, 0);
         box.addView(in);
         android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, R.style.PlayerDialog)
                 .setTitle(title).setView(box)

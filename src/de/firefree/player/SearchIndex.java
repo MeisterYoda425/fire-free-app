@@ -135,12 +135,97 @@ final class SearchIndex {
         return out;
     }
 
-    /** "X von Y": songs called like `title` by an artist whose name contains `artist`. */
-    List<E> titleBy(String title, String artist, int limit) {
+    /** "X von Y": songs (or albums) called like `title` by an artist called or sounding like `artist`. */
+    List<E> titleBy(String title, String artist, String type, int limit) {
         List<E> out = new ArrayList<>();
-        String a = AudioLogic.fold(artist);
-        for (E e : search(title, "Audio", 200)) if (out.size() < limit && AudioLogic.fold(e.artist).contains(a)) out.add(e);
+        for (E e : heard(title, type, 200)) if (out.size() < limit && by(artist, e.artist)) out.add(e);
         return out;
+    }
+
+    /** "den Ärzten" -> "Ärzten". */
+    private static String bare(String s) { return s.replaceFirst("(?i)^(?:die|der|das|den|dem|the) ", ""); }
+
+    private static boolean by(String said, String artist) {
+        String a = key(said), b = key(artist);
+        if (a.isEmpty() || b.isEmpty()) return false;
+        if (b.contains(a) || a.contains(b) && b.length() >= 4) return true;
+        String s = sounds(said);
+        if (s.length() >= 3 && s.equals(sounds(artist))) return true;
+        String[] ws = words(artist);
+        for (String w : words(bare(said))) if (wordQ(w, ws) < 30) return false;
+        return true;
+    }
+
+    /** search(), and if nothing is spelled like it: what sounds the same to German ears ("Billy Eilisch"). */
+    List<E> heard(String query, String type, int limit) {
+        List<E> l = search(query, type, limit);
+        if (l.isEmpty()) l = search(bare(query), type, limit);
+        String s = sounds(query);
+        if (!l.isEmpty() || s.length() < 3) return l;
+        for (E e : all) if (l.size() < limit && (type == null ? !video(e.type) : type.equals(e.type)) && s.equals(sounds(e.name))) l.add(e);
+        return l;
+    }
+
+    /** Kölner Phonetik of the whole phrase as one word. */
+    static String sounds(String text) {
+        String w = key(text).replaceAll("[^a-z]", "");
+        StringBuilder o = new StringBuilder();
+        char last = '-';
+        for (int i = 0; i < w.length(); i++) {
+            char c = w.charAt(i), p = i > 0 ? w.charAt(i - 1) : '-', n = i + 1 < w.length() ? w.charAt(i + 1) : '-';
+            String k;
+            if (c == 'h') continue;
+            if ("aeiouyj".indexOf(c) >= 0) k = "0";
+            else if (c == 'b' || c == 'p') k = c == 'p' && n == 'h' ? "3" : "1";
+            else if (c == 'd' || c == 't') k = "csz".indexOf(n) >= 0 ? "8" : "2";
+            else if ("fvw".indexOf(c) >= 0) k = "3";
+            else if ("gkq".indexOf(c) >= 0) k = "4";
+            else if (c == 'c') k = "sz".indexOf(p) < 0 && "ahkoqux".indexOf(n) >= 0 || i == 0 && "lr".indexOf(n) >= 0 ? "4" : "8";
+            else if (c == 'x') k = "ckq".indexOf(p) >= 0 ? "8" : "48";
+            else k = c == 'l' ? "5" : c == 'm' || c == 'n' ? "6" : c == 'r' ? "7" : "8";
+            for (char d : k.toCharArray()) { if (d != last && (d != '0' || o.length() == 0)) o.append(d); last = d; }
+        }
+        return o.toString();
+    }
+
+    /** Best of the hits for a spoken name: called exactly like it in the order playlist, artist, album, others; else the first. */
+    private static E first(List<E> hits, String name) {
+        String k = key(name);
+        E best = null;
+        int top = 0;
+        for (E e : hits) {
+            int r = !e.nj.equals(k) ? 0 : "Playlist".equals(e.type) ? 4 : "MusicArtist".equals(e.type) ? 3 : "MusicAlbum".equals(e.type) ? 2 : 1;
+            if (r > top) { top = r; best = e; }
+        }
+        return best != null ? best : hits.isEmpty() ? null : hits.get(0);
+    }
+
+    /** Music called exactly like this. */
+    private E named(String name) {
+        String k = key(name);
+        List<E> l = new ArrayList<>();
+        if (!k.isEmpty()) for (E e : all) if (e.nj.equals(k) && !video(e.type)) l.add(e);
+        l.sort((x, y) -> y.plays - x.plays);
+        return first(l, name);
+    }
+
+    /** What a voice request means in this library, null = nothing fits. */
+    E best(AutoIds.Ask a) {
+        if (a.whole.isEmpty()) return null;
+        for (String s : new String[] {a.raw, a.whole}) { E e = named(s); if (e != null) return e; } // really called like the whole phrase ("Radio Ga Ga")
+        if (a.artist != null) {
+            for (String t : "MusicAlbum".equals(a.type) ? new String[] {"MusicAlbum", "Audio"} : new String[] {"Audio", "MusicAlbum"}) {
+                List<E> l = titleBy(a.title, a.artist, t, 20);
+                if (!l.isEmpty()) return first(l, a.title);
+            }
+        } else if (a.type != null) {
+            E e = first(heard(a.title, a.type, 20), a.title);
+            if (e != null) return e;
+        }
+        E e = first(heard(a.whole, null, 40), a.whole);
+        if (e == null && a.artist != null) e = first(heard(a.artist, "MusicArtist", 5), a.artist);
+        if (e == null && a.type != null) e = first(heard(a.title, null, 40), a.title);
+        return e;
     }
 
     /** The song for a lyrics hit: same title and artist (folded), else the only song with that title, else "title - artist" file names in either order. */
@@ -387,7 +472,26 @@ final class SearchIndex {
         assert ix.films("star trek", 5).size() == 1 && ix.films("zzzz", 5).isEmpty() && ix.films("", 5).isEmpty();
         assert ix.search("stop", null, 9).stream().noneMatch(e -> video(e.type)) && ix.match("", "Stop", "").id.equals("6") : "films stay out of the music";
         assert ix.search("acdc", "Audio", 5).get(0).id.equals("8") : "joined artist";
-        assert ix.titleBy("bohemian rhapsody", "queen", 5).get(0).id.equals("7") && ix.titleBy("bohemian rhapsody", "beyonce", 5).isEmpty() : "song by artist";
+        assert ix.titleBy("bohemian rhapsody", "queen", "Audio", 5).get(0).id.equals("7") && ix.titleBy("bohemian rhapsody", "beyonce", "Audio", 5).isEmpty() : "song by artist";
+        ix.add(new E("20", "Metallica", "", "Metallica", "MusicAlbum", 0, "{}"));
+        ix.add(new E("21", "Metallica", "", "", "MusicArtist", 0, "{}"));
+        ix.add(new E("22", "Queen", "", "Irgendwer", "Audio", 40, "{}"));
+        ix.add(new E("23", "Queen", "", "", "MusicArtist", 0, "{}"));
+        ix.add(new E("24", "Radio Ga Ga", "The Works", "Queen", "Audio", 0, "{}"));
+        ix.add(new E("25", "Billie Eilish", "", "", "MusicArtist", 0, "{}"));
+        ix.add(new E("26", "Bad Guy", "", "Billie Eilish", "Audio", 0, "{}"));
+        ix.add(new E("27", "Autofahrt", "", "", "Playlist", 0, "{}"));
+        ix.add(new E("28", "Die Ärzte", "", "", "MusicArtist", 0, "{}"));
+        ix.add(new E("29", "Jazz", "", "Queen", "MusicAlbum", 0, "{}"));
+        ix.add(new E("30", "Start Me Up", "", "The Rolling Stones", "Audio", 0, "{}"));
+        ix.add(new E("31", "Band on the Run", "", "Wings", "Audio", 0, "{}"));
+        ix.add(new E("32", "Song 2", "", "Blur", "Audio", 0, "{}"));
+        String[][] v = {{"start me up", "30"}, {"spiel Start Me Up", "30"}, {"Band on the Run", "31"}, {"spiele Song 2 auf Fire Free", "32"}, {"spiel Metallica auf Fire Free", "21"}, {"spiel das Album Metallica", "20"}, {"Queen", "23"}, {"Musik von Queen", "23"}, {"Radio Ga Ga", "24"}, {"spiel Radio Gaga von Quin", "24"},
+                {"Billy Eilisch", "25"}, {"Bad Guy von Billy Eilisch", "26"}, {"Album Jazz von Queen", "29"}, {"Playlist Auto Fahrt", "27"}, {"Lieder von den Ärzten", "28"}, {"die Erzte", "28"}, {"Radio Ga Ga von der Queen", "24"},
+                {"Blume von Queen", "23"}, {"Halo von Beyonce", "3"}, {"spiel Linking Park", "2"}, {"Nichts dergleichen", null}, {"", null}};
+        for (String[] t : v) { E e = ix.best(AutoIds.ask(t[0], null, null, null, null, null, null)); assert java.util.Objects.equals(t[1], e == null ? null : e.id) : t[0] + " -> " + (e == null ? null : e.type + " " + e.name); }
+        assert ix.best(AutoIds.ask("bad guy billie eilish", "x/audio", "Bad Guy", null, null, "Billie Eilish", null)).id.equals("26") : "the Assistant's fields";
+        assert sounds("Wikipedia").equals("3412") && sounds("Müller-Lüdenscheidt").equals("65752682");
         System.out.println("SearchIndex OK");
     }
 }

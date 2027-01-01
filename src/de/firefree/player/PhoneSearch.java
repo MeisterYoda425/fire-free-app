@@ -101,7 +101,7 @@ final class PhoneSearch extends Screen {
         addView(back, bl);
 
         FrameLayout fw = new FrameLayout(a);
-        fw.setBackground(Ui.box(Ui.CARD, 22, 0, 0));
+        fw.setBackground(Ui.box(Ui.CARD, P.R_SHEET, 0, 0));
         IconView mag = new IconView(a, IconView.SEARCH, 18);
         mag.setColor(Ui.INK3);
         fw.addView(mag, new FrameLayout.LayoutParams(Ui.dp(40), -1, Gravity.START));
@@ -468,11 +468,11 @@ final class PhoneSearch extends Screen {
             IconView mag = new IconView(a, IconView.SEARCH, 18);
             mag.setColor(Ui.INK3);
             r.addView(mag, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
-            TextView t = Ui.text(a, term, P.T_BODY + 1, Ui.TEXT, Ui.REGULAR);
+            TextView t = Ui.text(a, term, P.T_LEAD, Ui.TEXT, Ui.REGULAR);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-            tl.leftMargin = Ui.dp(14);
+            tl.leftMargin = Ui.dp(P.GAP);
             r.addView(t, tl);
             PhoneNowIcon x = new PhoneNowIcon(a, PhoneNowIcon.CLOSE, 18);
             x.setColor(Ui.INK3);
@@ -529,13 +529,13 @@ final class PhoneSearch extends Screen {
                     LinearLayout row = new LinearLayout(a);
                     row.setOrientation(LinearLayout.VERTICAL);
                     row.setBackground(Ui.box(Ui.CARD, P.R_CARD, 0, 0));
-                    row.setPadding(Ui.dp(P.S2), Ui.dp(12), Ui.dp(P.S2), Ui.dp(12));
+                    row.setPadding(Ui.dp(P.S2), Ui.dp(P.GAP), Ui.dp(P.S2), Ui.dp(P.GAP));
                     row.addView(Ui.text(a, hit.item.name, P.T_BODY, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
-                    row.addView(Ui.text(a, hit.facts(), P.T_BODY - 2, Ui.INK3, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
-                    if (!hit.why.isEmpty()) row.addView(Ui.text(a, hit.why, P.T_BODY - 1, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
+                    row.addView(Ui.text(a, hit.facts(), P.T_CAPTION, Ui.INK3, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+                    if (!hit.why.isEmpty()) row.addView(Ui.text(a, hit.why, P.T_META, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
                     PhoneLogin.tap(row, () -> a.openDetail(hit.item.id));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                    lp.setMargins(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+                    lp.setMargins(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), 0);
                     box.addView(row, lp);
                 }
             });
@@ -544,7 +544,7 @@ final class PhoneSearch extends Screen {
 
     private TextView advisorText(String s, int color) {
         TextView t = Ui.text(a, s, P.T_BODY, color, Ui.REGULAR);
-        t.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        t.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), 0);
         t.setGravity(Gravity.CENTER_VERTICAL);
         box.addView(t, new LinearLayout.LayoutParams(-1, -2));
         return t;
@@ -556,7 +556,7 @@ final class PhoneSearch extends Screen {
         ask.setGravity(Gravity.CENTER);
         ask.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
         KiLight.beside(ask, 22, LoopLogic.SIGN, false);
-        ask.setBackground(Ui.box(0xFF1C1C1E, 18, Ui.LINE, Math.max(1, Ui.dp(1))));
+        ask.setBackground(Ui.box(0xFF1C1C1E, P.CTRL / 2f, Ui.LINE, Math.max(1, Ui.dp(1))));
         PhoneLogin.tap(ask, () -> { wishMode(!wishing); if (wishing) showKeyboard(); else hideKeyboard(); });
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, Ui.dp(36));
         al.setMargins(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), Ui.dp(P.S1));
@@ -597,9 +597,9 @@ final class PhoneSearch extends Screen {
                     nm.setSingleLine(true);
                     nm.setEllipsize(TextUtils.TruncateAt.END);
                     FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
-                    nl.leftMargin = Ui.dp(12);
+                    nl.leftMargin = Ui.dp(P.GAP);
                     nl.rightMargin = Ui.dp(P.S1);
-                    nl.bottomMargin = Ui.dp(12);
+                    nl.bottomMargin = Ui.dp(P.GAP);
                     tile.addView(nm, nl);
                     PhoneLogin.tap(tile, () -> {
                         Grid g = new Grid();
@@ -625,7 +625,7 @@ final class PhoneSearch extends Screen {
         h.setSingleLine(true);
         group.addView(h, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Ui.dp(12);
+        tl.topMargin = Ui.dp(P.GAP);
         group.addView(tiles, tl);
         int w = Math.max(n * dp, title.length() * 12);
         boolean beside = shared != null && box.getChildCount() > 0 && box.getChildAt(box.getChildCount() - 1) == shared.getParent() && w <= left;
@@ -671,7 +671,7 @@ final class PhoneSearch extends Screen {
             TextView c = Ui.text(a, FILTERS[i], P.T_BODY, on ? 0xFF000000 : Ui.TEXT, Ui.MEDIUM);
             c.setGravity(Gravity.CENTER);
             c.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
-            c.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF1C1C1E, 18, on ? 0 : Ui.LINE, Math.max(1, Ui.dp(1))));
+            c.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF1C1C1E, P.CTRL / 2f, on ? 0 : Ui.LINE, Math.max(1, Ui.dp(1))));
             PhoneLogin.tap(c, () -> {
                 if (idx == 6) advise(input.getText().toString().trim());
                 else if (filter != idx) { filter = idx; if (reshow != null) reshow.run(); }
@@ -868,7 +868,7 @@ final class PhoneSearch extends Screen {
                     Img.into(c, MusicUi.pic(it, d * 2));
                     pf.addView(c, new FrameLayout.LayoutParams(-1, -1));
                 } else {
-                    TextView ini = Ui.text(a, MusicUi.initials(it.name), 28, Ui.INK3, Ui.BOLD);
+                    TextView ini = Ui.text(a, MusicUi.initials(it.name), P.T_PAGE, Ui.INK3, Ui.BOLD);
                     ini.setGravity(Gravity.CENTER);
                     ini.setBackground(Ui.oval(Ui.TILE, 0, 0));
                     pf.addView(ini, new FrameLayout.LayoutParams(-1, -1));
@@ -877,11 +877,11 @@ final class PhoneSearch extends Screen {
                 TextView n = MusicUi.text(a, it.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM);
                 n.setGravity(Gravity.CENTER_HORIZONTAL);
                 LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(d), -2);
-                nl.topMargin = Ui.dp(8);
+                nl.topMargin = Ui.dp(P.S1);
                 card.addView(n, nl);
                 PhoneNowPlaying.tap(card, () -> { remember(); a.push(new PhoneAlbum(a, PhoneAlbum.ARTIST, ar)); });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = Ui.dp(12);
+                lp.rightMargin = Ui.dp(P.GAP);
                 row.addView(card, lp);
             }
         }
@@ -899,13 +899,13 @@ final class PhoneSearch extends Screen {
                 Img.into(c, MusicUi.pic(it, size * 2));
                 card.addView(c, new LinearLayout.LayoutParams(Ui.dp(size), Ui.dp(size)));
                 LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(Ui.dp(size), -2);
-                nl.topMargin = Ui.dp(8);
+                nl.topMargin = Ui.dp(P.S1);
                 card.addView(MusicUi.text(a, it.name, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM), nl);
                 String sub = it.artist != null && !it.artist.isEmpty() ? it.artist : it.year > 0 ? String.valueOf(it.year) : "";
                 if (!sub.isEmpty()) card.addView(MusicUi.text(a, sub, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(size), -2));
                 PhoneNowPlaying.tap(card, () -> { remember(); a.push(new PhoneAlbum(a, kind, al)); });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = Ui.dp(12);
+                lp.rightMargin = Ui.dp(P.GAP);
                 row.addView(card, lp);
             }
         }
@@ -946,7 +946,7 @@ final class PhoneSearch extends Screen {
             heading(k == 0 ? "Lieder" : "Alben und Konzerte", P.S3);
             for (JSONObject h : l) {
                 LinearLayout r = FreeMusic.row(a, h, P.T_BODY + 1, P.T_META);
-                r.setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), Ui.dp(6));
+                r.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), Ui.dp(P.S1));
                 PhoneNowPlaying.tap(r, () -> FreeMusic.open(a, jf, h, show));
                 box.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
@@ -969,7 +969,7 @@ final class PhoneSearch extends Screen {
             LinearLayout r = new LinearLayout(a);
             r.setOrientation(LinearLayout.VERTICAL);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), Ui.dp(6));
+            r.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), Ui.dp(P.S1));
             String who = h.optString("artist");
             r.addView(MusicUi.text(a, h.optString("title") + (who.isEmpty() ? "" : " \u00b7 " + who), P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
             r.addView(MusicUi.text(a, "\u201e" + h.optString("snippet") + "\u201c", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
@@ -993,7 +993,7 @@ final class PhoneSearch extends Screen {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
-        RoundImage pic = new RoundImage(a, Ui.dp(6));
+        RoundImage pic = new RoundImage(a, Ui.dp(P.R_SMALL));
         Img.into(pic, MusicUi.pic(t.it, 88));
         r.addView(pic, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout tx = new LinearLayout(a);
@@ -1002,7 +1002,7 @@ final class PhoneSearch extends Screen {
         String sub = t.artist.isEmpty() ? t.album : t.album.isEmpty() ? t.artist : t.artist + " · " + t.album;
         tx.addView(MusicUi.text(a, sub, P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
-        xl.leftMargin = Ui.dp(12);
+        xl.leftMargin = Ui.dp(P.GAP);
         r.addView(tx, xl);
         r.addView(Ui.text(a, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         PhoneNowPlaying.tap(r, () -> play(ap, t));

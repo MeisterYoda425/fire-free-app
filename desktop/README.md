@@ -13,6 +13,7 @@ Selbst geschrieben, ohne fremde Bibliotheken. Die Oberfläche in `app/` ist auf 
 | `app/stories.js` | Geschichten zu Liedern, die der eigene Dienst noch nicht hat: Auftrag vom Dienst oder (ohne Dienst) Auszug von Wikipedia, eine Anfrage an Gemini, Prüfung (wie `StoryLogic.java`, `DjHome.java`, `server/stories.py`) |
 | `app/djlogic.js` | was der DJ versteht und sagt, reine Rechnung (wie `TasteLogic.java`): Wünsche, „klingt wie“, Ansagen, Satz je Lied, Gemini-Kontingent und Obergrenze, Aufnahme an den Pausen teilen |
 | `app/dj.js`, `app/loop.js` | Seite des DJ und seine Stimme (Zusatzdienst, sonst Gemini, sonst die von Windows); die Schleife (Rechnung wie `LoopLogic.java`) |
+| `app/house.js` | Seite „Zuhause“: Szenen, Licht, Heizung, Haus und Kameras aus Home Assistant (über den Zusatzdienst), großes Rad, Livebild |
 | `app/extras.js` | Zusatzdienst (`server/appapi.py`, Port 8095): Karaoke, Monatsrückblick, „Heute vor einem Jahr“; „Platz schaffen“ und Bibliotheks-Check stehen in `admin.js` |
 | `app/films.js` | Startseite, Filter, Personen, Kindersicherung, Jahresrückblick |
 | `app/admin.js` | Serververwaltung für Administratoren |

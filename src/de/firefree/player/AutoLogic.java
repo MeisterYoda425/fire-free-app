@@ -26,6 +26,12 @@ final class AutoLogic {
     /** "12 Titel" */
     static String count(int n) { return n <= 0 ? "" : n + " Titel"; }
 
+    /** First letter for the A-Z lists: "Ärzte" -> "A", "2Pac" -> "#". */
+    static String initial(String name) {
+        String k = AudioLogic.fold(name);
+        return !k.isEmpty() && k.charAt(0) >= 'a' && k.charAt(0) <= 'z' ? k.substring(0, 1).toUpperCase(java.util.Locale.ROOT) : "#";
+    }
+
     static boolean single(int childCount) { return childCount > 0 && childCount <= SINGLE_MAX; }
 
     private static String join(String... p) {
@@ -66,6 +72,7 @@ final class AutoLogic {
         assert trackSub(0, "Ado", 0).equals("Ado") && trackSub(0, null, 600_000_000L).equals("1:00") && trackSub(0, "", 0).isEmpty();
         assert albumSub("Ado", 2019).equals("Ado · 2019") && albumSub("", 2019).equals("2019") && albumSub("Ado", 0).equals("Ado");
         assert count(12).equals("12 Titel") && count(0).isEmpty();
+        assert initial("Ärzte").equals("A") && initial("(die) Band").equals("D") && initial("2Pac").equals("#") && initial("").equals("#") && initial("東京").equals("#");
         assert single(1) && single(4) && !single(5) && !single(0);
         assert nextRepeat(AudioLogic.REPEAT_OFF) == AudioLogic.REPEAT_ALL && nextRepeat(AudioLogic.REPEAT_ALL) == AudioLogic.REPEAT_ONE
                 && nextRepeat(AudioLogic.REPEAT_ONE) == AudioLogic.REPEAT_OFF;

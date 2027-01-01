@@ -35,6 +35,7 @@ final class Press {
 
     /** Wires OK on `v`: dip on key down, `action` after the dip. `rest` = scale while focused. Long click stays the view's own. */
     static void click(View v, float rest, float depth, Runnable action) {
+        Reach.of(v); // only touch asks it: 44 dp for small controls
         v.setOnKeyListener((x, k, e) -> {
             if (!isOk(k)) return false;
             if (e.getAction() == KeyEvent.ACTION_DOWN) down(x, rest, depth);

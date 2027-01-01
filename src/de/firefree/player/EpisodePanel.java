@@ -278,13 +278,17 @@ final class EpisodePanel {
         }
     }
 
+    private static void glide(HorizontalScrollView v, int x) {
+        Glide.x(v, Math.max(0, Math.min(x, v.getChildAt(0).getWidth() + v.getPaddingLeft() + v.getPaddingRight() - v.getWidth())));
+    }
+
     private void scrollToSel() {
         if (zone == 1 && selEp >= 0 && selEp < cards.size()) {
             View c = cards.get(selEp);
-            rowScroll.smoothScrollTo(Math.max(0, c.getLeft() - (rowScroll.getWidth() - c.getWidth()) / 2), 0);
+            glide(rowScroll, c.getLeft() - (rowScroll.getWidth() - c.getWidth()) / 2);
         } else if (zone == 0 && selChip >= 0 && selChip < chipViews.size()) {
             View c = chipViews.get(selChip);
-            chipScroll.smoothScrollTo(Math.max(0, c.getLeft() - Ui.dp(Dim.EDGE)), 0);
+            glide(chipScroll, c.getLeft() - Ui.dp(Dim.EDGE));
         }
     }
 

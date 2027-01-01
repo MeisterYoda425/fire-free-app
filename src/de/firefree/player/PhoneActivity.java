@@ -92,16 +92,17 @@ public final class PhoneActivity extends Activity implements Nav {
         if (jf.connected()) goTab(0); else showLogin();
         offBanner = Ui.text(this, "Offline \u00b7 deine Downloads", P.T_META, 0xFF000000, Ui.BOLD);
         offBanner.setGravity(Gravity.CENTER);
-        offBanner.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
-        offBanner.setBackground(Ui.box(0xFFF5C542, 12, 0, 0));
+        offBanner.setPadding(Ui.dp(P.GAP), 0, Ui.dp(P.GAP), 0);
+        offBanner.setBackground(Ui.box(0xFFF5C542, P.R_CARD, 0, 0));
         offBanner.setVisibility(View.GONE);
         offBanner.setOnClickListener(v -> { checkServer(); if (!(current() instanceof PhoneDownloads) && !(current() instanceof PhoneOffline)) push(new PhoneOffline(this)); }); // tap also rechecks at once (PH-3)
         FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, Ui.dp(28), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        ol.topMargin = P.top + Ui.dp(4);
+        ol.topMargin = P.top + Ui.dp(Dim.S0);
         root.addView(offBanner, ol);
         checkServer();
         offUi.postDelayed(() -> PhoneCommon.prebuffer(this), 2500); // after the first screen is up
         offUi.postDelayed(() -> Line.warm(this, jf, false), 3000); // the first film start finds the line measured
+        offUi.postDelayed(() -> { if (jf.connected()) ItemEdit.ask(jf, null); }, 2000); // after the first screen: the first long press already knows
     }
 
     // ------------------------------------------------------------------ offline mode
@@ -120,7 +121,7 @@ public final class PhoneActivity extends Activity implements Nav {
             // only no network / no answer counts; an HTTP error (proxy 502, server restarting) means the network is there
             try { jf.http("GET", "/System/Info/Public", null, 4000); off = false; } catch (java.io.IOException e) { off = true; } catch (Exception e) { off = false; }
             final boolean o = off;
-            if (!off) ProgressQueue.flush(this, jf, null); // server reachable: send positions watched offline
+            if (!off) { ProgressQueue.flush(this, jf, null); Downloads.resume(this, false); } // server reachable: send positions watched offline, go on loading
             runOnUiThread(() -> { if (!isDestroyed()) setOffline(o); });
         }, "ff-online").start();
     }
@@ -177,7 +178,7 @@ public final class PhoneActivity extends Activity implements Nav {
             TextView t = Ui.text(this, TABS[i], P.T_TAB, Ui.INK3, Ui.MEDIUM);
             t.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-            tl.topMargin = Ui.dp(2);
+            tl.topMargin = Ui.dp(Dim.NUDGE);
             cell.addView(t, tl);
             cell.setOnClickListener(v -> { if (idx == tab) toTop(); else goTab(idx); });
             b.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
@@ -241,7 +242,7 @@ public final class PhoneActivity extends Activity implements Nav {
         }
     }
 
-    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear || s instanceof DjView; }
+    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear || s instanceof DjView || s instanceof PhoneDrive; }
 
     @Override public void goTab(int i) {
         fly.finish();
@@ -269,6 +270,7 @@ public final class PhoneActivity extends Activity implements Nav {
     void push(Screen s) {
         fly.finish();
         Screen old = current();
+        if (old instanceof PhoneDrive) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT); // the other pages are upright
         PhoneDetail film = resumed && old != null && s instanceof PhoneDetail ? (PhoneDetail) s : null;
         if (old != null) { old.pause(); if (film == null) { old.trim(); old.setVisibility(View.GONE); } }
         stack.add(s);
@@ -297,6 +299,10 @@ public final class PhoneActivity extends Activity implements Nav {
         else host.removeView(s);
         if (now != null) { now.setVisibility(View.VISIBLE); if (resumed && res) now.resume(); }
         if (full(s)) chrome(!full(now));
+    }
+
+    void openDrive() {
+        if (jf.connected() && !(current() instanceof PhoneDrive)) push(new PhoneDrive(this));
     }
 
     /** The DJ's page; starts him when he is not at work yet. */
@@ -342,19 +348,40 @@ public final class PhoneActivity extends Activity implements Nav {
         try { getSystemService(android.content.pm.ShortcutManager.class).setDynamicShortcuts(out); } catch (RuntimeException ignored) {} // some launchers refuse
     }
 
+    /** Plays on from where the server is now (maybe watched on the TV since); without an answer from where the widget was. */
+    private void resume(String id, long stored) {
+        Img.POOL.execute(() -> {
+            long at = stored;
+            try {
+                org.json.JSONObject u = new org.json.JSONObject(jf.http("GET", "/Items/" + id + "?userId=" + jf.user(), null, 2500)).optJSONObject("UserData");
+                if (u != null) at = u.optLong("PlaybackPositionTicks");
+            } catch (Exception ignored) { /* offline: the stored position */ }
+            final long t = at;
+            Img.MAIN.post(() -> { if (!isDestroyed()) PlayerActivity.play(this, id, t); });
+        });
+    }
+
     private void openFromNotification(android.content.Intent i) {
         if (i == null || !jf.connected()) return;
         if (MainActivity.OPEN.equals(i.getAction())) { // another app opens a title
             i.setAction(null); // once, like below
             String id = i.getStringExtra("id");
             if (id == null || !id.matches("[0-9a-fA-F]{32}")) return; // exported: only a plain Jellyfin id gets through
-            if (i.getBooleanExtra("play", false)) PlayerActivity.play(this, id, Math.max(0, i.getLongExtra("startTicks", 0)));
+            long ticks = Math.max(0, i.getLongExtra("startTicks", 0));
+            if (i.getBooleanExtra("resume", false)) resume(id, ticks); // widget: its position may be hours old
+            else if (i.getBooleanExtra("play", false)) PlayerActivity.play(this, id, ticks);
             else openDetail(id);
+            return;
+        }
+        if (android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) { // "spiel … auf Fire Free" on systems that open the app for it
+            i.setAction(null);
+            AutoService.playSearch(AudioPlayer.get(this, jf), i.getStringExtra(android.app.SearchManager.QUERY), i.getExtras());
             return;
         }
         String go = i.getStringExtra("go"); // long press on the app icon
         i.removeExtra("go");
         if ("search".equals(go)) openSearch();
+        else if ("drive".equals(go)) openDrive();
         else if ("remote".equals(go)) PhoneRemote.open(this);
         else if ("downloads".equals(go)) push(new PhoneDownloads(this, null));
         if (!i.getBooleanExtra("openNowPlaying", false)) return;
@@ -412,7 +439,7 @@ public final class PhoneActivity extends Activity implements Nav {
         tabs.clear();
         tab = -1;
         chrome(false);
-        host.addView(new PhoneLogin(this, () -> { host.removeAllViews(); goTab(0); }), new FrameLayout.LayoutParams(-1, -1));
+        host.addView(new PhoneLogin(this, () -> { host.removeAllViews(); goTab(0); Downloads.resume(this, true); }), new FrameLayout.LayoutParams(-1, -1));
     }
 
     private java.util.function.Consumer<android.net.Uri> picked;
@@ -429,6 +456,10 @@ public final class PhoneActivity extends Activity implements Nav {
         super.onActivityResult(code, result, data);
         if (code == 71 && result == RESULT_OK && data != null && data.getData() != null && picked != null) picked.accept(data.getData());
         if (code == 71) picked = null;
+        if (code == PhoneDrive.VOICE_REQUEST && result == RESULT_OK && data != null) {
+            java.util.ArrayList<String> said = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (said != null && !said.isEmpty()) AutoService.playSearch(AudioPlayer.get(this, jf), said.get(0), null);
+        }
         if (code == MusicExtras.VOICE_REQUEST && result == RESULT_OK && data != null) {
             java.util.ArrayList<String> said = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
             if (said != null && !said.isEmpty()) Dj.of(this, jf).wish(said.get(0));
@@ -471,13 +502,14 @@ public final class PhoneActivity extends Activity implements Nav {
         AudioService.ringStop(this); // alarm fallback ringtone: opening the app stops it
         resumed = true;
         if (jf == null) return; // handed over to MainActivity (TV)
+        DriveReceiver.front = this;
         Jf.onSignedOut = signedOut;
         if (built && tab != -1 && !jf.connected()) { showLogin(); return; } // signed out while in the background (login not already showing)
         Screen s = current(); if (s != null) s.resume(); if (mini != null) mini.refresh();
         if (built) { checkServer(); Handoff.openPending(this); }
         if (mini != null) mini.run(true);
     }
-    @Override protected void onPause() { resumed = false; fly.finish(); Fresh.stop(true); if (mini != null) mini.run(false); Screen s = current(); if (s != null) s.pause(); super.onPause(); }
+    @Override protected void onPause() { resumed = false; DriveReceiver.front = null; fly.finish(); Fresh.stop(true); if (mini != null) mini.run(false); Screen s = current(); if (s != null) s.pause(); super.onPause(); }
 
     @Override
     protected void onDestroy() {

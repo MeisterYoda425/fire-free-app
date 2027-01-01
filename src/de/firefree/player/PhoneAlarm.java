@@ -60,7 +60,7 @@ final class PhoneAlarm {
             final int bit = 1 << i;
             Press.click(t, Focus.SCALE, .94f, () -> { p.edit().putInt("days", p.getInt("days", 31) ^ bit).apply(); refresh(a, p, next, on, time, dv, null, null); });
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, Ui.dp(Dim.CTRL), 1f);
-            if (i > 0) l.leftMargin = Ui.dp(4);
+            if (i > 0) l.leftMargin = Ui.dp(Dim.S0);
             days.addView(t, l);
             dv.add(t);
         }
@@ -137,7 +137,7 @@ final class PhoneAlarm {
         in.setSingleLine(true);
         in.setText(p.getString("place", ""));
         android.widget.FrameLayout box = new android.widget.FrameLayout(a);
-        box.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(20), 0);
+        box.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), 0);
         box.addView(in);
         new AlertDialog.Builder(a, R.style.PlayerDialog).setTitle("Wetter in der Begrüßung").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", (x, w) -> {
             String name = in.getText().toString().trim();
@@ -160,6 +160,7 @@ final class PhoneAlarm {
             try {
                 List<JSONObject> l = new MusicApi(ap.jf).playlists(100);
                 a.runOnUiThread(() -> {
+                    if (a.isDestroyed()) return;
                     if (l.isEmpty()) { Toast.makeText(a, "Keine Playlists vorhanden.", Toast.LENGTH_SHORT).show(); return; }
                     String[] n = new String[l.size()];
                     for (int i = 0; i < n.length; i++) n[i] = l.get(i).optString("Name");

@@ -47,6 +47,7 @@ final class PhoneLogin extends FrameLayout {
             return false;
         });
         Press.click(v, 1f, .94f, () -> run(v, r));
+        Reach.of(v);
     }
 
     static View tapped; // only while its action runs
@@ -119,7 +120,7 @@ final class PhoneLogin extends FrameLayout {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
         cp.topMargin = Ui.dp(P.S1);
         col.addView(code, cp);
-        hint = Ui.text(a, "Am Server: Profil \u203a Quick Connect", P.T_META, Ui.TEXT2, Ui.REGULAR);
+        hint = Ui.text(a, "In Jellyfin: Profil \u203a Quick Connect", P.T_META, Ui.TEXT2, Ui.REGULAR);
         hint.setGravity(Gravity.CENTER);
         hint.setVisibility(GONE);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-2, -2);
@@ -129,7 +130,7 @@ final class PhoneLogin extends FrameLayout {
         other = Ui.text(a, "Anderer Server", P.T_META, Ui.TEXT, Ui.MEDIUM);
         other.setGravity(Gravity.CENTER);
         other.setPadding(Ui.dp(P.S3), Ui.dp(P.S1), Ui.dp(P.S3), Ui.dp(P.S1));
-        other.setBackground(Ui.box(0xFF1C1C1E, 20, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
+        other.setBackground(Ui.box(0xFF1C1C1E, P.CTA / 2f, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
         other.setVisibility(GONE);
         tap(other, this::showForm);
         LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-2, -2);
@@ -226,7 +227,7 @@ final class PhoneLogin extends FrameLayout {
                 jf.login(url, u, pw);
                 ui.post(() -> { if (!cancelled) { pwF.setText(""); done.run(); } });
             } catch (Exception e) {
-                ui.post(() -> { if (my == gen && !cancelled) { busy = false; say("Anmeldung fehlgeschlagen"); } });
+                ui.post(() -> { if (my == gen && !cancelled) { busy = false; say(Jf.loginError(e)); } });
             }
         }, "ff-login-pw");
         t.setDaemon(true);
@@ -262,6 +263,7 @@ final class PhoneLogin extends FrameLayout {
         hint.setVisibility(GONE);
         other.setVisibility(GONE);
         userF.setVisibility(GONE);
+        pwF.setText("");
         pwF.setVisibility(GONE);
         pwGo.setVisibility(GONE);
         pwUrl = null;
@@ -293,7 +295,8 @@ final class PhoneLogin extends FrameLayout {
                 ui.post(() -> { if (my == gen && !cancelled) showCode(c); });
             } catch (Exception e) {
                 final String pu = url;
-                ui.post(() -> { if (my == gen && !cancelled) showPassword(pu); });
+                if (Jf.quickConnectOff(e)) ui.post(() -> { if (my == gen && !cancelled) showPassword(pu); });
+                else fail(my, "Server nicht erreichbar");
                 return;
             }
             int misses = 0;

@@ -197,12 +197,25 @@ console.log('logic ok');
   // Zuhause
   const dev = (id, raum, art, x) => ({id, raum, art, erreichbar: true, zustand: 'an', aktionen: ['an', 'aus'], ...x});
   const homeList = [dev('l', 'Bad', 'lampe', {an: true, helligkeit: 80.04}), dev('s', 'Bad', 'sensor', {aktionen: [], wert: '21.46', einheit: '°C'}), dev('x', 'Flur', 'schalter', {erreichbar: false, aktionen: []}), dev('m', 'Bad', 'schalter'), dev('h', '', 'heizung', {zustand: 'heizt', ist: 19.55, aktionen: ['soll']})];
-  assert.deepEqual(L.house(homeList).map(([n, l]) => n + ':' + l.map(d => d.id)), ['Bad:l,m', 'Ohne Raum:h', 'Sensoren:s', 'Nicht erreichbar:x']);
+  const ids = l => l.map(d => d.id).join(), parts = (l, known = [], bell) => { const p = L.home(l, known, bell); return [p.pills, p.lamps, p.heats, p.rest].map(ids).join('|'); };
+  assert.equal(parts(homeList), '|l|h|m,s,x');
+  assert.equal(parts(homeList, ['x', 's']), '|l|h|x,s,m'); // nothing changes its place while the page is open
+  const tor = dev('g', '', 'rollladen', {name: 'Garagentor', heikel: true, zustand: 'offen', aktionen: ['zu']}), rollo = dev('r', '', 'rollladen', {name: 'Rollo', position: 0, aktionen: ['auf', 'zu', 'position']}), warm = dev('w', '', 'heizung', {name: 'W', soll: 21, soll_min: 5, soll_max: 30, schritt: .5, aktionen: ['soll']}), licht = dev('l', '', 'lampe', {name: 'L', an: true, helligkeit: 80, aktionen: ['an', 'aus', 'umschalten', 'helligkeit', 'farbe']});
+  assert.equal(parts([...homeList, tor, dev('k', '', 'klingel', {aktionen: []})], [], true), '|l|h|g,m,s,x'); // open first; the bell has a picture of its own
+  assert.deepEqual([tor, rollo, warm, licht, {...licht, an: false}, {...rollo, position: 40}, dev('s', '', 'schloss', {aktionen: ['abschliessen']})].map(L.homePress), ['zu', 'auf', '', 'aus', 'an', 'zu', 'abschliessen']);
+  assert.deepEqual([tor, rollo, warm, licht, {...rollo, heikel: true}].map(L.homeTurns), [false, true, true, true, false]);
+  assert.deepEqual([tor, dev('a', '', 'schloss', {zustand: 'verriegelt'}), dev('b', '', 'schloss', {zustand: 'entriegelt'}), dev('c', '', 'sensor', {an: true, zustand: 'Bewegung'})].map(L.homeLoud), [true, false, true, false]);
+  assert.deepEqual([L.homeStep(licht, 1, 5), L.homeStep({...licht, helligkeit: 100}, 1, 5), L.homeStep({...licht, an: false}, 1, 10), L.homeStep({...licht, an: false}, -1, 10), L.homeStep(warm, -1, 5), L.homeStep(rollo, -1, 5)], [['helligkeit', 85], null, ['helligkeit', 10], null, ['soll', 20.5], null]);
+  assert.deepEqual([[0, -100, false], [0, 100, false], [20, 0, false], [5, 100, true], [-5, 100, true]].map(a => L.dialPart(a[0], a[1], 100, a[2])), [.5, null, null, 1, 0]);
+  assert.deepEqual([L.homeTurn(warm, .5), L.homeTurn(warm, .64), L.homeTurn(warm, 1), L.homeTurn(licht, 0), L.homeTurn(licht, .8), L.homeTurn(rollo, .33), L.homeTurn({...warm, soll_max: 5}, .2)], [['soll', 17.5], null, ['soll', 30], ['helligkeit', 1], null, ['position', 35], null]);
+  assert.deepEqual([L.homeDone(licht, 'umschalten'), L.homeDone(rollo, 'auf'), L.homeDone(tor, 'zu'), L.homeDone(tor, 'stopp')], [{an: false, zustand: 'aus'}, {zustand: 'öffnet', position: 100}, {zustand: 'schließt'}, {}]);
+  assert(L.sameColor('#44acff', '#3FA7FF') && !L.sameColor('#ff0000', '#3FA7FF') && !L.sameColor(null, '#3FA7FF'));
+  assert.deepEqual([tor, licht, {...warm, erreichbar: false}, dev('f', '', 'sensor', {name: 'Fenster Bad'})].map(L.homeSign), ['garage', 'punkt', 'warnung', 'fenster']);
   assert.deepEqual(homeList.map(L.houseState), ['80 %', '21,5 °C', 'Nicht erreichbar', 'An', 'Heizt · jetzt 19,6 °C']);
   assert.deepEqual([{position: 0}, {position: 100}, {position: 41.26}].map(x => L.houseState(dev('r', '', 'rollladen', x))), ['Zu', 'Offen', '41,3 % offen']);
   assert.equal(L.houseState(dev('t', '', 'sensor', {wert: '', zustand: 'offen'})), 'Offen');
-  assert.deepEqual(L.house([]), []);
-  assert.deepEqual(L.house([...homeList, dev('gutenacht', 'Für die Nacht', 'nacht', {aktionen: ['gutenacht']})]).map(x => x[0]), ['Bad', 'Ohne Raum', 'Für die Nacht', 'Sensoren', 'Nicht erreichbar']);
+  assert.equal(parts([]), '|||');
+  assert.equal(parts([...homeList, dev('gutenacht', 'Für die Nacht', 'nacht', {aktionen: ['gutenacht']})]), 'gutenacht|l|h|m,s,x');
 
   assert.deepEqual([[255, 0, 0], [0, 0, 200], [128, 128, 128]].map(c => L.lamp(...c)), ['#ff0000', '#0000ff', '#808080']);
 
@@ -214,6 +227,38 @@ console.log('logic ok');
   assert.deepEqual(L.smartPlan(eps, 0, new Map(), [], 99), {get: [], drop: []});
   assert.deepEqual(L.smartPlan(eps.map(e => ({...e, played: true})), 3, new Map(), [], 99), {get: [], drop: []});
   assert.deepEqual(L.smartPlan([], 3, new Map(), [], 99), {get: [], drop: []});
+
+  // subtitles: the menu shows what is in the picture
+  const pgs = [{Type: 'Subtitle', Index: 2, DeliveryMethod: 'Encode'}, {Type: 'Subtitle', Index: 3, DeliveryMethod: 'Encode'}, {Type: 'Subtitle', Index: 4, DeliveryMethod: 'External'}], burn = n => ({MediaStreams: pgs, TranscodingUrl: '/v/x.m3u8?SubtitleStreamIndex=' + n + '&SubtitleMethod=Encode'});
+  assert.equal(L.seenSub(burn(2), 2), 2);
+  assert.equal(L.seenSub(burn(3), -1), 3); // the server did as it liked
+  assert.equal(L.seenSub(burn(-1), -1), -1);
+  let asked = 0, waited = 0;
+  for (; L.waitMs(asked) >= 0; asked++) waited += L.waitMs(asked);
+  assert(L.waitMs(0) === 2000 && L.waitMs(3) === 16000 && waited > 9 * 6e4 && waited < 12 * 6e4);
+  assert(L.earlyEnd(60, 200) && !L.earlyEnd(198, 200) && !L.earlyEnd(3, 12) && !L.earlyEnd(60, 0));
+  assert.equal(L.seenSub({MediaStreams: pgs}, 2), -1); // the file as it is shows no pictures
+  assert.equal(L.seenSub({MediaStreams: pgs, TranscodingUrl: '/v/x.m3u8?SubtitleStreamIndex=4&SubtitleMethod=External'}, 4), 4);
+  assert.equal(L.seenSub({MediaStreams: pgs}, -1), -1);
+
+  // the spring of the rows: arrives, never beyond, and keeps its speed when the goal moves
+  let far = -500, speed = 0, top = 0;
+  for (let k = 0; k < 60; k++) { [far, speed] = L.spring(far, speed, 1 / 60); assert.ok(far <= 0); if (k === 6) { const s = speed; [far, speed] = L.spring(far - 500, speed, 1 / 60); assert.ok(speed > s); } }
+  assert.ok(Math.abs(far) < 1 && Math.abs(speed) < 10);
+
+  // two fingers on the touchpad: the way counts, the run-out does not
+  const glide = (l, axis = 'x', t0 = 0, g = null, notch = false) => { l.forEach((d, i) => { g = L.pad(g, {x: 0, y: 0, [axis]: d, t: t0 + i * 16, notch}); }); return g; };
+  const flick = [5, 20, 30, 25, 21, 18, 15, 13, 11, 9, 8, 7, 6, 5, 4, 3, 2, 1], pull = [10, 30, 40, 40, 40, 45, 40, 30, 20, 12, 8, 5, 3, 1];
+  assert.ok(glide(flick).coast && Math.abs(glide(flick).sum) < L.PULL); // a light flick turns no page, however far it would run out
+  assert.ok(glide(pull).sum >= L.PULL && glide(pull).axis === 'x');
+  assert.ok(glide(pull.map(d => -d)).sum <= -L.PULL);
+  assert.equal(glide([100, 100, 100, 100], 'x', 0, null, true).axis, ''); // a mouse with a sideways wheel
+  assert.ok(Math.abs(glide([40, 40, 40, 40, -40, -40, -40]).sum) < L.PULL); // pulled back: nothing
+  let two = glide(pull); assert.equal(L.pad(two, {x: 2, y: 0, t: 14 * 16, notch: false}).n, 15); // the run-out belongs to it
+  assert.equal(L.pad(two, {x: 40, y: 0, t: 15 * 16, notch: false}).n, 1); // again at once: a new one
+  assert.equal(L.pad(glide(pull), {x: 5, y: 0, t: 5000, notch: false}).n, 1);
+  assert.equal([[8, 7], [8, 7]].reduce((g, [x, y], i) => L.pad(g, {x, y, t: i * 16, notch: false}), null).axis, ''); // aslant: not clear yet
+  assert.equal(glide(pull, 'y').axis, 'y');
 
   // watching together: messages, clock, moment of a command, small differences
   const G1 = '11111111-2222-3333-4444-555555555555', g1 = G1.replace(/-/g, ''), T = '2026-01-01T00:00:10.0000000Z', T0 = Date.parse(T);

@@ -45,6 +45,25 @@ final class TrailerBg {
     /** The video player starts: every trailer stops. */
     static void stopAll() { if (active != null) active.stop(); }
 
+    private static Thread ending; // the last trailer's player on its way out (UI thread)
+    private Surface surface;
+    private SurfaceTexture held;
+
+    /** Before a film's player is made: the trailer's hardware decoder is free again. Nearly always long done. */
+    static void awaitGone() {
+        Thread t = ending;
+        ending = null;
+        if (t != null) try { t.join(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    private static boolean covered;
+
+    /** "Zuhause" lies over the page: silence at once; when it closes, the trailer begins again after the usual wait. */
+    static void hush(boolean on) {
+        covered = on;
+        if (on && active != null) active.start(active.id, active.valid);
+    }
+
     final FrameLayout box;
     java.util.function.Consumer<Boolean> seen; // the video comes into sight / goes: for what lies over it
     private final Context ctx;
@@ -58,6 +77,7 @@ final class TrailerBg {
     private int vw, vh;
     private float bars = 1f; // extra zoom that hides black bars baked into the video
     private BooleanSupplier valid;
+    private String id;
     private Listener listener;
 
     interface Listener { void busy(boolean b); }
@@ -92,6 +112,7 @@ final class TrailerBg {
         stop();
         if (itemId == null || mode() == TrailerLogic.NO) return;
         this.valid = valid;
+        id = itemId;
         final int t = ++token;
         setBusy(true);
         ui.postDelayed(new Runnable() {
@@ -99,7 +120,7 @@ final class TrailerBg {
             @Override public void run() {
                 if (t != token) return;
                 if (!valid.getAsBoolean()) { stop(); return; }
-                waited += 400;
+                waited = covered ? 0 : waited + 400;
                 if (waited < TrailerLogic.DWELL_MS) { ui.postDelayed(this, 400); return; }
                 resolve(itemId, t);
             }
@@ -182,6 +203,7 @@ final class TrailerBg {
         if (t != token || ended) return;
         int m = mode();
         if (m == TrailerLogic.NO || !valid.getAsBoolean()) { stop(); return; }
+        if (covered) { start(id, valid); return; } // opened while the address was on its way
         if (active != null && active != this) active.stop(); // only one at a time
         active = this;
         sound = m == TrailerLogic.SOUND;
@@ -197,7 +219,7 @@ final class TrailerBg {
                 ui.post(() -> { if (t == token && tv != null && tv.isAvailable()) play(url, new Surface(st), t); });
             }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { crop(); }
-            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return st != held; } // held: release() frees it after the player
             @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {}
         });
         // no first picture within 15 s: give up quietly
@@ -216,7 +238,7 @@ final class TrailerBg {
         try {
             MediaPlayer p = new MediaPlayer();
             mp = p;
-            p.setSurface(s);
+            p.setSurface(surface = s);
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());
             Map<String, String> h = new HashMap<>();
             h.put("Authorization", jf.auth()); // header only
@@ -283,7 +305,23 @@ final class TrailerBg {
         box.animate().cancel();
         MediaPlayer p = mp;
         mp = null;
-        if (p != null) { try { p.setOnCompletionListener(null); p.setOnErrorListener(null); p.release(); } catch (Throwable ignored) {} }
+        if (p != null) {
+            p.setOnPreparedListener(null);
+            p.setOnCompletionListener(null);
+            p.setOnErrorListener(null);
+            final Surface s = surface;
+            final SurfaceTexture st = held = tv != null ? tv.getSurfaceTexture() : null; // the view lets go of it below, it goes after the player
+            surface = null;
+            // release() waits for the media server, 110 ms on the Fire TV: the page change stood still for it
+            Thread t = new Thread(() -> {
+                try { p.setVolume(0f, 0f); } catch (Throwable ignored) {}
+                try { p.release(); } catch (Throwable ignored) {}
+                if (s != null) s.release();
+                if (st != null) st.release();
+            }, "ff-trailer-end");
+            ending = t;
+            t.start();
+        }
         if (tv != null) { box.removeView(tv); tv = null; }
         box.setAlpha(0f);
         box.setVisibility(View.GONE);

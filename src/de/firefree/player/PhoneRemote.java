@@ -225,9 +225,9 @@ final class PhoneRemote extends Screen {
         col.addView(top, new LinearLayout.LayoutParams(-1, Ui.dp(48)));
 
         coverBox = new FrameLayout(a);
-        cover = new RoundImage(a, Ui.dp(14));
+        cover = new RoundImage(a, Ui.dp(P.R_CARD));
         coverBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
-        still = new RoundImage(a, Ui.dp(14));
+        still = new RoundImage(a, Ui.dp(P.R_CARD));
         still.setVisibility(GONE);
         coverBox.addView(still, new FrameLayout.LayoutParams(-1, -1));
         pad = pad();
@@ -235,8 +235,8 @@ final class PhoneRemote extends Screen {
         coverBox.addView(pad, new FrameLayout.LayoutParams(Ui.dp(PAD), Ui.dp(PAD), Gravity.CENTER));
         coverBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { float f = Math.min(1f, Math.min(r - l, b - t) / (float) Ui.dp(PAD)); pad.setScaleX(f); pad.setScaleY(f); });
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, 0, 1f);
-        cl.topMargin = Ui.dp(12);
-        cl.bottomMargin = Ui.dp(16);
+        cl.topMargin = Ui.dp(P.GAP);
+        cl.bottomMargin = Ui.dp(P.S2);
         col.addView(coverBox, cl);
 
         openedAt = starting ? SystemClock.elapsedRealtime() : 0;
@@ -246,12 +246,12 @@ final class PhoneRemote extends Screen {
         col.addView(sub, new LinearLayout.LayoutParams(-1, -2));
         state = MusicUi.text(a, "", 12, Ui.INK3, Ui.MEDIUM);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = Ui.dp(4);
+        sl.topMargin = Ui.dp(Dim.S0);
         col.addView(state, sl);
 
         seek = new SeekBar(a);
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, Ui.dp(28));
-        kl.topMargin = Ui.dp(12);
+        kl.topMargin = Ui.dp(P.GAP);
         col.addView(seek, kl);
         LinearLayout times = new LinearLayout(a);
         tCur = MusicUi.text(a, "0:00", 12, Ui.INK3, Ui.MEDIUM);
@@ -305,21 +305,21 @@ final class PhoneRemote extends Screen {
         vol.addView(sp, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
         TextView vl = MusicUi.text(a, "Lautstärke", 13, Ui.INK3, Ui.MEDIUM);
         LinearLayout.LayoutParams vll = new LinearLayout.LayoutParams(0, -2, 1f);
-        vll.leftMargin = Ui.dp(8);
+        vll.leftMargin = Ui.dp(P.S1);
         vol.addView(vl, vll);
         TextView vm = round("−"), vp = round("+"), mute = pill("Stumm");
         PhoneLogin.tap(mute, () -> command("/Sessions/" + sessionId + "/Command/ToggleMute", null));
         hold(vm, "VolumeDown");
         hold(vp, "VolumeUp");
         LinearLayout.LayoutParams mul = new LinearLayout.LayoutParams(Ui.dp(76), Ui.dp(40));
-        mul.rightMargin = Ui.dp(12);
+        mul.rightMargin = Ui.dp(P.GAP);
         vol.addView(mute, mul);
         vol.addView(vm, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout.LayoutParams vpl = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
-        vpl.leftMargin = Ui.dp(12);
+        vpl.leftMargin = Ui.dp(P.GAP);
         vol.addView(vp, vpl);
         LinearLayout.LayoutParams voll = new LinearLayout.LayoutParams(-1, -2);
-        voll.topMargin = Ui.dp(12);
+        voll.topMargin = Ui.dp(P.GAP);
         col.addView(vol, voll);
 
         needs = new View[] {rew, prev, next, fwd, playBtn, stop, pull};
@@ -345,7 +345,7 @@ final class PhoneRemote extends Screen {
         LinearLayout r = new LinearLayout(a);
         for (TextView t : l) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
-            p.leftMargin = p.rightMargin = Ui.dp(4);
+            p.leftMargin = p.rightMargin = Ui.dp(Dim.S0);
             r.addView(t, p);
         }
         return r;
@@ -353,7 +353,7 @@ final class PhoneRemote extends Screen {
 
     private static LinearLayout.LayoutParams rowLp() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = Ui.dp(8);
+        p.topMargin = Ui.dp(P.S1);
         return p;
     }
 
@@ -375,7 +375,7 @@ final class PhoneRemote extends Screen {
             hold(v, RemoteMsg.KEYS[i]);
             f.addView(v, new FrameLayout.LayoutParams(Ui.dp(76), Ui.dp(76), at[i]));
         }
-        TextView ok = Ui.text(a, "OK", 20, 0xFF000000, Ui.BOLD);
+        TextView ok = Ui.text(a, "OK", P.T_ROW, 0xFF000000, Ui.BOLD);
         ok.setGravity(Gravity.CENTER);
         ok.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         PhoneLogin.tap(ok, () -> key("Select"));
@@ -401,7 +401,7 @@ final class PhoneRemote extends Screen {
         in.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
         in.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(200)});
         FrameLayout box = new FrameLayout(a);
-        box.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(20), 0);
+        box.setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), 0);
         box.addView(in);
         android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(a, R.style.PlayerDialog)
                 .setTitle("Am Fernseher eintippen").setView(box).setNegativeButton("Abbrechen", null)
@@ -472,14 +472,14 @@ final class PhoneRemote extends Screen {
     }
 
     private TextView pill(String s) {
-        TextView t = Ui.text(a, s, 14, Ui.TEXT, Ui.BOLD);
+        TextView t = Ui.text(a, s, P.T_BODY, Ui.TEXT, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
         t.setBackground(Glass.panel(20));
         return t;
     }
 
     private TextView round(String s) {
-        TextView t = Ui.text(a, s, 24, Ui.TEXT, Ui.MEDIUM);
+        TextView t = Ui.text(a, s, P.T_HERO, Ui.TEXT, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setBackground(Glass.circle());
         return t;

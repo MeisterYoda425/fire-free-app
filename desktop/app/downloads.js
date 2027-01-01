@@ -27,6 +27,14 @@ const Films = {
     this.stop(j => j.user !== user);
     this.map.clear(); Auto.at = 0;
     try { for (const e of await this.run('films', 'readonly', s => s.getAll())) if (e.user === user && this.user === user) this.map.set(e.id, e); } catch { /* no storage: everything comes from the server */ }
+    if (S.token && this.user === user) this.add((this.waiting()[user] || []).filter(i => !this.map.has(i.Id) && !this.jobs.has(i.Id)), false, true); // on its way when the app was closed
+  },
+  waiting() { try { return JSON.parse(localStorage.getItem('firefree-loads')) || {}; } catch { return {}; } },
+  /** What is still to come survives closing the app, per user; no address and no sign-in in it. What was loaded by itself is found again anyway. */
+  note() {
+    if (!S.token) return; // signed out: it waits for the next time
+    const l = [...this.jobs.values()].filter(j => !j.auto && j.user === S.user && !j.stop.signal.aborted).map(({item: {Id, Type, Name, SeriesName, ParentIndexNumber, IndexNumber}}) => ({Id, Type, Name, SeriesName, ParentIndexNumber, IndexNumber}));
+    try { localStorage.setItem('firefree-loads', JSON.stringify({...this.waiting(), [S.user]: l.length ? l : undefined})); } catch {}
   },
   async load() {
     await this.use();
@@ -42,14 +50,15 @@ const Films = {
   },
 
   // ---- getting them
-  add(list, auto) {
+  add(list, auto, again) {
+    if (again && !list.length) return;
     if (!auto) Auto.keep(list.map(i => i.Id));
     list = list.filter(i => /^(Movie|Episode|Video|MusicVideo)$/.test(i.Type) && !this.map.has(i.Id) && !this.jobs.has(i.Id));
     if (!list.length) return toast('Das ist schon gespeichert.');
     // server and sign-in are fixed now: whoever signs in later must never be sent to this server, nor the other way round
     for (const i of list) this.jobs.set(i.Id, {item: i, pct: 0, stop: new AbortController(), pk: crypto.getRandomValues(new Uint32Array(4)).join('-'), server: S.server, user: S.user, auth: auth(), device: S.device, auto});
-    if (!auto) toast(list.length > 1 ? `${list.length} Videos werden heruntergeladen` : `„${list[0].Name}“ wird heruntergeladen`);
-    this.changed(); this.next();
+    if (!auto && !again) toast(list.length > 1 ? `${list.length} Videos werden heruntergeladen` : `„${list[0].Name}“ wird heruntergeladen`);
+    this.note(); this.changed(); this.next();
   },
   async next() {
     if (this.busy) return;
@@ -60,27 +69,28 @@ const Films = {
       try { await this.fetch(job); if (!job.auto) toast(`„${job.item.Name}“ ist gespeichert`); }
       catch (x) {
         await this.run('parts', 'readwrite', s => s.delete(this.range(job.pk))).catch(() => {});
-        if (!job.stop.signal.aborted && x instanceof TypeError && (job.tries = (job.tries || 0) + 1) <= 5) { await new Promise(ok => setTimeout(ok, 60000)); continue; } // the network is away: wait for it
+        if (!job.stop.signal.aborted && x instanceof TypeError && (!await reach(job.server) || (job.tries = (job.tries || 0) + 1) <= 5)) { await new Promise(ok => setTimeout(ok, 60000)); continue; } // the network is away: wait for it
         if (!job.stop.signal.aborted && job.auto) Auto.failed.set(id, Date.now());
         else if (!job.stop.signal.aborted) { const full = x && x.name === 'QuotaExceededError'; toast(full ? 'Der Speicherplatz ist voll.' : `„${job.item.Name}“ ließ sich nicht herunterladen.`); if (full) this.jobs.clear(); }
       }
       if (this.jobs.get(id) === job) this.jobs.delete(id);
+      if (!job.stop.signal.aborted) this.note(); // stopped by signing out: the list stays for the next time
       this.changed();
     }
     this.busy = false;
     Auto.run(true); // one at a time: what is on its way counts, and nobody waits behind a whole row
   },
   stop(which = () => true) { for (const [id, j] of this.jobs) if (which(j)) { j.stop.abort(); this.jobs.delete(id); } },
-  cancel(id) { const j = this.jobs.get(id); if (!j) return; if (j.auto) Auto.refuse([id]); j.stop.abort(); if (j !== this.jobs.values().next().value) this.jobs.delete(id); this.changed(); },
+  cancel(id) { const j = this.jobs.get(id); if (!j) return; if (j.auto) Auto.refuse([id]); j.stop.abort(); if (j !== this.jobs.values().next().value) this.jobs.delete(id); this.note(); this.changed(); },
 
   async fetch(job) {
     const {stop: {signal}, server, user} = job, id = job.item.Id, call = (path, o) => api(path, {...o, server, who: job.auth, signal}), item = await call(`/Items/${id}?userId=${user}`);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    const ask = (audio, sub) => call(`/Items/${id}/PlaybackInfo?userId=${user}`, {method: 'POST', body: {UserId: user, DeviceProfile: deviceProfile(false, true), MaxStreamingBitrate: maxRate(true), AudioStreamIndex: audio, SubtitleStreamIndex: sub,
+    const ask = (audio, sub, file) => call(`/Items/${id}/PlaybackInfo?userId=${user}`, {method: 'POST', body: {UserId: user, DeviceProfile: deviceProfile(false, true), MaxStreamingBitrate: maxRate(true), MediaSourceId: file, AudioStreamIndex: audio, SubtitleStreamIndex: sub,
       EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true}});
     let info = await ask(), src = info.MediaSources[0];
     const w = Logic.tracks(src.MediaStreams, {audio: opt('audio'), subs: opt('subs'), subLang: opt('subLang')}, src.DefaultAudioStreamIndex, src.DefaultSubtitleStreamIndex ?? -1);
-    if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) { info = await ask(w.audio, w.sub); src = info.MediaSources[0]; }
+    if (w.audio !== src.DefaultAudioStreamIndex || w.sub !== (src.DefaultSubtitleStreamIndex ?? -1)) { info = await ask(w.audio, w.sub, src.Id); src = info.MediaSources[0]; }
     const e = {id, key: user + ':' + id, pk: job.pk, server, user, audio: w.audio, sub: w.sub, size: 0, pos: at(item), at: 0, dirty: false,
       item: (({Id, Type, Name, SeriesId, SeriesName, SeasonId, ParentIndexNumber, IndexNumber, ProductionYear, RunTimeTicks, OfficialRating, Overview}) => ({Id, Type, Name, SeriesId, SeriesName, SeasonId, ParentIndexNumber, IndexNumber, ProductionYear, RunTimeTicks, OfficialRating, Overview, UserData: {}}))(item),
       age: item.SeriesId ? await call(`/Items/${item.SeriesId}?userId=${user}`).then(x => Logic.age(x.OfficialRating), () => undefined) : undefined};
@@ -134,8 +144,8 @@ const Films = {
       e.n = n; e.kind = 'file';
       return;
     } catch (x) {
-      if (signal.aborted || x.name === 'QuotaExceededError' || ++tries > 6) throw x;
-      await new Promise(ok => setTimeout(ok, 500 * 2 ** tries));
+      if (signal.aborted || x.name === 'QuotaExceededError' || ++tries > 6 && await reach(job.server)) throw x; // the server is away: what is loaded stays
+      await new Promise(ok => setTimeout(ok, 500 * 2 ** Math.min(tries, 6)));
     }
   },
 

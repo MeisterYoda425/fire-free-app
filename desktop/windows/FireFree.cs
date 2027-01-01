@@ -81,6 +81,8 @@ sealed class Window : Form {
         web.Focus();
     }
 
+    protected override void OnResize(EventArgs e) { base.OnResize(e); if (WindowState == FormWindowState.Minimized) Tell("away"); } // no live picture of a camera behind a window made small
+
     void Tell(string what) { if (web.CoreWebView2 != null) web.CoreWebView2.PostWebMessageAsString(what); }
 
     protected override void OnFormClosing(FormClosingEventArgs e) {

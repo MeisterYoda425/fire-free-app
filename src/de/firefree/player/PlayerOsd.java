@@ -547,7 +547,7 @@ final class PlayerOsd {
             LinearLayout.LayoutParams lh = new LinearLayout.LayoutParams(-2, -2);
             lh.setMargins(Ui.dp(Dim.S1), 0, Ui.dp(Dim.S1), Ui.dp(Dim.S1));
             cv.addView(h, lh);
-            col.scroll = new ScrollView(ctx) {
+            col.scroll = new SoftScroll(ctx) {
                 @Override protected void onMeasure(int w, int hh) {
                     int cap = Math.min(Ui.dp(Dim.OSD_LIST_H), MeasureSpec.getSize(hh));
                     if (view.getHeight() > 0) // low landscape (phone): stay below the back button, minus heading and padding

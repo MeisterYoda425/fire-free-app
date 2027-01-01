@@ -31,7 +31,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
     private final boolean tv;
     private final AudioPlayer ap;
     private final RadioPlayer rp;
-    private final ScrollView scroll;
+    private final SoftScroll scroll;
     private final LinearLayout col;
     private final HorizontalScrollView chipScroll;
     private final List<TextView> chips = new ArrayList<>();
@@ -88,7 +88,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         }
         addView(chipScroll, new LayoutParams(-1, Ui.dp(Dim.CTRL + 2 * Dim.S1)));
 
-        scroll = new ScrollView(a);
+        scroll = new SoftScroll(a);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         col = new LinearLayout(a);
@@ -166,7 +166,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         col.setPadding(edge, topPx, edge, col.getPaddingBottom());
     }
 
-    void scrollTop() { scroll.smoothScrollTo(0, 0); }
+    void scrollTop() { scroll.glideTo(0); }
 
     void focusFirst() { chips.get(Math.max(0, Math.min(sel, chips.size() - 1))).requestFocus(); }
 
@@ -195,9 +195,9 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         in.setHint("Sender oder Stichwort");
         in.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         in.setTextColor(Ui.TEXT);
-        in.setHintTextColor(0xFF6A6A6E);
+        in.setHintTextColor(Ui.INK3);
         TextView ttl = Ui.text(a, "Radio suchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
-        ttl.setPadding(Ui.dp(24), Ui.dp(18), Ui.dp(24), Ui.dp(4));
+        ttl.setPadding(Ui.dp(Dim.S3), Ui.dp(Dim.S2), Ui.dp(Dim.S3), Ui.dp(Dim.S0));
         AlertDialog d = new AlertDialog.Builder(a, R.style.PlayerDialog).setCustomTitle(ttl).setView(in)
                 .setPositiveButton("Suchen", (x, w) -> search(in.getText().toString())).setNegativeButton("Abbrechen", null).create();
         in.setOnEditorActionListener((v, id, e) -> { d.dismiss(); search(in.getText().toString()); return true; });
@@ -227,7 +227,17 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
             col.addView(r, new LinearLayout.LayoutParams(-1, -2));
             rows.add(r);
         }
+        if ("Keine Verbindung.".equals(empty) && l.isEmpty()) addRetry();
         paintRows();
+    }
+
+    /** "Erneut versuchen" under the message, one of the rows so the D-pad reaches it. */
+    private void addRetry() {
+        TextView t = MusicUi.pill(a, "Erneut versuchen", false);
+        t.setTag(new Row());
+        Press.click(t, Focus.SCALE, .94f, () -> { chips.get(sel).requestFocus(); select(sel); });
+        col.addView(t, new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL)));
+        rows.add(t);
     }
 
     private View row(RadioLogic.Station s) {
@@ -288,6 +298,7 @@ final class RadioView extends LinearLayout implements RadioPlayer.Listener {
         RadioLogic.Station c = rp.current();
         for (View r : rows) {
             Row h = (Row) r.getTag();
+            if (h.s == null) continue; // the retry button
             boolean on = c != null && c.key().equals(h.s.key());
             r.setBackground(on ? Glass.panel(Dim.R_CARD) : null);
             h.heart.setFilled(Radio.isFav(a, h.s));

@@ -112,10 +112,12 @@ final class Jf {
 
     private void forgetAccountData() {
         musicScope = null;
+        ItemEdit.may = false; // the next account has to show its right first
         File[] old = ctx.getFilesDir().listFiles((d, n) -> (n.startsWith("row_") && n.endsWith(".json")) || n.equals("box_index.json") || n.startsWith("queue.json"));
         if (old != null) for (File f : old) f.delete();
         prefs.edit().remove("q_pos").remove("genres").remove("mvGenres").remove("mvCount").apply();
         mvAll = null;
+        ResumeWidget.update(ctx); // the home screen shows nothing of the old account
     }
 
     /**
@@ -348,6 +350,13 @@ final class Jf {
         try { http(m, "/" + route + "/" + id + "?userId=" + user(), null); }
         catch (Exception first) { http(m, "/Users/" + user() + "/" + old + "/" + id, null); }
         PhoneNextUp.changed();
+    }
+
+    /** One more play of a song at `ms` (server clock, UTC): with a date Jellyfin raises PlayCount by one and stores the date as last played. */
+    void songPlayed(String user, String id, long ms) throws Exception {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        http("POST", "/UserPlayedItems/" + id + "?userId=" + user + "&datePlayed=" + f.format(new java.util.Date(ms)), null);
     }
 
     /** One page of a library grid; the answer carries TotalRecordCount. filter = "", IsUnplayed, IsPlayed or IsFavorite. */
@@ -605,6 +614,7 @@ final class Jf {
                 new JSONObject().put("Secret", secret).toString()));
         synchronized (SERVER_LOCK) {
             if (gen != serverGen) throw new Exception("server changed");
+            ItemEdit.may = false;
             prefs.edit().putString("token", r.getString("AccessToken"))
                     .putString("userName", r.getJSONObject("User").optString("Name"))
                     .putString("user", r.getJSONObject("User").getString("Id")).apply();
@@ -615,13 +625,20 @@ final class Jf {
     /** Password login (fallback when Quick Connect is off). The password goes only into the JSON body and is never logged or stored. */
     void login(String url, String user, String pw) throws Exception {
         String u = normalize(url);
-        adoptServer(u);
         JSONObject r = new JSONObject(httpAt(u, "POST", "/Users/AuthenticateByName",
                 new JSONObject().put("Username", user).put("Pw", pw).toString(), 8000));
+        adoptServer(u); // only now: a mistyped password keeps the login of the old server
+        ItemEdit.may = false;
         prefs.edit().putString("token", r.getString("AccessToken"))
                 .putString("userName", r.getJSONObject("User").optString("Name"))
                 .putString("user", r.getJSONObject("User").getString("Id")).apply();
     }
+
+    /** What to say when login() failed. */
+    static String loginError(Exception e) { return "HTTP 401".equals(e.getMessage()) ? "Name oder Passwort stimmt nicht" : "Anmeldung nicht möglich, bitte später noch einmal"; }
+
+    /** Quick Connect is switched off there (Initiate answers 401); anything else is a trouble with the connection. */
+    static boolean quickConnectOff(Exception e) { return "HTTP 401".equals(e.getMessage()) || "HTTP 404".equals(e.getMessage()); }
 
     /** Server clock minus ours (from the Date header of the last answer, second resolution). */
     static volatile long serverSkew;
@@ -633,6 +650,7 @@ final class Jf {
     /** One request to `srv` (normally the active server; Quick Connect asks a candidate before it is taken over). */
     private String httpAt(String srv, String method, String path, String body, int readMs) throws Exception {
         if (srv.isEmpty()) throw new Exception("no server");
+        long asked = android.os.SystemClock.elapsedRealtime();
         HttpURLConnection c = (HttpURLConnection) new URL(srv + path).openConnection();
         c.setInstanceFollowRedirects(false); // Java would re-send Authorization (token) to wherever a redirect points
         c.setConnectTimeout(4000);
@@ -650,8 +668,9 @@ final class Jf {
             c.setFixedLengthStreamingMode(0);
         }
         int code = c.getResponseCode();
+        long answered = android.os.SystemClock.elapsedRealtime();
         if (c.getDate() > 0) { serverSkew = c.getDate() - System.currentTimeMillis(); }
-        if (code == 401 && srv.equals(base) && !path.startsWith("/QuickConnect")) {
+        if (code == 401 && srv.equals(base) && !path.startsWith("/QuickConnect") && !path.startsWith("/Users/Authenticate")) { // a wrong password says nothing about the session
             // A lone 401 can be a server restart or the reverse proxy. Only a 401 that is still there a minute
             // later means the token was really revoked; then the session goes (the address stays) and the login shows.
             boolean dropped = false;
@@ -668,7 +687,12 @@ final class Jf {
             prefs.edit().remove("first401").apply();
         }
         if (code >= 300) { c.disconnect(); throw new Exception("HTTP " + code); } // the socket is freed at once, not at the next GC
-        try (InputStream in = c.getInputStream()) { return new String(readAll(in), StandardCharsets.UTF_8); }
+        try (InputStream in = c.getInputStream()) {
+            byte[] b = readAll(in);
+            if (android.util.Log.isLoggable("ffnet", android.util.Log.DEBUG)) // "setprop log.tag.ffnet DEBUG": where waiting comes from
+                android.util.Log.d("ffnet", method + " " + path.split("\\?")[0] + " server " + (answered - asked) + " read " + (android.os.SystemClock.elapsedRealtime() - answered) + " ms, " + b.length / 1024 + " KB");
+            return new String(b, StandardCharsets.UTF_8);
+        }
     }
 
     // ---- Items

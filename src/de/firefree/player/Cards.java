@@ -27,11 +27,11 @@ final class Cards {
     static View count(Activity a, int n) {
         TextView t = Ui.text(a, String.valueOf(n), Dim.T_TAG, 0xFF000000, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(Dim.U7), 0, Ui.dp(Dim.U7), 0);
+        t.setPadding(Ui.dp(Dim.S1), 0, Ui.dp(Dim.S1), 0);
         t.setBackground(Ui.box(0xFFFFFFFF, Dim.R_SMALL, 0, 0));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, Ui.dp(Dim.BADGE), Gravity.TOP | Gravity.END);
-        lp.topMargin = Ui.dp(Dim.U6);
-        lp.rightMargin = Ui.dp(Dim.U6);
+        lp.topMargin = Ui.dp(Dim.S1);
+        lp.rightMargin = Ui.dp(Dim.S1);
         t.setLayoutParams(lp);
         return t;
     }
@@ -45,10 +45,10 @@ final class Cards {
         TextView t = Ui.text(a, n, Dim.T_TAG, bg == 0xFF4A90E2 || bg == 0xFFE5483F ? 0xFFFFFFFF : 0xFF000000, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
         t.setMinWidth(Ui.dp(Dim.BADGE));
-        t.setPadding(Ui.dp(Dim.U3), 0, Ui.dp(Dim.U3), 0);
+        t.setPadding(Ui.dp(Dim.S0), 0, Ui.dp(Dim.S0), 0);
         t.setBackground(Ui.box(bg, Dim.R_TAG, 0, 0));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, Ui.dp(Dim.BADGE), Gravity.BOTTOM | Gravity.END);
-        lp.bottomMargin = Ui.dp(Dim.U5);
+        lp.bottomMargin = Ui.dp(Dim.S0);
         lp.rightMargin = Ui.dp(rightDp);
         t.setLayoutParams(lp);
         return t;
@@ -60,8 +60,8 @@ final class Cards {
         v.setColor(0xFF000000);
         v.setBackground(Ui.oval(0xFFFFFFFF, 0, 0));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(Dim.BADGE), Ui.dp(Dim.BADGE), Gravity.BOTTOM | Gravity.END);
-        lp.bottomMargin = Ui.dp(Dim.U5);
-        lp.rightMargin = Ui.dp(Dim.U5);
+        lp.bottomMargin = Ui.dp(Dim.S0);
+        lp.rightMargin = Ui.dp(Dim.S0);
         v.setLayoutParams(lp);
         return v;
     }
@@ -148,13 +148,13 @@ final class Cards {
             View track = new View(a);
             track.setBackground(Ui.box(0x40FFFFFF, Dim.R_BAR, 0, 0));
             FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(tw, Ui.dp(Dim.U3), Gravity.BOTTOM | Gravity.START);
-            tl.leftMargin = Ui.dp(Dim.U10);
+            tl.leftMargin = Ui.dp(Dim.S1H);
             tl.bottomMargin = Ui.dp(Dim.S1);
             f.addView(track, tl);
             View fill = new View(a);
             fill.setBackground(Ui.box(0xFFFFFFFF, Dim.R_BAR, 0, 0));
             FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(Math.max(Ui.dp(Dim.U3), Math.round(tw * frac)), Ui.dp(Dim.U3), Gravity.BOTTOM | Gravity.START);
-            fl.leftMargin = Ui.dp(Dim.U10);
+            fl.leftMargin = Ui.dp(Dim.S1H);
             fl.bottomMargin = Ui.dp(Dim.S1);
             f.addView(fill, fl);
         }
@@ -165,7 +165,7 @@ final class Cards {
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-            tl.topMargin = Ui.dp(Dim.U11);
+            tl.topMargin = Ui.dp(Dim.S1H);
             wrap.addView(t, tl);
         }
         if (sub != null && !sub.isEmpty()) {

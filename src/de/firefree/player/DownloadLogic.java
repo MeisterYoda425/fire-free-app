@@ -49,6 +49,12 @@ final class DownloadLogic {
     }
 
     /** All entries in queue order (insertion order; done and queued ones share the map). */
+    /** Belongs to this account (entries without a user are from before accounts were kept). */
+    static boolean mine(Entry e, String user) { return e.userId == null || e.userId.isEmpty() || e.userId.equals(user); }
+
+    /** The server itself is away (no answer, or 5xx of the server or its proxy): that is never the fault of one download. */
+    static boolean serverDown(boolean io, String msg) { return io || msg != null && msg.startsWith("HTTP 5"); }
+
     static final class Index {
         private final LinkedHashMap<String, Entry> m = new LinkedHashMap<>();
 
@@ -58,10 +64,16 @@ final class DownloadLogic {
         int size() { return m.size(); }
         boolean has(String id) { return m.containsKey(id); }
 
-        /** First queued entry (the one to download next), or null. */
-        Entry next() {
-            for (Entry e : m.values()) if (!e.done) return e;
+        /** First queued entry of this user (the one to download next), or null: another account's queue waits until it signs in again. */
+        Entry next(String user) {
+            for (Entry e : m.values()) if (!e.done && mine(e, user)) return e;
             return null;
+        }
+
+        List<Entry> queued(String user) {
+            List<Entry> l = new ArrayList<>();
+            for (Entry e : m.values()) if (!e.done && mine(e, user)) l.add(e);
+            return l;
         }
 
         List<Entry> queued() {
@@ -548,16 +560,20 @@ final class DownloadLogic {
         ix.put(a);
         ix.put(b);
         ix.put(c);
-        assert ix.next() == b;
+        assert ix.next("u") == b;
+        b.userId = "other"; // another account's song waits, the queue goes on with the next one
+        assert ix.next("u") == c && ix.next("other") == b && ix.queued("u").size() == 1 && ix.queued().size() == 2;
+        b.userId = null;
+        assert serverDown(true, "timeout") && serverDown(false, "HTTP 502") && !serverDown(false, "HTTP 404") && !serverDown(false, null);
         assert ix.queued().size() == 2 && ix.done().size() == 1 && ix.doneBytes() == 100;
         assert ix.coverUsed("cv", "a") && ix.coverUsed("cv", "b") && ix.coverUsed("cv", "x");
         ix.remove("b");
-        assert !ix.coverUsed("cv", "a") && ix.next() == c;
+        assert !ix.coverUsed("cv", "a") && ix.next("u") == c;
         int[] n = ix.count(java.util.Arrays.asList("a", "c", "zzz"));
         assert n[0] == 1 && n[1] == 3;
         assert ix.pending(java.util.Arrays.asList("a", "c", "zzz")) == 1;
         c.done = true;
-        assert ix.next() == null;
+        assert ix.next("u") == null;
 
         // sorting and grouping
         Entry t1 = e("1", "Audio", "B-Side"), t2 = e("2", "Audio", "A-Side"), t3 = e("3", "Audio", "Solo");

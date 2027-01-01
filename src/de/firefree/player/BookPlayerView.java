@@ -104,7 +104,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
     private final Ico back, prev, play, next, fwd;
     private final List<View> ctl = new ArrayList<>(), opts = new ArrayList<>(), tabs = new ArrayList<>();
     private final List<List<View>> rows = new ArrayList<>();
-    private final ScrollView scroll;
+    private final SoftScroll scroll;
     private final LinearLayout listBox;
     private List<BookPlayerLogic.Ch> chs = new ArrayList<>();
     private List<BookPlayerLogic.Mark> marks = new ArrayList<>();
@@ -140,7 +140,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         title.setMarqueeRepeatLimit(-1);
         title.setSelected(true);
         info.addView(title, new LinearLayout.LayoutParams(-1, -2));
-        author = Ui.text(a, "", Dim.T_LEAD + 2, 0xFFD0D0D6, Ui.REGULAR);
+        author = Ui.text(a, "", Dim.T_LEAD, 0xFFD0D0D6, Ui.REGULAR);
         author.setSingleLine(true);
         author.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
@@ -165,7 +165,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
         tl.topMargin = Ui.dp(Dim.S0);
         info.addView(times, tl);
-        remain = Ui.text(a, "", Dim.T_LEAD + 2, 0xFFFFFFFF, Ui.MEDIUM);
+        remain = Ui.text(a, "", Dim.T_LEAD, 0xFFFFFFFF, Ui.MEDIUM);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = Ui.dp(Dim.S0);
         info.addView(remain, rl);
@@ -222,7 +222,7 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         addView(tabRow, tr);
         tabChap = tab(tabRow, "Kapitel", false);
         tabMark = tab(tabRow, "Lesezeichen", true);
-        scroll = new ScrollView(a);
+        scroll = new SoftScroll(a);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         scroll.setClipChildren(false);
@@ -412,14 +412,14 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL - 4));
         dl.leftMargin = Ui.dp(Dim.S1);
         wrap.addView(del, dl);
-        Press.click(del, Focus.SCALE, .96f, () -> {
+        Press.click(del, Focus.SCALE, .96f, () -> Overlays.confirm(act, (Nav) act, "Lesezeichen löschen?", "Löschen", () -> {
             List<BookPlayerLogic.Mark> l = new ArrayList<>(marks);
             l.remove(m);
             saveMarks(jf, bookId, l);
             marks = l;
             buildList();
             if (!rows.isEmpty()) rows.get(Math.min(i, rows.size() - 1)).get(0).requestFocus(); else tabs.get(1).requestFocus();
-        });
+        }));
         List<View> rv = new ArrayList<>();
         rv.add(r);
         rv.add(del);
@@ -460,15 +460,15 @@ final class BookPlayerView extends Screen implements AudioPlayer.Listener {
 
     private void scrollTo(int i) {
         int y = Math.max(0, Ui.dp(ROW) * i - scroll.getHeight() / 2 + Ui.dp(ROW) / 2);
-        scroll.smoothScrollTo(0, y);
+        scroll.glideTo(y);
     }
 
     private void keep(View v) {
         View row = v;
         while (row.getParent() != listBox && row.getParent() instanceof View) row = (View) row.getParent();
         int top = row.getTop() - scroll.getScrollY(), bottom = row.getBottom() - scroll.getScrollY(), h = scroll.getHeight();
-        if (top < 0) scroll.smoothScrollBy(0, top - Ui.dp(Dim.S1));
-        else if (bottom > h) scroll.smoothScrollBy(0, bottom - h + Ui.dp(Dim.S1));
+        if (top < 0) scroll.glideTo(row.getTop() - Ui.dp(Dim.S1));
+        else if (bottom > h) scroll.glideTo(row.getBottom() - h + Ui.dp(Dim.S1));
     }
 
     private void setMark() {

@@ -46,7 +46,8 @@ async function top10(kind) {
   return ids.map(x => by.get(x)).filter(Boolean).slice(0, 10);
 }
 /** The episodes seen, the latest first, and everything started: asked once for all rows of a start page. */
-let seenEps = null, started = null;
+let seenEps = null, started = null, news = {};
+const latest = type => news[type] = news[type] || items(`includeItemTypes=${type}&${newest}`); // for the big pictures and for the row
 const watched = () => seenEps = seenEps || api(`/Items?userId=${S.user}&recursive=true&includeItemTypes=Episode&filters=IsPlayed&limit=3000&enableImages=false&sortBy=DatePlayed&sortOrder=Descending`).then(r => r.Items);
 /** Fresh episodes of series you have started, one per series. */
 async function fresh() {
@@ -76,7 +77,7 @@ const some = 'sortBy=Random&limit=20&', newest = SORT.Neu + '&limit=20';
 const ROWS = {
   resume: ['Weiterschauen', 'wide', () => resume(false), 1], later: ['Merkliste', 'poster', () => shows('filters=Likes&limit=40&' + SORT.Neu), 1], fresh: ['Neu in deinen Serien', 'wide', fresh, 1], because: ['Weil du … gesehen hast', 'poster', because, 3],
   topMovie: ['Top 10 Filme', 'poster rank', () => top10('movie'), 3], topShow: ['Top 10 Serien', 'poster rank', () => top10('tv'), 3], fav: ['Favoriten', 'poster', () => shows('filters=IsFavorite&limit=40&' + byName), 1],
-  movies: ['Neu bei Filmen', 'poster', () => items('includeItemTypes=Movie&' + newest), 3], series: ['Neu bei Serien', 'poster', () => items('includeItemTypes=Series&' + newest), 3], best: ['Hoch bewertet', 'poster', () => shows('minCommunityRating=7.5&filters=IsUnplayed&' + some), 3],
+  movies: ['Neu bei Filmen', 'poster', () => latest('Movie'), 3], series: ['Neu bei Serien', 'poster', () => latest('Series'), 3], best: ['Hoch bewertet', 'poster', () => shows('minCommunityRating=7.5&filters=IsUnplayed&' + some), 3],
   drama: ['Drama', 'poster', () => shows('genres=Drama&' + some), 3], action: ['Action', 'poster', () => shows('genres=' + q('Action|Action & Adventure') + '&' + some), 3], sets: ['Sammlungen', 'poster', () => items('includeItemTypes=BoxSet&sortBy=Random&limit=20'), 3], albums: ['Neue Alben', 'square', async () => items('includeItemTypes=MusicAlbum&' + newest + await musicScope()), 3],
   left: ['Liegen geblieben', 'wide', () => resume(true), 1],
 };
@@ -267,10 +268,10 @@ async function surprise(type) {
 
 Object.assign(pages, {
   async home() {
-    seenEps = started = null;
+    seenEps = started = null; news = {};
     const get = async k => { const [title, shape, load, min] = ROWS[k], r = await load().catch(() => []), l = r.list || r; return l.length >= min ? row(r.title || title, l, shape) : null; };
     const keys = rowOrder(ROWS, 'rows').filter(k => rowOn(k, 'hidden')), late = k => /^top/.test(k) && !topIds(k === 'topMovie' ? 'movie' : 'tv'), hole = {};
-    const pool = Promise.all([items('includeItemTypes=Movie&' + newest), items('includeItemTypes=Series&' + newest)]).then(l => { const top = l.flat().filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7); return top.length && slides(top); });
+    const pool = Promise.all([latest('Movie'), latest('Series')]).then(l => { const top = l.flat().filter(i => (i.BackdropImageTags || []).length).sort(() => Math.random() - .5).slice(0, 7); return top.length && slides(top); });
     let hero, rows;
     if (arrowed || document.getElementById('page').dataset.at === location.hash) { // the cursor or the place on the page is kept: all at once
       [hero, ...rows] = await Promise.all([pool, ...keys.map(k => late(k) ? hole[k] = h('div') : get(k))]);
@@ -301,7 +302,7 @@ Object.assign(pages, {
 
   async person(id) {
     const [p, l] = await Promise.all([api(`/Items/${id}?userId=${S.user}`), shows(`personIds=${id}&sortBy=ProductionYear&sortOrder=Descending`)]), born = p.PremiereDate && new Date(p.PremiereDate).getFullYear(), died = p.EndDate && new Date(p.EndDate).getFullYear();
-    return [h('section', {className: 'album who'}, img(pic(id, 'Primary', (p.ImageTags || {}).Primary, 480)), h('div', {}, h('h1', {}, p.Name), h('p', {className: 'mute'}, [born && (died ? `${born} bis ${died}` : 'Geboren ' + born), (p.ProductionLocations || [])[0]].filter(Boolean).join(' · ')), h('p', {className: 'about'}, p.Overview || ''))), h('h2', {}, 'In deiner Sammlung'), grid(l, 'poster')];
+    return [h('section', {className: 'album who'}, img(pic(id, 'Primary', (p.ImageTags || {}).Primary, 480)), h('div', {}, h('h1', {}, p.Name), h('p', {className: 'mute'}, [born && (died ? `${born} bis ${died}` : 'Geboren ' + born), (p.ProductionLocations || [])[0]].filter(Boolean).join(' · ')), h('p', {className: 'about'}, prose(p.Overview)))), h('h2', {}, 'In deiner Sammlung'), grid(l, 'poster')];
   },
 
   async year(y) {

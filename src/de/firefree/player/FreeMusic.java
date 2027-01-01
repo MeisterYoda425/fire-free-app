@@ -180,7 +180,7 @@ final class FreeMusic {
         TextView n = Ui.text(a, h.optString("titel"), big, Ui.TEXT, Ui.MEDIUM), s = Ui.text(a, line(h), small, Ui.INK3, Ui.REGULAR);
         for (TextView v : new TextView[] {n, s}) { v.setSingleLine(true); v.setEllipsize(android.text.TextUtils.TruncateAt.END); t.addView(v, new LinearLayout.LayoutParams(-1, -2)); }
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = Ui.dp(12);
+        tl.leftMargin = Ui.dp(Dim.S1H);
         r.addView(t, tl);
         return r;
     }
@@ -188,16 +188,16 @@ final class FreeMusic {
     /** Head of the detail view: picture, title, facts. */
     private static View head(Activity a, JSONObject h, JSONObject item) {
         LinearLayout r = new LinearLayout(a), t = new LinearLayout(a);
-        r.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
+        r.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
         r.addView(pic(a, h, 120, item.optJSONObject("_m")), new LinearLayout.LayoutParams(Ui.dp(120), Ui.dp(120)));
         t.setOrientation(LinearLayout.VERTICAL);
-        t.addView(Ui.text(a, h.optString("titel"), 18, Ui.TEXT, Ui.BOLD));
-        t.addView(Ui.text(a, h.has("dauer") ? h.optString("von") + "\n" + h.optString("album") : h.optString("von"), 14, Ui.TEXT2, Ui.MEDIUM));
-        TextView f = Ui.text(a, facts(item), 13, Ui.TEXT2, Ui.REGULAR);
-        f.setPadding(0, Ui.dp(8), 0, 0);
+        t.addView(Ui.text(a, h.optString("titel"), Dim.T_LEAD, Ui.TEXT, Ui.BOLD));
+        t.addView(Ui.text(a, h.has("dauer") ? h.optString("von") + "\n" + h.optString("album") : h.optString("von"), Dim.T_BODY, Ui.TEXT2, Ui.MEDIUM));
+        TextView f = Ui.text(a, facts(item), Dim.T_CAPTION, Ui.TEXT2, Ui.REGULAR);
+        f.setPadding(0, Ui.dp(Dim.S1), 0, 0);
         t.addView(f);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = Ui.dp(16);
+        tl.leftMargin = Ui.dp(Dim.S2);
         r.addView(t, tl);
         return r;
     }

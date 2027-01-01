@@ -98,6 +98,21 @@ final class PlayerLogic {
     static int bufferBytes(long maxHeap) { return (int) Math.min(144_179_200L, maxHeap / 5 * 2); }
 
     /**
+     * The tracks for a PlaybackInfo request. Jellyfin reads both numbers only together with MediaSourceId; without it, it silently
+     * takes the track it remembered for the title (a picture subtitle is then burnt in even after "Aus"). sub -1 = none.
+     */
+    static java.util.Map<String, Object> trackChoice(String itemId, int audio, int sub) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("MediaSourceId", itemId.replace("-", "")); // the server compares with its own spelling
+        if (audio >= 0) m.put("AudioStreamIndex", audio);
+        m.put("SubtitleStreamIndex", sub);
+        return m;
+    }
+
+    /** Subtitle number for the playback reports: -1 = off, -2 = unknown to the server (file of a download, 10000 and up). */
+    static int reportSub(int sel) { return sel >= 10_000 ? -2 : sel; }
+
+    /**
      * May a plan that was asked for before the default tracks were known be used? Not with burnt-in subtitles; another audio track
      * only for a direct file where it has the same format as the default one (the server decided for that one).
      */
@@ -143,12 +158,16 @@ final class PlayerLogic {
         return outroMs <= 0 || outroMs >= durMs ? NEXT_CARD_MS : autoNext ? NEXT_COUNT_S * 1000L : durMs - outroMs;
     }
 
+    /** Jumped so far into the credits that the card would be over at once: the user wants to see them, the next episode waits for the real end. */
+    static boolean pastCredits(long toMs, long outroMs) { return outroMs > 0 && toMs >= outroMs + NEXT_COUNT_S * 1000L; }
+
     /** Stream bit rate for the quality entries (bit/s); the heights offered are the ones below the source. */
     static long bitrateForHeight(int h) { return h >= 1080 ? 12_000_000L : h >= 720 ? 4_000_000L : h >= 480 ? 1_500_000L : 800_000L; }
 
-    static int[] qualityHeights(int sourceHeight) {
+    /** `chosen` stays in the list even if this title is smaller: the menu always shows what is set. */
+    static int[] qualityHeights(int sourceHeight, int chosen) {
         List<Integer> l = new ArrayList<>();
-        for (int h : new int[] {720, 480, 360}) if (h < sourceHeight) l.add(h);
+        for (int h : new int[] {720, 480, 360}) if (h < sourceHeight || h == chosen) l.add(h);
         int[] o = new int[l.size()];
         for (int i = 0; i < o.length; i++) o[i] = l.get(i);
         return o;
@@ -447,6 +466,112 @@ final class PlayerLogic {
         return String.format(Locale.GERMAN, "%.1f Mbit/s", bps / 1e6);
     }
 
+    /** What a subtitle choice means: the track in the menu, the track the server burns in (-1 = none), new stream or load the texts now. */
+    static final class SubStep {
+        final int sel, burn;
+        final boolean reopen, fetch;
+        SubStep(int sel, int burn, boolean reopen, boolean fetch) { this.sel = sel; this.burn = burn; this.reopen = reopen; this.fetch = fetch; }
+    }
+
+    /**
+     * pick -1 = "Aus"; text: SRT, ASS, outside files, translated: drawn by the app over any stream. Picture tracks (PGS, VobSub, DVB) are
+     * burnt in by the server. burnt = the track in the running picture: whenever that has to change, a new stream is needed.
+     */
+    static SubStep subStep(int pick, boolean text, int burnt) {
+        int burn = pick >= 0 && !text ? pick : -1;
+        boolean reopen = burn != burnt;
+        return new SubStep(pick, burn, reopen, pick >= 0 && text && !reopen);
+    }
+
+    /** The track the server burns into the stream of this address, -1 = none. */
+    static int burnt(String url) {
+        if (!query(url, "SubtitleMethod").equalsIgnoreCase("Encode")) return -1;
+        try { return Integer.parseInt(query(url, "SubtitleStreamIndex")); } catch (NumberFormatException e) { return -1; }
+    }
+
+    // ---- tracks picked by hand: "index|language" for the title itself, the language ("|f" = forced only, "off") for its series
+    static String keepOwn(int index, String lang) { return index + "|" + (lang == null ? "" : lang); }
+
+    static String keepSeries(boolean on, String lang, boolean forced) { return !on ? "off" : lang == null || lang.isEmpty() ? "" : forced ? lang + "|f" : lang; }
+
+    /** Position of the track kept for this very title; -1 = switched off, -2 = nothing that still fits (the file may have changed). */
+    static int ownTrack(String own, List<Integer> index, List<String> langs) {
+        int c = own == null ? -1 : own.indexOf('|');
+        if (c <= 0) return -2;
+        if (own.startsWith("-1|")) return -1;
+        for (int i = 0; i < index.size(); i++) if (own.equals(keepOwn(index.get(i), langs.get(i)))) return i;
+        return -2;
+    }
+
+    /** The subtitles picked before: the title's own choice, else the series'. -1 = off (or no such language), -2 = nothing kept, the settings decide. */
+    static int keptSub(String own, String series, List<Integer> index, List<String> langs, List<Boolean> forced, List<Boolean> text) {
+        int k = ownTrack(own, index, langs);
+        if (k != -2) return k;
+        if (series == null || series.isEmpty()) return -2;
+        if (series.equals("off")) return -1;
+        boolean f = series.endsWith("|f");
+        return pickSubtitle(langs, forced, text, f ? "forced" : "always", f ? series.substring(0, series.length() - 2) : series);
+    }
+
+    /** Can the player switch to this audio track itself (restart on the same file)? Else the server delivers it. */
+    static boolean audioInPlayer(boolean direct, boolean local, boolean decodes, boolean exo, boolean amazon) {
+        return direct && (local || decodes && (exo || !amazon));
+    }
+
+    /** Every kind of subtitle on every kind of stream through every change, against a server that behaves like Jellyfin. */
+    private static void checkTracks() {
+        String[] kinds = {"srt", "ass", "extern", "uebersetzt", "pgs", "vobsub"}; // index = track number; up to 3: text
+        String[] lang = {"ger", "ger", "eng", "eng", "eng", ""};
+        List<Integer> index = java.util.Arrays.asList(0, 1, 2, 3, 4, 5);
+        List<String> langs = java.util.Arrays.asList(lang);
+        List<Boolean> forced = java.util.Arrays.asList(false, true, false, false, false, false), text = java.util.Arrays.asList(true, true, true, true, false, false);
+        int off = -1;
+        for (String way : new String[] {null, "/x.m3u8?VideoCodec=copy", "/x.m3u8?VideoCodec=h264"}) // direct, repacked, converted
+            for (int a = 0; a < kinds.length; a++) for (int b = 0; b < kinds.length; b++) {
+                int sel = off, burnt = off, loaded = off, remembered = 4; // remembered: what the server kept from an earlier evening
+                int[] picks = {a, b, off, a, a, 90, b, 91, 92, b, off, 91, 92}; // 90 = seek, 91 = next episode, 92 = stopped and resumed
+                int want = off, last = -2; // last: what was picked by hand (a translation is not kept)
+                String own = "", series = "";
+                for (int step : picks) {
+                    boolean open = false;
+                    if (step == 91 || step == 92) { // a fresh player starts with what was kept
+                        if (step == 91) own = "";
+                        int k = keptSub(own, series, index, langs, forced, text);
+                        if (last < 0 || lang[last].isEmpty() && own.isEmpty()) assert k < 0;
+                        else if (!own.isEmpty()) assert k == last : "resumed with " + k + " instead of " + last;
+                        else assert lang[k].equals(lang[last]) && forced.get(k).equals(forced.get(last)) : "next episode with " + k + " instead of " + last;
+                        sel = want = Math.max(off, k); loaded = off; burnt = off; open = true;
+                    }
+                    else if (step != 90) {
+                        want = step;
+                        if (step != 3) { last = step; own = keepOwn(step, step < 0 ? null : lang[step]); series = keepSeries(step >= 0, step < 0 ? null : lang[step], step >= 0 && forced.get(step)); }
+                        SubStep s = subStep(step, step <= 3, burnt);
+                        sel = s.sel; open = s.reopen; loaded = s.fetch ? sel : off;
+                        assert !s.fetch || !s.reopen;
+                    }
+                    if (open) {
+                        java.util.Map<String, Object> q = trackChoice("ab-cd", -1, sel > 3 ? sel : off);
+                        int idx = "abcd".equals(q.get("MediaSourceId")) ? (Integer) q.get("SubtitleStreamIndex") : remembered;
+                        burnt = burnt(idx < 0 ? way : "/x.m3u8?SubtitleStreamIndex=" + idx + "&SubtitleMethod=Encode");
+                        if (sel >= 0 && sel <= 3) loaded = sel; // prepared()
+                    }
+                    remembered = reportSub(sel);
+                    String at = kinds[a] + "/" + kinds[b] + " way " + way + " step " + step;
+                    assert sel == want : at + ": the menu shows " + sel;
+                    assert burnt == (want > 3 ? want : off) : at + ": the picture carries " + burnt;
+                    assert loaded == (want <= 3 ? want : off) : at + ": the app draws " + loaded;
+                    assert remembered == want : at;
+                }
+            }
+        for (int m = 0; m < 32; m++) { // audio: what is asked for is what the menu shows
+            boolean direct = (m & 1) > 0, local = (m & 2) > 0, dec = (m & 4) > 0, exo = (m & 8) > 0, amazon = (m & 16) > 0;
+            boolean in = audioInPlayer(direct, local, dec, exo, amazon);
+            assert !in || direct && (local || dec) : "the player cannot play this track";
+            assert !(in && amazon && !exo && !local) : "the Fire TV's own player cannot switch";
+            assert trackChoice("a", 2, off).get("AudioStreamIndex").equals(2);
+        }
+    }
+
     /** Value of a query parameter (case-insensitive name), "" if missing. Only for harmless ones (codecs, bit rates). */
     static String query(String url, String name) {
         if (url == null) return "";
@@ -510,7 +635,10 @@ final class PlayerLogic {
         assert nextCountdown(40_000, 30_000) == 0 && nextCountdown(30_000, 30_000) == 30 && nextCountdown(8_500, 30_000) == 9
                 && nextCountdown(100, 30_000) == 1 && nextCountdown(0, 30_000) == 0 && nextCountdown(10_001, 10_000) == 0;
         assert nextWindow(2_700_000, -1, true) == 30_000 && nextWindow(2_700_000, 2_500_000, true) == 10_000 && nextWindow(2_700_000, 2_500_000, false) == 200_000;
-        assert qualityHeights(1080).length == 3 && qualityHeights(720).length == 2 && qualityHeights(360).length == 0;
+        assert qualityHeights(1080, 0).length == 3 && qualityHeights(720, 1).length == 2 && qualityHeights(360, 0).length == 0;
+        assert java.util.Arrays.equals(qualityHeights(720, 480), new int[] {480, 360}) && bitrateForHeight(480) == 1_500_000L; // 480p stays 480p at a 720p source
+        assert java.util.Arrays.equals(qualityHeights(480, 720), new int[] {720, 360}); // set earlier, now a smaller title: still marked
+        assert !pastCredits(100_000, 100_000) && !pastCredits(105_000, 100_000) && pastCredits(110_000, 100_000) && !pastCredits(5_000, -1);
         assert bitrateForHeight(720) == 4_000_000L && channels(6).equals("5.1") && channels(0).isEmpty();
 
         String srt = "﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Hallo</i>\r\nWelt\r\n\r\n2\r\n01:00:00,250 --> 01:00:02,000\r\n{\\an8}Spät\r\n\r\n"
@@ -525,6 +653,13 @@ final class PlayerLogic {
         List<Cue> v = parseSrt("WEBVTT\n\n00:01.500 --> 00:02.000\nKurz\n");
         assert v.size() == 1 && v.get(0).start == 1500 && v.get(0).text.equals("Kurz");
         assert langName("ger").equals("Deutsch") && langName("eng").equals("Englisch") && langName(null).equals("Unbekannt") && langName("xyz").equals("XYZ");
+        assert trackChoice("ab-cd", -1, -1).toString().equals("{MediaSourceId=abcd, SubtitleStreamIndex=-1}") : "off must reach the server";
+        assert trackChoice("ab", 1, 3).toString().equals("{MediaSourceId=ab, AudioStreamIndex=1, SubtitleStreamIndex=3}");
+        checkTracks();
+        assert ownTrack("2|ger", java.util.Arrays.asList(1, 2), java.util.Arrays.asList("ger", "ger")) == 1 : "the second of two German audio tracks";
+        assert ownTrack("2|ger", java.util.Arrays.asList(1, 2), java.util.Arrays.asList("ger", "eng")) == -2 && ownTrack("", new ArrayList<>(), new ArrayList<>()) == -2 && ownTrack(null, null, null) == -2;
+        assert burnt("/x?SubtitleStreamIndex=3&SubtitleMethod=Hls") == -1 && burnt(null) == -1;
+        assert reportSub(-1) == -1 && reportSub(3) == 3 && reportSub(10_001) == -2;
         assert subFormat("hdmv_pgs_subtitle").equals("PGS") && subFormat("subrip").equals("SRT") && subFormat("").isEmpty();
         assert retryDelayMs(0) == 2000 && retryDelayMs(4) == 30_000 && retryDelayMs(5) == -1 && retryDelayMs(-1) == -1;
         assert earlyEnd(600_000, 3_600_000) && !earlyEnd(3_590_000, 3_600_000) && !earlyEnd(10_000, 60_000) && !earlyEnd(5, 0);

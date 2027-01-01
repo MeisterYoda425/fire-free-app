@@ -59,19 +59,19 @@ final class AudioPanels {
         handle.setBackground(Ui.box(0x33FFFFFF, 2, 0, 0));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(4));
         hl.gravity = Gravity.CENTER_HORIZONTAL;
-        hl.topMargin = Ui.dp(10);
+        hl.topMargin = Ui.dp(Dim.S1);
         panel.addView(handle, hl);
         TextView t = Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD);
-        t.setPadding(Ui.dp(P.EDGE), Ui.dp(14), Ui.dp(P.EDGE), 0);
+        t.setPadding(Ui.dp(P.EDGE), Ui.dp(Dim.S1H), Ui.dp(P.EDGE), 0);
         panel.addView(t, new LinearLayout.LayoutParams(-1, -2));
         if (sub != null && !sub.isEmpty()) {
             TextView s = Ui.text(a, sub, P.T_META, Ui.INK3, Ui.REGULAR);
-            s.setPadding(Ui.dp(P.EDGE), Ui.dp(2), Ui.dp(P.EDGE), 0);
+            s.setPadding(Ui.dp(P.EDGE), Ui.dp(Dim.NUDGE), Ui.dp(P.EDGE), 0);
             panel.addView(s, new LinearLayout.LayoutParams(-1, -2));
         }
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), Ui.dp(8));
+        col.setPadding(Ui.dp(P.EDGE), Ui.dp(Dim.S1H), Ui.dp(P.EDGE), Ui.dp(Dim.S1));
         fill.accept(col);
         ScrollView sv = new ScrollView(a);
         sv.setVerticalScrollBarEnabled(false);
@@ -94,7 +94,7 @@ final class AudioPanels {
 
     private static TextView label(Context c, String s) {
         TextView t = Ui.text(c, s, P.T_META, Ui.INK3, Ui.MEDIUM);
-        t.setPadding(0, Ui.dp(14), 0, Ui.dp(8));
+        t.setPadding(0, Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1));
         return t;
     }
 
@@ -119,10 +119,10 @@ final class AudioPanels {
             final int k = i;
             TextView t = Ui.text(c, names[i], P.T_BODY, 0xFFF0F0F2, Ui.MEDIUM);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+            t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             PhoneNowPlaying.tap(t, () -> { t.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); pick.accept(k); paint[0].run(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(32));
-            if (i > 0) lp.leftMargin = Ui.dp(8);
+            if (i > 0) lp.leftMargin = Ui.dp(Dim.S1);
             row.addView(t, lp);
         }
         paint[0].run();
@@ -135,7 +135,7 @@ final class AudioPanels {
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.addView(Ui.text(c, name, 16, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(Ui.text(c, name, Dim.T_LEAD, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1f));
         Switch sw = new Switch(c, get.getAsBoolean());
         r.addView(sw, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(28)));
         PhoneNowPlaying.tap(r, () -> { boolean v = !get.getAsBoolean(); set.accept(v); sw.set(v); r.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); });
@@ -148,13 +148,13 @@ final class AudioPanels {
         AudioPlayer.Track t = ap.current();
         boolean book = t != null && t.isBook();
         phoneSheet(a, book ? "Hörbuch-Tempo" : "Wiedergabetempo", book ? "Gilt für alle Hörbücher" : "Gilt für die ganze Musik", col -> {
-            TextView big = Ui.text(a, speedText(ap.speed()), 40, Ui.TEXT, Ui.BOLD);
+            TextView big = Ui.text(a, speedText(ap.speed()), Dim.T_TITLE, Ui.TEXT, Ui.BOLD);
             big.setGravity(Gravity.CENTER);
             col.addView(big, new LinearLayout.LayoutParams(-1, -2));
             Slider sl = new Slider(a, false, AudioLogic.SPEED_MIN, AudioLogic.SPEED_MAX, AudioLogic.SPEED_STEP, 1f);
             sl.value = ap.speed();
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Ui.dp(44));
-            sp.topMargin = Ui.dp(6);
+            sp.topMargin = Ui.dp(Dim.S1);
             col.addView(sl, sp);
             LinearLayout ends = new LinearLayout(a);
             ends.addView(Ui.text(a, "0,5×", P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -179,7 +179,7 @@ final class AudioPanels {
             };
             View pitch = toggle(a, "Tonhöhe beibehalten", ap::keepPitch, on -> ap.setSpeed(ap.speed(), on));
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -2);
-            pl.topMargin = Ui.dp(12);
+            pl.topMargin = Ui.dp(Dim.S1H);
             col.addView(pitch, pl);
         });
     }
@@ -237,7 +237,7 @@ final class AudioPanels {
                     values.add(v);
                 }
                 LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-                bl.topMargin = Ui.dp(14);
+                bl.topMargin = Ui.dp(Dim.S1H);
                 col.addView(bands, bl);
                 if (fx.bassSupported()) {
                     col.addView(label(a, "Bass"));
@@ -250,10 +250,10 @@ final class AudioPanels {
             col.addView(label(a, "Lautstärke angleichen"));
             col.addView(chips(a, GAIN_NAMES, i -> ap.gainMode() == i, i -> ap.setGain(i, ap.preampDb())), new LinearLayout.LayoutParams(-1, -2));
             TextView hint = Ui.text(a, "Gleicht laute und leise Titel an (Werte von Jellyfin). Album hält die Abstufung innerhalb eines Albums.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
-            hint.setPadding(0, Ui.dp(6), 0, 0);
+            hint.setPadding(0, Ui.dp(Dim.S1), 0, 0);
             col.addView(hint, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-            tl.topMargin = Ui.dp(8);
+            tl.topMargin = Ui.dp(Dim.S1);
             col.addView(toggle(a, "Leiser angleichen (−6 dB)", () -> ap.preampDb() < -.5f, on -> ap.setGain(ap.gainMode(), on ? -6f : 0f)), tl);
             col.addView(toggle(a, "Zufall mischt Künstler", ap::smartShuffle, ap::setSmartShuffle), new LinearLayout.LayoutParams(-1, -2));
         });
@@ -421,15 +421,15 @@ final class AudioPanels {
         o.setBackgroundColor(0x66000000);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(Dim.U12), Ui.dp(Dim.U12), Ui.dp(Dim.U12), Ui.dp(Dim.U12));
+        col.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
         TextView h = Ui.text(act, title, Dim.T_ROW, Ui.TEXT, Ui.BOLD);
-        h.setPadding(Ui.dp(Dim.U12), Ui.dp(Dim.U4), Ui.dp(Dim.U12), Ui.dp(Dim.U12));
+        h.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S0), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
         col.addView(h, new LinearLayout.LayoutParams(-1, -2));
         for (Item it : items) {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+            row.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             TextView l = Ui.text(act, it.label, Dim.T_BODY, Ui.TEXT, Ui.MEDIUM);
             l.setSingleLine(true);
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));

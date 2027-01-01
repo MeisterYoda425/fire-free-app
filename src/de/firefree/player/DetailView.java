@@ -123,32 +123,32 @@ final class DetailView extends Screen implements Zoner.Host {
         epTitle.setEllipsize(TextUtils.TruncateAt.END);
         epTitle.setVisibility(GONE);
         LinearLayout.LayoutParams etp = new LinearLayout.LayoutParams(-1, -2);
-        etp.topMargin = Ui.dp(Dim.U10);
+        etp.topMargin = Ui.dp(Dim.S1);
         htxt.addView(epTitle, etp);
         meta = Ui.text(a, "", Dim.T_META, Ui.META, Ui.REGULAR);
         meta.setSingleLine(true);
         // no ellipsize: it turns the age-rating box (BoxSpan) into "OBJ"
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.topMargin = Ui.dp(Dim.U10);
+        mp.topMargin = Ui.dp(Dim.S1);
         meta.setPadding(0, Ui.dp(Dim.RING), 0, Ui.dp(Dim.RING));
         htxt.addView(meta, mp);
         badges = new LinearLayout(a);
         badges.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams bgp = new LinearLayout.LayoutParams(-2, -2);
-        bgp.topMargin = Ui.dp(Dim.U10);
+        bgp.topMargin = Ui.dp(Dim.S1);
         htxt.addView(badges, bgp);
         facts = Ui.text(a, "", Dim.T_CAPTION, Ui.META, Ui.REGULAR);
         facts.setSingleLine(true);
         facts.setEllipsize(TextUtils.TruncateAt.END); // no age box in this line
         facts.setVisibility(GONE);
         LinearLayout.LayoutParams fcp = new LinearLayout.LayoutParams(-1, -2);
-        fcp.topMargin = Ui.dp(Dim.U8);
+        fcp.topMargin = Ui.dp(Dim.S1);
         htxt.addView(facts, fcp);
         tagline = Ui.text(a, "", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
         tagline.setLineSpacing(0, 1.3f);
         tagline.setVisibility(GONE);
         LinearLayout.LayoutParams tgp = new LinearLayout.LayoutParams(-1, -2);
-        tgp.topMargin = Ui.dp(Dim.U12);
+        tgp.topMargin = Ui.dp(Dim.S1H);
         htxt.addView(tagline, tgp);
         desc = Ui.text(a, "", Dim.T_BODY, 0xE6FFFFFF, Ui.REGULAR);
         desc.setMaxLines(3);
@@ -164,12 +164,12 @@ final class DetailView extends Screen implements Zoner.Host {
         btns.setClipChildren(false);
         btns.setClipToPadding(false);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.topMargin = Ui.dp(Dim.U18);
+        bp.topMargin = Ui.dp(Dim.S2);
         htxt.addView(btns, bp);
         btnHint = Ui.text(a, "", Dim.T_CAPTION, Ui.META, Ui.MEDIUM);
         btnHint.setMinHeight(Ui.dp(Dim.U20));
         LinearLayout.LayoutParams bhp = new LinearLayout.LayoutParams(-2, -2);
-        bhp.topMargin = Ui.dp(Dim.U6);
+        bhp.topMargin = Ui.dp(Dim.S1);
         htxt.addView(btnHint, bhp);
 
         errorText = Ui.text(a, "Konnte nicht geladen werden.", Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
@@ -385,10 +385,10 @@ final class DetailView extends Screen implements Zoner.Host {
         for (String s : list) {
             TextView t = Ui.text(act, s, Dim.T_TAG, 0xFFF0F0F2, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(Dim.U6), 0, Ui.dp(Dim.U6), 0);
+            t.setPadding(Ui.dp(Dim.S1), 0, Ui.dp(Dim.S1), 0);
             t.setBackground(Ui.box(0, Dim.R_TAG, 0x8CFFFFFF, Math.max(1, Ui.dp(Dim.HAIR))));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.U20));
-            if (badges.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.U6);
+            if (badges.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1);
             badges.addView(t, lp);
         }
         badges.setVisibility(list.isEmpty() ? GONE : VISIBLE);
@@ -401,7 +401,7 @@ final class DetailView extends Screen implements Zoner.Host {
         v.setBackground(Glass.circle());
         Focus.make(v, Dim.CTA / 2f);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(Ui.dp(Dim.U44), Ui.dp(Dim.U44));
-        rp.leftMargin = Ui.dp(Dim.U12);
+        rp.leftMargin = Ui.dp(Dim.S1H);
         btns.addView(v, rp);
         return v;
     }
@@ -465,7 +465,7 @@ final class DetailView extends Screen implements Zoner.Host {
         Press.click(laterIcon, Focus.SCALE, .94f, () -> {
             boolean want = !later;
             io.execute(() -> {
-                try { Browse.setLater(jf, laterId, want); ui.post(() -> { if (!destroyed) { later = want; paintLater(); } }); } catch (Exception ignored) {}
+                try { Browse.setLater(jf, laterId, want); ui.post(() -> { if (!destroyed) { later = want; paintLater(); } }); } catch (Exception ignored) { if (!destroyed) toast("Das hat nicht geklappt"); }
             });
         });
         heroZone.v.add(laterIcon);
@@ -511,7 +511,7 @@ final class DetailView extends Screen implements Zoner.Host {
                     if (fav) { item.isFav = want; paintFlag(heartIcon, want); } else { item.isPlayed = want; paintFlag(checkIcon, want); if (want) item.posTicks = 0; }
                 });
             } catch (Exception e) {
-                // state stays unchanged, the icon keeps showing the real value
+                if (!destroyed) toast("Das hat nicht geklappt"); // the icon keeps showing the real value
             }
         });
     }
@@ -530,10 +530,10 @@ final class DetailView extends Screen implements Zoner.Host {
         String rest = Cards.remaining(it);
         TextView t = Ui.text(act, rest == null ? "" : rest, Dim.T_CAPTION, Ui.META, Ui.REGULAR);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.leftMargin = Ui.dp(Dim.U10);
+        tl.leftMargin = Ui.dp(Dim.S1H);
         row.addView(t, tl);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.topMargin = Ui.dp(Dim.U12);
+        lp.topMargin = Ui.dp(Dim.S1H);
         htxt.addView(row, lp);
         progressRow = row;
     }
@@ -734,7 +734,7 @@ final class DetailView extends Screen implements Zoner.Host {
             cm.setGravity(Gravity.CENTER_HORIZONTAL);
             cm.setClipChildren(false);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(Dim.PERSON), -2);
-            cl.rightMargin = Ui.dp(Dim.U22);
+            cl.rightMargin = Ui.dp(Dim.S3);
             cm.setLayoutParams(cl);
             String name = p.optString("Name"), tag = p.optString("PrimaryImageTag", null);
             View photo;
@@ -915,7 +915,7 @@ final class DetailView extends Screen implements Zoner.Host {
             final String genre = genres.get(i);
             TextView chip = Ui.text(act, genre, Dim.T_CAPTION, 0xFFFFFFFF, Ui.BOLD);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
+            chip.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             chip.setBackground(Ui.box(0xFF2A2A2C, Dim.CTRL / 2f, 0, 0));
             Focus.make(chip, Dim.CTRL / 2f);
             Press.click(chip, Focus.SCALE, .94f, () -> {
@@ -924,7 +924,7 @@ final class DetailView extends Screen implements Zoner.Host {
                 nav.openGrid(g);
             });
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.U26));
-            gl.rightMargin = Ui.dp(Dim.U6);
+            gl.rightMargin = Ui.dp(Dim.S1);
             r.items.addView(chip, gl);
             z.v.add(chip);
         }
@@ -932,7 +932,7 @@ final class DetailView extends Screen implements Zoner.Host {
             final String tag = tg.optString(i);
             TextView chip = Ui.text(act, tag, Dim.T_CAPTION, 0xFFF0F0F2, Ui.MEDIUM);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(Ui.dp(Dim.U10), 0, Ui.dp(Dim.U10), 0);
+            chip.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             chip.setBackground(Ui.box(0xFF1C1C1E, Dim.CTRL / 2f, 0xFF2A2A2C, Math.max(1, Ui.dp(Dim.HAIR))));
             Focus.make(chip, Dim.CTRL / 2f);
             Press.click(chip, Focus.SCALE, .94f, () -> {
@@ -941,7 +941,7 @@ final class DetailView extends Screen implements Zoner.Host {
                 nav.openGrid(g);
             });
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.U26));
-            cl.rightMargin = Ui.dp(Dim.U6);
+            cl.rightMargin = Ui.dp(Dim.S1);
             r.items.addView(chip, cl);
             z.v.add(chip);
         }
@@ -1022,13 +1022,13 @@ final class DetailView extends Screen implements Zoner.Host {
             Jf.Item s = seasons.get(i);
             TextView t = Ui.text(act, s.episode == 0 ? "Extras" : String.valueOf(s.episode), Dim.T_CAPTION, 0xBFFFFFFF, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(Dim.U11), 0, Ui.dp(Dim.U11), 0);
+            t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             t.setFocusable(true);
             t.setClickable(true);
             t.setOnFocusChangeListener((v, f) -> { float sc = f && Focus.kb ? Focus.SCALE : 1f; v.animate().scaleX(sc).scaleY(sc).setDuration(Focus.MS).start(); paintSeasons(); });
             Press.click(t, Focus.SCALE, .94f, () -> showSeason(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.S3));
-            if (i > 0) lp.leftMargin = Ui.dp(Dim.U4);
+            if (i > 0) lp.leftMargin = Ui.dp(Dim.S0);
             sn.addView(t, lp);
             seasonZone.v.add(t);
         }
@@ -1036,7 +1036,7 @@ final class DetailView extends Screen implements Zoner.Host {
         // whole season watched / not watched: last stop of the season row
         seasonAll = Ui.text(act, "Alle als gesehen markieren", Dim.T_CAPTION, 0xBFFFFFFF, Ui.BOLD);
         seasonAll.setGravity(Gravity.CENTER);
-        seasonAll.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+        seasonAll.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         seasonAll.setBackground(Ui.box(Ui.BAR, Dim.CTRL / 2f, Ui.BAR_LINE, Math.max(1, Ui.dp(Dim.HAIR))));
         seasonAll.setFocusable(true);
         seasonAll.setClickable(true);
@@ -1046,7 +1046,7 @@ final class DetailView extends Screen implements Zoner.Host {
             final boolean want = !seasonAllPlayed;
             final String sid = seasons.get(season).id;
             Overlays.confirm(act, nav, "Alle Folgen dieser Staffel ändern?", want ? "Alle als gesehen markieren" : "Alle als ungesehen markieren", () -> io.execute(() -> {
-                try { Browse.setSeasonPlayed(jf, sid, want); ui.post(() -> { if (!destroyed) { loadEpisodes(item.id, sid, null); refresh(); } }); } catch (Exception ignored) {}
+                try { Browse.setSeasonPlayed(jf, sid, want); ui.post(() -> { if (!destroyed) { loadEpisodes(item.id, sid, null); refresh(); } }); } catch (Exception ignored) { if (!destroyed) toast("Das hat nicht geklappt"); }
             }));
         });
         LinearLayout.LayoutParams sap = new LinearLayout.LayoutParams(-2, Ui.dp(Dim.S3 + Dim.U6));
@@ -1057,7 +1057,7 @@ final class DetailView extends Screen implements Zoner.Host {
         eps = new LinearLayout(act);
         eps.setOrientation(LinearLayout.VERTICAL);
         eps.setClipChildren(false);
-        eps.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.U12), Ui.dp(MARGIN), Ui.dp(Dim.U40));
+        eps.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.S1H), Ui.dp(MARGIN), Ui.dp(Dim.U40));
         page.content.addView(eps, 2, new LinearLayout.LayoutParams(-1, -2));
         epZone = new Zoner.Zone(new Object[] {eps, null}).cols(1);
         content.add(0, seasonZone);
@@ -1096,7 +1096,7 @@ final class DetailView extends Screen implements Zoner.Host {
         box.setBackground(Ui.box(0, Dim.S1, 0x66FFFFFF, Math.max(1, Ui.dp(Dim.HAIR))));
         row.addView(box, new LinearLayout.LayoutParams(Ui.dp(Dim.WIDE_W / 2), Ui.dp(Dim.U40)));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = Ui.dp(Dim.U14);
+        tl.leftMargin = Ui.dp(Dim.S1H);
         row.addView(Ui.text(act, "Folge " + m.episode + " fehlt", Dim.T_BODY, Ui.TEXT, Ui.REGULAR), tl);
         return row;
     }
@@ -1115,7 +1115,7 @@ final class DetailView extends Screen implements Zoner.Host {
                     if (destroyed || n[0] != epShown || eps == null) return;
                     for (int i = 0; i < gone.size(); i++) {
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                        lp.topMargin = Ui.dp(Dim.U6);
+                        lp.topMargin = Ui.dp(Dim.S1);
                         eps.addView(missingRow(gone.get(i)), Math.min(eps.getChildCount(), Jf.missingAt(list, exceptId, gone.get(i)) + i), lp);
                     }
                     windowSoon();
@@ -1159,7 +1159,7 @@ final class DetailView extends Screen implements Zoner.Host {
             eps = new LinearLayout(act);
             eps.setOrientation(LinearLayout.VERTICAL);
             eps.setClipChildren(false);
-            eps.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.U12), Ui.dp(MARGIN), Ui.dp(Dim.U40));
+            eps.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.S1H), Ui.dp(MARGIN), Ui.dp(Dim.U40));
             page.content.addView(eps, 2, new LinearLayout.LayoutParams(-1, -2));
             epZone = new Zoner.Zone(new Object[] {eps, null}).cols(1);
             content.add(0, epZone);
@@ -1195,7 +1195,7 @@ final class DetailView extends Screen implements Zoner.Host {
             if (e.id.equals(exceptId)) continue;
             View row = episodeRow(e, nextEp != null && e.id.equals(nextEp.id));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = Ui.dp(Dim.U6);
+            lp.topMargin = Ui.dp(Dim.S1);
             eps.addView(row, lp);
             epZone.v.add(row);
             epRows.add(row);
@@ -1230,14 +1230,14 @@ final class DetailView extends Screen implements Zoner.Host {
             View track = new View(act);
             track.setBackground(Ui.box(0x40FFFFFF, Dim.R_BAR, 0, 0));
             FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(w, Ui.dp(Dim.U3), Gravity.BOTTOM | Gravity.START);
-            tl.leftMargin = Ui.dp(Dim.U6);
-            tl.bottomMargin = Ui.dp(Dim.U5);
+            tl.leftMargin = Ui.dp(Dim.S1);
+            tl.bottomMargin = Ui.dp(Dim.S0);
             tb.addView(track, tl);
             View fill = new View(act);
             fill.setBackground(Ui.box(0xFFFFFFFF, Dim.R_BAR, 0, 0));
             FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(Math.max(Ui.dp(Dim.U3), Math.round(w * frac)), Ui.dp(Dim.U3), Gravity.BOTTOM | Gravity.START);
-            fl.leftMargin = Ui.dp(Dim.U6);
-            fl.bottomMargin = Ui.dp(Dim.U5);
+            fl.leftMargin = Ui.dp(Dim.S1);
+            fl.bottomMargin = Ui.dp(Dim.S0);
             tb.addView(fill, fl);
         } else if (e.isPlayed) {
             tb.addView(Cards.seen(act));
@@ -1261,11 +1261,11 @@ final class DetailView extends Screen implements Zoner.Host {
             p.setEllipsize(TextUtils.TruncateAt.END);
             p.setLineSpacing(0, 1.4f);
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -2);
-            pl.topMargin = Ui.dp(Dim.U3);
+            pl.topMargin = Ui.dp(Dim.S0);
             col.addView(p, pl);
         }
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
-        cl.leftMargin = Ui.dp(Dim.U14);
+        cl.leftMargin = Ui.dp(Dim.S1H);
         row.addView(col, cl);
         row.setFocusable(true);
         row.setClickable(true);

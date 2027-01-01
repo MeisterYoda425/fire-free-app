@@ -33,7 +33,7 @@ final class PhoneJourney {
     static View card(PhoneActivity a) {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        row.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xFF0B2E33, 0xFF161616});
         g.setCornerRadius(Ui.dp(P.R_PANEL));
         g.setStroke(Math.max(1, Ui.dp(1) / 2), 0xFF2A2A2C);
@@ -41,14 +41,14 @@ final class PhoneJourney {
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(0, Ui.dp(P.S2), 0, Ui.dp(P.S2));
-        TextView k = Ui.text(a, "KLANG-REISE", 11, TEAL, Ui.BOLD);
+        TextView k = Ui.text(a, "KLANG-REISE", P.T_TAB, TEAL, Ui.BOLD);
         k.setLetterSpacing(.2f);
         tx.addView(k, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Ui.dp(4);
-        tx.addView(Ui.text(a, "Musik nach Stimmung", P.T_BODY + 2, Ui.TEXT, Ui.BOLD), tl);
+        tl.topMargin = Ui.dp(Dim.S0);
+        tx.addView(Ui.text(a, "Musik nach Stimmung", P.T_LEAD, Ui.TEXT, Ui.BOLD), tl);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-        sl.topMargin = Ui.dp(2);
+        sl.topMargin = Ui.dp(Dim.NUDGE);
         tx.addView(Ui.text(a, "Stimmung, Energie, Zeitraum und Länge wählen", P.T_META, Ui.TEXT2, Ui.REGULAR), sl);
         row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(Ui.text(a, "›", 30, Ui.TEXT2, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
@@ -61,7 +61,7 @@ final class PhoneJourney {
     private void show() {
         LinearLayout body = new LinearLayout(a);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Ui.dp(P.EDGE), Ui.dp(4), Ui.dp(P.EDGE), Ui.dp(12));
+        body.setPadding(Ui.dp(P.EDGE), Ui.dp(Dim.S0), Ui.dp(P.EDGE), Ui.dp(P.GAP));
         final List<View> parts = new ArrayList<>();
 
         // mood: two rows of three, one chosen
@@ -112,12 +112,12 @@ final class PhoneJourney {
         }
         parts.add(section("LÄNGE", pillRows(lens, 3)));
 
-        TextView go = Ui.text(a, "Reise starten", 15, 0xFF000000, Ui.BOLD);
+        TextView go = Ui.text(a, "Reise starten", P.T_LEAD, 0xFF000000, Ui.BOLD);
         go.setGravity(Gravity.CENTER);
         go.setBackground(Ui.box(0xFFFFFFFF, 25, 0, 0));
         PhoneNowPlaying.tap(go, () -> start(sb.getProgress()));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, Ui.dp(50));
-        gl.topMargin = Ui.dp(24);
+        gl.topMargin = Ui.dp(P.S3);
         parts.add(go);
 
         for (View v : parts) body.addView(v, v == go ? gl : new LinearLayout.LayoutParams(-1, -2));
@@ -134,11 +134,11 @@ final class PhoneJourney {
     private View section(String label, View content) {
         LinearLayout s = new LinearLayout(a);
         s.setOrientation(LinearLayout.VERTICAL);
-        TextView k = Ui.text(a, label, 11, Ui.INK3, Ui.BOLD);
+        TextView k = Ui.text(a, label, P.T_TAB, Ui.INK3, Ui.BOLD);
         k.setLetterSpacing(.12f);
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
-        kl.topMargin = Ui.dp(16);
-        kl.bottomMargin = Ui.dp(8);
+        kl.topMargin = Ui.dp(P.S2);
+        kl.bottomMargin = Ui.dp(P.S1);
         s.addView(k, kl);
         s.addView(content, new LinearLayout.LayoutParams(-1, -2));
         return s;
@@ -152,11 +152,11 @@ final class PhoneJourney {
             LinearLayout r = new LinearLayout(a);
             for (int j = 0; j < per; j++) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f);
-                if (j < per - 1) lp.rightMargin = Ui.dp(8);
+                if (j < per - 1) lp.rightMargin = Ui.dp(P.S1);
                 r.addView(i + j < pills.length ? pills[i + j] : new View(a), lp);
             }
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
-            if (i > 0) rl.topMargin = Ui.dp(8);
+            if (i > 0) rl.topMargin = Ui.dp(P.S1);
             col.addView(r, rl);
         }
         return col;

@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
  * ExoPlayer -> MediaPlayer (own PlaybackInfo, old profile) -> server HLS transcode (once). Reports start / progress / stop to the server.
  */
 public final class PlayerActivity extends Activity implements PlayerOsd.Host {
-    static final String EXTRA_ID = "id", EXTRA_START = "startTicks", EXTRA_ASK = "askResume";
+    static final String EXTRA_ID = "id", EXTRA_START = "startTicks", EXTRA_ASK = "askResume", EXTRA_BACK = "backToLauncher";
     static int testQuality; // set by MainActivity `--ei quality 2` (forces a transcode for the resume test); 0 = normal
     static final String TAG = "ffplay";
     static final int PREPARE_MS = 60_000, RENDER_MS = 15_000, REPORT_MS = 10_000, SEEK_DELAY_MS = 350;
@@ -103,12 +103,23 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
      * ask = true: a start that was not an explicit "Fortsetzen" (poster tap, grid, hero): with a saved position the player first
      * offers "Fortsetzen bei 12:34 / Von vorn". The "Fortsetzen" buttons and the continue-watching rows keep play(c, id, ticks).
      */
-    static void play(Context c, String itemId, long startTicks, boolean ask) {
+    static void play(Context c, String itemId, long startTicks, boolean ask) { play(c, itemId, startTicks, ask, false); }
+
+    /** back = true: the launcher started it, BACK (and the end of the last episode) lead there. */
+    static void play(Context c, String itemId, long startTicks, boolean ask, boolean back) {
         long now = SystemClock.elapsedRealtime();
         if (now - lastStart < 1500) return; // double tap / OK pressed twice: one player, not two
         lastStart = now;
         queue = java.util.Collections.emptyList();
-        c.startActivity(new Intent(c, PlayerActivity.class).putExtra(EXTRA_ID, itemId).putExtra(EXTRA_START, startTicks).putExtra(EXTRA_ASK, ask));
+        Runnable go = () -> c.startActivity(new Intent(c, PlayerActivity.class).putExtra(EXTRA_ID, itemId).putExtra(EXTRA_START, startTicks).putExtra(EXTRA_ASK, ask).putExtra(EXTRA_BACK, back));
+        View dots = Play.cover(c);
+        if (dots == null) go.run(); else dots.postOnAnimation(() -> dots.postOnAnimation(go)); // one frame with the dots before this page is built
+    }
+
+    /** Where the time from the press to the picture goes: "adb logcat -s ffplay". */
+    private static void mark(String step) {
+        long ms = SystemClock.elapsedRealtime() - lastStart;
+        if (ms < 60_000) Log.i(TAG, "start: " + step + " after " + ms + " ms");
     }
 
     private final Handler ui = new Handler();
@@ -129,7 +140,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private boolean exoFailed, usingExo; // Exo failed before the first picture for this item: MediaPlayer from here on
     private View veil;
     private boolean buffering, startedSmooth;
-    private boolean surfaceReady, prepared, rendered, paused, left, errored, ended, startAfterSeek, startedReported, sessionOpen, directBroken, directWorked, burnedSub;
+    private boolean surfaceReady, prepared, rendered, paused, left, errored, ended, startAfterSeek, startedReported, sessionOpen, directBroken, directWorked;
     private Runnable whenSurface;
     private String itemId;
     private Playback.Info info;
@@ -171,10 +182,14 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private float speed = 1f;
     private android.media.AudioManager audioMgr;
     private final android.media.AudioManager.OnAudioFocusChangeListener focusL = change -> {
-        if (change == android.media.AudioManager.AUDIOFOCUS_LOSS || change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { if (!paused && prepared) { playPause(); cut(); lostByFocus = change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT; } }
-        else if (change == android.media.AudioManager.AUDIOFOCUS_GAIN && PlayerActivity.this.lostByFocus) { PlayerActivity.this.lostByFocus = false; if (paused && prepared && !left) playPause(); } // a call / short sound is over (TV-61)
+        if (change == android.media.AudioManager.AUDIOFOCUS_LOSS || change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            if (!paused && prepared) { playPause(); cut(); lostByFocus = change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT; }
+            else if (!prepared && !PlayerActivity.this.hold && !left && change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) PlayerActivity.this.hold = PlayerActivity.this.lostByFocus = true; // a call while the film loads
+        }
+        else if (change == android.media.AudioManager.AUDIOFOCUS_GAIN && PlayerActivity.this.lostByFocus) { PlayerActivity.this.lostByFocus = false; if (!prepared) PlayerActivity.this.hold = false; else if (paused && !left && PlayerActivity.this.visible) playPause(); } // never in the background; a call / short sound is over (TV-61)
     };
-    private boolean lostByFocus;
+    private boolean lostByFocus, visible;
+    private boolean hold; // the film was paused when it had to be opened again: it comes back paused
     private long cutAt, cutSeen; // another app paused the film (0 = the user did, or it plays); back in front since
 
     private void cut() { if (paused) { cutAt = SystemClock.elapsedRealtime(); cutSeen = 0; } }
@@ -218,10 +233,20 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private long askTicks;
     private float bufferedF;
 
+    private Integer lateAudio, lateSub; // tracks the remote chose while the film was (re)connecting: applied with the first picture
+
+    /** One after the other: if the first one has to open the film again, the second waits for that. */
+    private void applyLate() {
+        Integer a = lateAudio, s = lateSub;
+        lateAudio = lateSub = null;
+        if (a != null) remote.audio(a);
+        if (s != null) remote.subtitle(s);
+    }
+
     /** Commands of the remote (Jellyfin session API, see Remote): forwarded to the methods the OSD uses. Main thread. */
     private final Remote.Target remote = new Remote.Target() {
-        @Override void pause() { if (!paused) playPause(); }
-        @Override void unpause() { if (paused) playPause(); }
+        @Override void pause() { if (!paused && !hold) playPause(); }
+        @Override void unpause() { if (paused || hold) playPause(); }
         @Override void toggle() { playPause(); }
         @Override void seekTo(long ms) { if (!left) PlayerActivity.this.seekTo(Math.max(0, Math.min(ms, Math.max(0, durMs() - 1000)))); }
         @Override void seekBy(long ms) { PlayerActivity.this.seekBy(ms); }
@@ -229,10 +254,11 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         @Override void next() { userNext(); }
         @Override void prev() { previous(); }
         @Override void audio(int idx) {
-            if (plan != null) for (Playback.Stream s : plan.audio) if (s.index == idx) { selectAudio(s); return; }
+            if (plan == null || !prepared) { lateAudio = idx; return; }
+            for (Playback.Stream s : plan.audio) if (s.index == idx) { selectAudio(s); return; }
         }
         @Override void subtitle(int idx) {
-            if (plan == null) return;
+            if (plan == null || !prepared) { lateSub = idx; return; }
             if (idx < 0) { selectSubtitle(null); return; }
             for (Playback.Stream s : plan.subs) if (s.index == idx) { selectSubtitle(s); return; }
         }
@@ -270,7 +296,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         try { audioMgr.requestAudioFocus(focusL, android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.AUDIOFOCUS_GAIN); } catch (Exception ignored) {}
         itemId = getIntent().getStringExtra(EXTRA_ID);
         long startTicks = getIntent().getLongExtra(EXTRA_START, 0);
-        quality = testQuality;
+        quality = testQuality > 1 ? 720 : testQuality;
         if (quality == 0) { // app setting "Qualität": 1 = Original, a height (1080/720/...) = bit-rate cap for "Automatisch"
             long pq = prefNum("pref_quality", 0);
             if (pq == 1) quality = 1; else if (pq > 1) prefCap = PlayerLogic.bitrateForHeight((int) pq);
@@ -292,6 +318,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         live = this;
         Remote.setVideo(remote);
         Remote.hold(this, jf);
+        mark("page");
         Log.i(TAG, "open " + itemId + " at " + startTicks / 10_000_000L + " s");
 
         root = new FrameLayout(this);
@@ -376,8 +403,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         status.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams lst = new FrameLayout.LayoutParams(Ui.dp(700), -2, Gravity.CENTER);
         veil = new View(this); // black loading screen: better than a frozen first frame while the stream still buffers
-        veil.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                new android.graphics.drawable.ColorDrawable(0xFF000000), new Spinner(this, 2f)}));
+        veil.setBackground(Spinner.onBlack(this));
         root.addView(veil, new FrameLayout.LayoutParams(-1, -1));
         infoView = Ui.text(this, "", Dim.T_CAPTION, 0xFFFFFFFF, Ui.MEDIUM);
         infoView.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -403,6 +429,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (getIntent().getBooleanExtra(EXTRA_ASK, false) && PlayerLogic.askResume(startTicks / PlayerLogic.TICKS_PER_MS, 0)) askResume(startTicks);
         else load(startTicks);
         ui.postDelayed(tick, 250);
+        mark("page built");
+        root.post(() -> mark("page shown"));
     }
 
     // ---- touch (phone only; every entry point is behind `touch`)
@@ -486,7 +514,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     /** One tap: closes a menu, else shows / hides the OSD. */
     private void tap() {
-        if (errored) { leave(); return; }
+        if (errored) return; // its buttons decide
         if (sleeping) { wake(); return; }
         if (askView != null) return;
         if (episodesOpen()) episodes.close();
@@ -738,11 +766,12 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void load(long startTicks) {
         final int g = ++gen;
         final String id = itemId;
+        if (startTicks > 0) lastPosMs = startTicks / PlayerLogic.TICKS_PER_MS; // "Erneut versuchen" goes there even if the server never answered
         buffering = false; startedSmooth = false;
         status(""); // the veil's dots show the loading
         loading(true);
         opts.allowDirect = !directBroken && quality < 2;
-        opts.maxBitrate = quality == 0 ? 80_000_000L : quality == 1 ? 400_000_000L : PlayerLogic.bitrateForHeight(qualityHeight(quality));
+        opts.maxBitrate = quality == 0 ? 80_000_000L : quality == 1 ? 400_000_000L : PlayerLogic.bitrateForHeight(quality);
         final Playback.Opts o = new Playback.Opts();
         o.allowDirect = opts.allowDirect; o.maxBitrate = opts.maxBitrate; o.subtitleIndex = opts.subtitleIndex;
         // audio: a server-side choice (opts.audioIndex) wins; a choice made inside the player (audioSel) is kept on a reopen without blocking direct play
@@ -781,7 +810,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 if (ask != null) i = ask.get();
                 if (i != null && i.blocked) { ui.post(() -> { if (g == gen && !left) error("Dieser Titel ist für dieses Profil gesperrt."); }); return; }
                 if (noPlan != null) throw noPlan;
-                int[] pick = needInfo ? seriesDefaults(i, audioLang, subMode, subLang, o) : null;
+                int[] pick = needInfo ? seriesDefaults(id, i, audioLang, subMode, subLang, o) : null;
                 if (pick != null && !(ready != null && p == ready.plan && java.util.Arrays.equals(pick, ready.pick)) && !planFits(p, pick)) p = pb.open(id, startTicks, o); // the default tracks need another plan
                 begin(g, id, needInfo ? i : null, pick, p, startTicks);
             } catch (Exception e) {
@@ -837,8 +866,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             li.episode = de != null && de.isEpisode();
             li.seriesId = de != null ? de.seriesId : null;
             li.subs.addAll(p.subs);
-            pick = seriesDefaults(li, audioLang, subMode, subLang, new Playback.Opts());
-            localAudioLang = seriesAudioLang(li, audioLang);
+            pick = seriesDefaults(id, li, audioLang, subMode, subLang, new Playback.Opts());
+            localAudioLang = seriesAudioLang(id, li, audioLang);
         }
         final int[] lpick = pick;
         Log.i(TAG, "offline: local file" + (subs.isEmpty() ? "" : ", " + subs.size() + " subtitle files"));
@@ -885,16 +914,17 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         }, delays[0]);
     }
 
-    private String seriesAudioLang(Playback.Info i, String audioLang) {
-        String sa = i != null && i.episode && i.seriesId != null ? String.valueOf(jf.prefs.getString("series_audio_" + i.seriesId, "")) : "";
+    /** Tracks picked by hand are kept for the whole series, else for the title itself. */
+    private static String trackKey(String id, Playback.Info i) { return i != null && i.episode && i.seriesId != null ? i.seriesId : id; }
+
+    private String seriesAudioLang(String id, Playback.Info i, String audioLang) {
+        String sa = String.valueOf(jf.prefs.getString("series_audio_" + trackKey(id, i), ""));
         return sa.isEmpty() ? audioLang : sa;
     }
 
-    /** Per series: the tracks picked by hand in an earlier episode beat the general settings. */
-    private int[] seriesDefaults(Playback.Info i, String audioLang, String subMode, String subLang, Playback.Opts o) {
-        String ss = i != null && i.episode && i.seriesId != null ? String.valueOf(jf.prefs.getString("series_sub_" + i.seriesId, "")) : "";
-        return defaults(i, seriesAudioLang(i, audioLang), ss.isEmpty() ? subMode : ss.equals("off") ? "off" : "always",
-                ss.isEmpty() || ss.equals("off") ? subLang : ss, o);
+    /** The tracks picked by hand (earlier episode, same film before) beat the general settings. */
+    private int[] seriesDefaults(String id, Playback.Info i, String audioLang, String subMode, String subLang, Playback.Opts o) {
+        return defaults(id, i, seriesAudioLang(id, i, audioLang), subMode, subLang, o);
     }
 
     private String localAudioLang; // set for a downloaded file: preferred audio language, applied in prepared()
@@ -943,17 +973,20 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     /** Worker thread: default audio / subtitle track from the settings, written into `o`. Returns {audio, subtitle, burnt} (-1 = untouched). */
-    private int[] defaults(Playback.Info i, String audioLang, String subMode, String subLang, Playback.Opts o) {
+    private int[] defaults(String id, Playback.Info i, String audioLang, String subMode, String subLang, Playback.Opts o) {
         int[] r = {-1, -1, 0};
         if (i == null) return r;
         List<String> al = new ArrayList<>();
-        for (Playback.Stream s : i.audio) al.add(s.lang);
-        int a = PlayerLogic.firstInLang(al, audioLang);
+        List<Integer> an = new ArrayList<>(), sn = new ArrayList<>();
+        for (Playback.Stream s : i.audio) { al.add(s.lang); an.add(s.index); }
+        int a = PlayerLogic.ownTrack(jf.prefs.getString("track_audio_" + id, ""), an, al);
+        if (a < 0) a = PlayerLogic.firstInLang(al, audioLang);
         if (a >= 0 && o.audioIndex < 0) { r[0] = i.audio.get(a).index; o.audioIndex = r[0]; o.audioKeepsDirect = true; }
         List<String> sl = new ArrayList<>();
         List<Boolean> fo = new ArrayList<>(), tx = new ArrayList<>();
-        for (Playback.Stream s : i.subs) { sl.add(s.lang); fo.add(s.forced); tx.add(s.text); }
-        int si = PlayerLogic.pickSubtitle(sl, fo, tx, subMode, subLang != null && !subLang.isEmpty() ? subLang : audioLang);
+        for (Playback.Stream s : i.subs) { sl.add(s.lang); fo.add(s.forced); tx.add(s.text); sn.add(s.index); }
+        int si = PlayerLogic.keptSub(jf.prefs.getString("track_sub_" + id, ""), jf.prefs.getString("series_sub_" + trackKey(id, i), ""), sn, sl, fo, tx);
+        if (si == -2) si = PlayerLogic.pickSubtitle(sl, fo, tx, subMode, subLang != null && !subLang.isEmpty() ? subLang : audioLang);
         if (si >= 0) {
             Playback.Stream s = i.subs.get(si);
             r[1] = s.index;
@@ -968,8 +1001,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (r[1] >= 0) {
             stopTranslating();
             subSel = r[1];
-            burnedSub = r[2] == 1;
-            if (burnedSub) opts.subtitleIndex = r[1];
+            opts.subtitleIndex = r[2] == 1 ? r[1] : -1;
         }
     }
 
@@ -1017,10 +1049,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 ui.post(() -> { if (!left && id.equals(itemId)) showRecap(o); });
         });
         if (i.episode && i.seriesId != null) {
-            bg(() -> {
-                Jf.Item n = pb.nextEpisode(i.seriesId, id);
-                ui.post(() -> { if (id.equals(itemId)) { next = n; osd.setNext(n != null); } });
-            });
+            findNext(i.seriesId, id);
         } else {
             next = queued(1);
             osd.setNext(next != null);
@@ -1036,16 +1065,37 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         }
     }
 
+    /** The following episode; without a connection it is asked for again, or the series would end here. */
+    private void findNext(String series, String id) {
+        bg(() -> {
+            try {
+                Jf.Item n = pb.nextEpisode(series, id);
+                ui.post(() -> { if (!left && id.equals(itemId)) { next = n; osd.setNext(n != null); } });
+            } catch (Exception e) {
+                Log.w(TAG, "next episode: " + e.getMessage());
+                if (PlayerLogic.retryable(e.getMessage())) ui.postDelayed(() -> { if (!left && id.equals(itemId)) findNext(series, id); }, 20_000);
+            }
+        });
+    }
+
     /** Small network jobs on the setup thread (nothing starts after leave()). */
     private void bg(Runnable r) {
         try { side.execute(r); } catch (RejectedExecutionException ignored) {}
     }
 
     private void begin(Playback.Plan p, long startTicks) {
+        mark("plan");
         plan = p;
         sessionOpen = true;
+        if (p.burnt != opts.subtitleIndex) { // the server decided otherwise: the menu shows what really runs
+            Log.w(TAG, "subtitles: asked for " + opts.subtitleIndex + ", the picture carries " + p.burnt);
+            if (opts.subtitleIndex >= 0) flash("Untertitel konnten nicht geladen werden");
+            stopTranslating();
+            cues = null;
+            subSel = opts.subtitleIndex = p.burnt;
+        }
         if (knownSubs != null) { // a subtitle was just downloaded: switch to the track that is new
-            for (Playback.Stream s : p.subs) if (!knownSubs.contains(s.index) && s.text) { stopTranslating(); subSel = s.index; burnedSub = false; cues = null; break; }
+            for (Playback.Stream s : p.subs) if (!knownSubs.contains(s.index) && s.text) { stopTranslating(); subSel = s.index; cues = null; rememberTrack("sub", s); break; }
             knownSubs = null;
         }
         baseMs = p.baseTicks / PlayerLogic.TICKS_PER_MS;
@@ -1061,7 +1111,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         try {
             final boolean exo = usingExo = PlayerLogic.useExo(p.local, exoFailed);
             final VideoEngine.Cb cb = new VideoEngine.Cb() {
-                @Override public void prepared() { if (!left) PlayerActivity.this.prepared(p, startMs); }
+                @Override public void prepared() { mark("ready"); if (!left) PlayerActivity.this.prepared(p, startMs); }
                 @Override public void seekDone() { if (left) return; if (startAfterSeek) { startAfterSeek = false; startNow(); if (pausePending) { pausePending = false; playPause(); } } }
                 @Override public void size(int w, int hh) { videoW = w; videoH = hh; fit(); updatePip(); }
                 @Override public void buffering(boolean on) {
@@ -1072,6 +1122,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 @Override public void firstFrame() {
                     if (left) return;
                     ui.removeCallbacks(renderDog);
+                    if (!rendered) mark("picture");
                     rendered = true;
                     everPlayed = true;
                     if (plan != null && plan.direct) directWorked = true;
@@ -1082,9 +1133,11 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                         final Playback.Plan pl = plan;
                         final String id = itemId;
                         final long pos = posMs() * PlayerLogic.TICKS_PER_MS;
-                        final int a = audioSel >= 0 ? audioSel : pl.defaultAudio, s = subSel >= 10_000 ? -1 : subSel;
+                        final int a = audioSel >= 0 ? audioSel : pl.defaultAudio, s = PlayerLogic.reportSub(subSel);
                         if (reportable(pl)) try { io.execute(() -> pb.started(id, pl, pos, a, s)); } catch (RejectedExecutionException ignored) {}
                     }
+                    if (hold) { hold = false; boolean call = lostByFocus; if (!paused) playPause(); lostByFocus = call; }
+                    if (lateAudio != null || lateSub != null) { final int g = gen; ui.post(() -> { if (g == gen && !left) applyLate(); }); }
                 }
                 @Override public void ended() {
                     if (left) return;
@@ -1100,6 +1153,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             };
             bufferedF = 0;
             Log.i(TAG, "engine " + (exo ? "exoplayer" : "mediaplayer"));
+            TrailerBg.awaitGone();
             VideoEngine e = exo ? new VideoEngine.Exo(this, jf.auth(), p, startMs - baseMs > 3000 ? startMs - baseMs : 0, audioSel >= 0 ? audioSel : p.defaultAudio, surface.getHolder(), cb) : new VideoEngine.Mp(this, p, jf.auth(), surface.getHolder(), cb);
             eng = e;
             attachNight(e);
@@ -1158,7 +1212,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             Log.i(TAG, "resume by seek" + (p.direct ? " (direct)" : " (hls, stream base " + baseMs / 1000 + " s)"));
             m.seekTo(into);
         } else startNow();
-        if (subSel >= 0 && !burnedSub && cues == null) { if (xlate) translate(); else fetchSubtitle(subSel); }
+        if (subSel >= 0 && opts.subtitleIndex < 0 && cues == null) { if (xlate) translate(); else fetchSubtitle(subSel); }
     }
 
     /** True if a track other than `index` carries the file's default flag. */
@@ -1174,6 +1228,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             m.start();
             if (speed != 1f) applySpeed();
         } catch (Exception e) { fail("Player lässt sich nicht starten"); return; }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // a pause before had taken it away
         stallPos = -1;
         osd.setPlaying(true);
     }
@@ -1205,6 +1260,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     /** Reconnect with growing pauses (about a minute in all), same mode as before, from `atMs`; then the error message. */
     private void recover(String why, long atMs) {
+        hold |= paused;
         if (failAt >= 0 && Math.abs(atMs - failAt) > 30_000) retry = 0; // it really got further than last time: a new budget
         failAt = atMs;
         int d = PlayerLogic.retryDelayMs(retry);
@@ -1237,13 +1293,36 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         nextCard.setVisibility(View.GONE);
         skipBtn.setVisibility(View.GONE);
         updatePip();
-        status("Wiedergabe nicht möglich: " + why + (touch ? "" : "\nOK = erneut versuchen"));
+        status("Wiedergabe nicht möglich: " + why);
         status.setVisibility(View.VISIBLE);
-        ui.postDelayed(errLeave, 6000);
+        if (askView != null) root.removeView(askView);
+        FrameLayout.LayoutParams lp = askBox(LinearLayout.HORIZONTAL, 164, "Erneut versuchen", "Zurück");
+        lp.topMargin = Ui.dp(80); // under the message
+        root.addView(askView, lp);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // nobody there: the screen may go off
+        ui.postDelayed(errLeave, 60_000);
+    }
+
+    private void closeError() {
+        if (!errored) return;
+        errored = false;
+        ui.removeCallbacks(errLeave);
+        if (askView != null) root.removeView(askView);
+        askView = null;
+    }
+
+    /** From the error screen: the same title again from the last position. */
+    private void again() {
+        closeError();
+        hold = paused = false;
+        flash("Neuer Versuch \u2026");
+        plan = null;
+        load(lastPosMs * PlayerLogic.TICKS_PER_MS);
     }
 
     /** New PlaybackInfo (audio, quality, burnt-in subtitles, direct -> transcode) from the current position. */
     private void reopen(long posMs) {
+        hold |= paused;
         stopReport();
         release();
         plan = null;
@@ -1312,7 +1391,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         final long pos = posMs() * PlayerLogic.TICKS_PER_MS;
         Log.i(TAG, "report " + event + " at " + pos / PlayerLogic.TICKS_PER_MS / 1000 + " s");
         final boolean ps = paused;
-        final int a = audioSel >= 0 ? audioSel : pl.defaultAudio, s = subSel >= 10_000 ? -1 : subSel;
+        final int a = audioSel >= 0 ? audioSel : pl.defaultAudio, s = PlayerLogic.reportSub(subSel);
         final long run = pl.runTicks;
         try { io.execute(() -> reported(pb.progress(id, pl, pos, ps, event, a, s), id, pos, run)); } catch (RejectedExecutionException ignored) {}
     }
@@ -1341,6 +1420,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (left) return;
         stopReport();
         shutdown();
+        if (visible && getIntent().getBooleanExtra(EXTRA_BACK, false)) moveTaskToBack(true); // started by the launcher: back to its card, the player's pages stay as they were
         finish();
     }
 
@@ -1374,6 +1454,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
 
     @Override protected void onStart() {
         super.onStart();
+        visible = true;
         ui.removeCallbacks(stopLeave); // back in front: the film waits paused where it was
     }
 
@@ -1383,6 +1464,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
      */
     @Override protected void onStop() {
         super.onStop();
+        visible = false;
         if (isFinishing() || left || !prepared || errored || ended) { leave(); return; }
         if (!paused) { playPause(); cut(); }
         ui.removeCallbacks(stopLeave);
@@ -1680,6 +1762,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     /** Everything that belongs to one item goes; then `id` loads from startTicks. */
     private void reset(String id, long startTicks) {
         autoSkipped = 0;
+        hold = paused = false; // another title starts playing
+        lateAudio = lateSub = null;
+        closeError();
+        hidePauseScreen();
         itemId = id;
         if (episodes != null) { final View ev = episodes.view; ui.postDelayed(() -> root.removeView(ev), 300); episodes = null; } // the next item builds its own sheet
         if (trick != null) { trick.close(); trick = null; }
@@ -1689,7 +1775,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         osd.setNext(false);
         stopTranslating();
         if (askDialog != null) askDialog.dismiss();
-        subSel = -1; audioSel = -1; burnedSub = false;
+        subSel = -1; audioSel = -1;
         opts.audioIndex = -1; opts.subtitleIndex = -1;
         directBroken = false; directWorked = false; exoFailed = false; everPlayed = false; retry = 0; failAt = -1; earlyAt = -1; baseMs = 0; lastPosMs = 0; pendingMs = -1; subOffset = 0;
         segs = null; outroMs = -1; skipIdx = -1; nextDismissed = false; lastCount = -1;
@@ -1781,7 +1867,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             Playback.Info i = pb.info(a.id);
             if (i.blocked) return null;
             if (auto) o.maxBitrate = Math.min(o.maxBitrate, Line.limit(this, jf, !touch, 1500));
-            a.pick = seriesDefaults(i, prefStr("pref_audio_lang"), subsMode(prefStr("pref_subs")), prefStr("pref_sub_lang"), o);
+            a.pick = seriesDefaults(a.id, i, prefStr("pref_audio_lang"), subsMode(prefStr("pref_subs")), prefStr("pref_sub_lang"), o);
             Playback.Plan p = pb.open(a.id, 0, o);
             if (p.direct) a.plan = p;
             a.info = i;
@@ -1821,8 +1907,9 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     // ---- controls (PlayerOsd.Host)
     @Override public void playPause() {
         cutAt = 0;
+        lostByFocus = false; // the user decides now, not the end of a call
         VideoEngine m = eng;
-        if (m == null || !prepared) return;
+        if (m == null || !prepared) { if (everPlayed && !errored) { hold = !hold; paused = false; flash(hold ? "Bleibt in Pause" : "Spielt gleich weiter"); } return; } // while it reconnects
         if (startAfterSeek) { pausePending = !pausePending; return; } // resume seek still running: apply the wish afterwards (TV-65)
         try {
             if (paused) {
@@ -1860,6 +1947,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void seekTo(long t) {
         VideoEngine m = eng;
         if (m == null || !prepared) return;
+        if (outroMs > 0 && autoCard()) nextDismissed = PlayerLogic.pastCredits(t, outroMs);
         if (plan != null && !plan.direct && t < baseMs) { reopen(t); return; } // before the point where this transcode starts
         try { m.seekTo(Math.max(0, t - baseMs)); } catch (IllegalStateException e) { return; }
         lastPosMs = t;
@@ -2001,12 +2089,13 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
             if (plan.local) rows.add(PlayerOsd.Row.item("Heruntergeladene Datei", null, true, null));
             rows.add(PlayerOsd.Row.item("Automatisch", null, quality == 0 && !plan.local, () -> selectQuality(0)));
             rows.add(PlayerOsd.Row.item((plan.sourceHeight > 0 ? plan.sourceHeight + "p · " : "") + "Original", null, quality == 1, () -> selectQuality(1)));
-            int[] hs = PlayerLogic.qualityHeights(plan.sourceHeight > 0 ? plan.sourceHeight : 1080);
-            for (int i = 0; i < hs.length; i++) {
-                final int q = 2 + i;
-                rows.add(PlayerOsd.Row.item(hs[i] + "p", null, quality == q, () -> selectQuality(q)));
+            int[] hs = PlayerLogic.qualityHeights(plan.sourceHeight > 0 ? plan.sourceHeight : 1080, quality);
+            sel = quality > 1 ? 0 : quality;
+            for (int h : hs) {
+                if (h == quality) sel = rows.size() - (plan.local ? 1 : 0);
+                rows.add(PlayerOsd.Row.item(h + "p", null, quality == h, () -> selectQuality(h)));
             }
-            sel = Math.min(quality + (plan.local ? 1 : 0), rows.size() - 1);
+            if (plan.local) sel++;
         }
         osd.openPanel(kind, head, rows, sel);
     }
@@ -2124,10 +2213,10 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void moreMenu() {
         List<PlayerOsd.Row> rows = new ArrayList<>();
         rows.add(sub("Kapitel und Szenen", info.chapters.isEmpty() ? null : String.valueOf(info.chapters.size()), () -> menu(PlayerOsd.CHAPTERS)));
-        String q = plan.local ? "Offline" : quality == 0 ? "Automatisch" : quality == 1 ? "Original" : qualityHeight(quality) + "p";
+        String q = plan.local ? "Offline" : quality == 0 ? "Automatisch" : quality == 1 ? "Original" : quality + "p";
         rows.add(sub("Qualität", q, () -> menu(PlayerOsd.QUALITY)));
         rows.add(sub("Einschlaftimer", sleepLabel(), () -> menu(PlayerOsd.SLEEP)));
-        if (HomeNet.on) rows.add(PlayerOsd.Row.item("Zuhause", null, false, () -> { osd.closePanel(); HomeSheet.open(this, jf, touch); }));
+        if (HomeNet.on) rows.add(PlayerOsd.Row.item("Zuhause", null, false, () -> { osd.closePanel(); HomePage.film(this, jf, touch); }));
         rows.add(PlayerOsd.Row.item("Stream-Info", infoOn ? "An" : "Aus", infoOn, this::toggleInfo));
         rows.add(PlayerOsd.Row.item("Bildformat", fill ? "Füllen" : "Einpassen", false, this::toggleFill));
         rows.add(sub("Lautstärke", null, () -> menu(PlayerOsd.VOLUME)));
@@ -2307,24 +2396,30 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         veil.setVisibility(View.VISIBLE);
         veil.setAlpha(1f);
         status.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = askBox(LinearLayout.VERTICAL, 280, "Fortsetzen bei " + PlayerLogic.fmt(ticks / PlayerLogic.TICKS_PER_MS), "Von vorn");
+        root.addView(askView, lp);
+    }
+
+    /** Two buttons in the middle, the first one selected (resume prompt, error screen); answerAsk takes the answer. */
+    private FrameLayout.LayoutParams askBox(int way, int width, String first, String second) {
         askView = new LinearLayout(this);
-        askView.setOrientation(LinearLayout.VERTICAL);
+        askView.setOrientation(way);
         askView.setGravity(Gravity.CENTER_HORIZONTAL);
         askBtn = new TextView[] {
-                Ui.text(this, "Fortsetzen bei " + PlayerLogic.fmt(ticks / PlayerLogic.TICKS_PER_MS), Dim.T_BODY + 1, 0xFF000000, Ui.BOLD),
-                Ui.text(this, "Von vorn", Dim.T_BODY + 1, 0xFFFFFFFF, Ui.BOLD)};
+                Ui.text(this, first, Dim.T_BODY + 1, 0xFF000000, Ui.BOLD),
+                Ui.text(this, second, Dim.T_BODY + 1, 0xFFFFFFFF, Ui.BOLD)};
         for (int i = 0; i < 2; i++) {
             TextView t = askBtn[i];
             t.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(280), Ui.dp(Dim.CTA));
-            if (i > 0) lp.topMargin = Ui.dp(Dim.S1H);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(width), Ui.dp(Dim.CTA));
+            if (i > 0) { if (way == LinearLayout.VERTICAL) lp.topMargin = Ui.dp(Dim.S1H); else lp.leftMargin = Ui.dp(Dim.S1H); }
             final int k = i;
             if (touch) t.setOnClickListener(v -> answerAsk(k));
             askView.addView(t, lp);
         }
         askSel = 0;
         paintAsk();
-        root.addView(askView, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        return new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
     }
 
     private void paintAsk() {
@@ -2336,7 +2431,8 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     private void answerAsk(int k) {
-        if (askView == null) return;
+        if (askView == null || left) return;
+        if (errored) { if (k == 0) again(); else leave(); return; }
         root.removeView(askView);
         askView = null;
         Log.i(TAG, "resume prompt: " + (k == 0 ? "resume" : "from the start"));
@@ -2344,7 +2440,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     private void askKey(int k) {
-        if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) { askSel = 1 - askSel; paintAsk(); }
+        if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || errored && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) { askSel = 1 - askSel; paintAsk(); }
         else if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) answerAsk(askSel);
         else if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) leave();
     }
@@ -2398,12 +2494,13 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     }
 
     private void downloadSub(String id, Playback.Remote r) {
+        if (plan == null) return;
         knownSubs = new java.util.HashSet<>();
         for (Playback.Stream s : plan.subs) knownSubs.add(s.index);
         bg(() -> {
             try {
                 pb.downloadSubtitle(id, r.id);
-                ui.post(() -> { if (!left && id.equals(itemId)) reopen(posMs()); }); // new PlaybackInfo lists the new track; begin() picks it
+                ui.post(() -> { if (!left && id.equals(itemId)) { opts.subtitleIndex = -1; reopen(posMs()); } }); // new PlaybackInfo lists the new track; begin() picks it
             } catch (Exception e) {
                 Log.w(TAG, "subtitle download: " + e.getMessage());
                 ui.post(() -> { knownSubs = null; flash("Untertitel konnten nicht geladen werden"); });
@@ -2411,58 +2508,68 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         });
     }
 
-    private int qualityHeight(int q) {
-        int[] hs = PlayerLogic.qualityHeights(plan != null && plan.sourceHeight > 0 ? plan.sourceHeight : 1080);
-        return q - 2 < hs.length && q >= 2 ? hs[q - 2] : 720;
-    }
-
+    /** 0 = automatic, 1 = original, else the height itself (it means the same for the next title, whatever its source is). */
     private void selectQuality(int q) {
         if (q == quality) return;
         quality = q;
+        if (q < 2 && plan != null) { // a track picked while the server converted would keep it converting: the player takes it over if it can decode it
+            String codec = null;
+            for (Playback.Stream s : plan.audio) if (s.index == audioSel) codec = s.codec;
+            if (pb.decodesAudio(codec)) opts.audioIndex = -1;
+        }
         Log.i(TAG, "quality option " + q);
         reopen(posMs());
     }
 
     private void selectAudio(Playback.Stream s) {
+        if (plan == null) return;
         int cur = audioSel >= 0 ? audioSel : plan.defaultAudio;
         if (s.index == cur) return;
         audioSel = s.index;
         // Direct play (and a local file) with a track the device decodes: a fresh player on the same file at the same position,
         // the track is selected before it starts (prepared()). Otherwise (HLS, or a codec the device cannot decode): a new
         // PlaybackInfo with AudioStreamIndex, the server converts that track. Either way the loading veil covers the switch.
-        boolean inPlayer = plan.direct && (plan.local || pb.decodesAudio(s.codec) && (eng != null && eng.isExo() || !DeviceProfile.amazon()));
-        rememberForSeries("series_audio_", s.lang);
+        boolean inPlayer = PlayerLogic.audioInPlayer(plan.direct, plan.local, pb.decodesAudio(s.codec), eng != null && eng.isExo(), DeviceProfile.amazon());
+        rememberTrack("audio", s);
         Log.i(TAG, "audio switch to " + s.index + " (" + s.codec + "): " + (inPlayer ? "restart, track picked in the player" : "new PlaybackInfo with the track"));
         opts.audioIndex = inPlayer ? -1 : s.index;
         reopen(posMs());
     }
 
-    /** Hand-picked track of an episode: the next episodes of this series start with the same language. */
-    private void rememberForSeries(String key, String lang) {
-        if (info == null || !info.episode || info.seriesId == null || lang == null || lang.isEmpty()) return;
-        jf.prefs.edit().putString(key + info.seriesId, lang).apply();
+    /** Hand-picked track (null = off): this title comes back with exactly it, the next episodes of the series with the same language. */
+    private void rememberTrack(String kind, Playback.Stream s) {
+        String all = PlayerLogic.keepSeries(s != null, s == null ? null : s.lang, kind.equals("sub") && s != null && s.forced), key = "series_" + kind + "_" + trackKey(itemId, info);
+        android.content.SharedPreferences.Editor e = jf.prefs.edit();
+        if (plan == null || !plan.local || kind.equals("sub")) e.putString("track_" + kind + "_" + itemId, PlayerLogic.keepOwn(s == null ? -1 : s.index, s == null ? null : s.lang)); // the audio numbers of a file are not the server's
+        if (all.isEmpty()) e.remove(key); else e.putString(key, all);
+        e.apply();
     }
 
     private void selectSubtitle(Playback.Stream s) {
+        rememberTrack("sub", s);
+        switchSubtitle(s, false);
+    }
+
+    /** The one place that changes the running subtitles; PlayerLogic.subStep decides. */
+    private void switchSubtitle(Playback.Stream s, boolean translated) {
         stopTranslating();
         cues = null;
         lastCue = -2;
         subText.setVisibility(View.GONE);
-        rememberForSeries("series_sub_", s == null ? "off" : s.lang);
-        if (s == null) {
-            subSel = -1;
-            if (burnedSub) { burnedSub = false; opts.subtitleIndex = -1; reopen(posMs()); }
-            return;
-        }
-        subSel = s.index;
-        if (s.text) {
-            if (burnedSub) { burnedSub = false; opts.subtitleIndex = -1; reopen(posMs()); return; } // cues load after the restart (prepared())
-            fetchSubtitle(s.index);
-        } else { // picture subtitles (PGS, DVD): the server burns them into the video
-            burnedSub = true;
-            opts.subtitleIndex = s.index;
-            reopen(posMs());
-        }
+        PlayerLogic.SubStep st = PlayerLogic.subStep(s == null ? -1 : s.index, s == null || s.text, opts.subtitleIndex);
+        subSel = st.sel;
+        xlate = translated;
+        opts.subtitleIndex = st.burn;
+        if (st.reopen) { reopen(posMs()); return; } // texts load after the restart (prepared())
+        if (st.fetch && plan != null) { if (xlate) translate(); else fetchSubtitle(subSel); }
+        sendProgress("SubtitleTrackChange"); // a remote shows the choice at once
+    }
+
+    /** The texts did not come: the menu must not claim a track that nobody sees. */
+    private void subtitleFailed() {
+        stopTranslating();
+        subSel = -1;
+        flash("Untertitel konnten nicht geladen werden");
     }
 
     // ---- "Deutsch (übersetzt)": subSel stays the source track (server reports), xlate marks the translation
@@ -2477,14 +2584,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
     private void selectTranslated(Playback.Stream s) {
         if (Lyrics.geminiKey(jf.prefs).isEmpty()) { flash("Gemini-Schlüssel in den Einstellungen eintragen"); return; }
         if (xlate && subSel == s.index && translator != null && translator.isAlive()) return; // after an abort, choosing it again retries
-        stopTranslating();
-        cues = null;
-        lastCue = -2;
-        subText.setVisibility(View.GONE);
-        subSel = s.index; // not remembered for the series: the next episode must not start in the source language
-        xlate = true;
-        if (burnedSub) { burnedSub = false; opts.subtitleIndex = -1; reopen(posMs()); return; } // starts after the restart (prepared())
-        translate();
+        switchSubtitle(s, true); // not remembered for the series: the next episode must not start in the source language
     }
 
     private void translate() {
@@ -2499,7 +2599,7 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
                 getCacheDir(), () -> lastPosMs - subOffset, new SubTranslate.Listener() {
             private void onUi(Thread job, Runnable r) { ui.post(() -> { if (!left && job == translator) r.run(); }); }
             @Override public void cues(List<PlayerLogic.Cue> c) { onUi(Thread.currentThread(), () -> { cues = c; lastCue = -2; }); }
-            @Override public void note(String text, boolean working) { onUi(Thread.currentThread(), () -> { flash(text); if (working) KiLight.beside(status, 28, LoopLogic.THINK, true); }); }
+            @Override public void note(String text, boolean working) { onUi(Thread.currentThread(), () -> { if (!working && cues == null) { subtitleFailed(); return; } flash(text); if (working) KiLight.beside(status, 28, LoopLogic.THINK, true); }); }
         });
         translator.start();
     }
@@ -2540,14 +2640,15 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         String path = null;
         for (Playback.Stream st : pl.subs) if (st.index == index) path = st.path;
         final String file = path;
-        bg(() -> {
+        Jf.beside(() -> { // not on `side`: a track that is still being extracted must not hold up the next choice
             try {
                 List<PlayerLogic.Cue> c = loadCues(id, pl, index, file);
                 ui.post(() -> { if (!left && subSel == index && !xlate && id.equals(itemId)) { cues = c; lastCue = -2; } });
             } catch (Exception e) {
                 Log.w(TAG, "subtitle: " + e.getMessage());
-                ui.post(() -> { if (!left && subSel == index && !xlate && id.equals(itemId)) flash("Untertitel konnten nicht geladen werden"); });
+                ui.post(() -> { if (!left && subSel == index && !xlate && id.equals(itemId) && cues == null) subtitleFailed(); });
             }
+            return null;
         });
     }
 
@@ -2676,18 +2777,11 @@ public final class PlayerActivity extends Activity implements PlayerOsd.Host {
         if (sleeping) { wake(); return true; } // any key brings the paused, dimmed player back
         if (errored || eng == null && !prepared && plan == null) {
             if (back) leave();
-            else if (ok && errored && !left) { // OK on the error screen: try again from the last position (TV-64)
-                ui.removeCallbacks(errLeave);
-                errored = false;
-                flash("Neuer Versuch \u2026");
-                plan = null;
-                load(lastPosMs * PlayerLogic.TICKS_PER_MS);
-            }
             return true;
         }
         switch (k) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY: if (paused) playPause(); return true;
-            case KeyEvent.KEYCODE_MEDIA_PAUSE: if (!paused) playPause(); return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: remote.unpause(); return true;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: remote.pause(); return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: playPause(); return true;
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: seekBy(jumpSec * 1000L); return true;
             case KeyEvent.KEYCODE_MEDIA_REWIND: seekBy(-jumpSec * 1000L); return true;

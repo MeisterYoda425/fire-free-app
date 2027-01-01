@@ -29,7 +29,7 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
     private final boolean tv;
     private final AudioPlayer ap;
     private final PodcastPlayer pp;
-    private final ScrollView scroll;
+    private final SoftScroll scroll;
     private final LinearLayout col;
     private final List<TextView> chips = new ArrayList<>();
     private final TextView msg;
@@ -81,7 +81,7 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
         }
         addView(chipScroll, new LayoutParams(-1, Ui.dp(Dim.CTRL + 2 * Dim.S1)));
 
-        scroll = new ScrollView(a);
+        scroll = new SoftScroll(a);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         col = new LinearLayout(a);
@@ -164,7 +164,7 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
         col.setPadding(edge, topPx, edge, col.getPaddingBottom());
     }
 
-    void scrollTop() { scroll.smoothScrollTo(0, 0); }
+    void scrollTop() { scroll.glideTo(0); }
 
     void focusFirst() { chips.get(Math.min(sel, chips.size() - 1)).requestFocus(); }
 
@@ -192,9 +192,9 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
         in.setHint("Podcast oder RSS-Link");
         in.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         in.setTextColor(Ui.TEXT);
-        in.setHintTextColor(0xFF6A6A6E);
+        in.setHintTextColor(Ui.INK3);
         TextView ttl = Ui.text(a, "Podcast suchen", Dim.T_BODY, Ui.TEXT, Ui.BOLD);
-        ttl.setPadding(Ui.dp(24), Ui.dp(18), Ui.dp(24), Ui.dp(4));
+        ttl.setPadding(Ui.dp(Dim.S3), Ui.dp(Dim.S2), Ui.dp(Dim.S3), Ui.dp(Dim.S0));
         AlertDialog d = new AlertDialog.Builder(a, R.style.PlayerDialog).setCustomTitle(ttl).setView(in)
                 .setPositiveButton("Suchen", (x, w) -> search(in.getText().toString())).setNegativeButton("Abbrechen", null).create();
         in.setOnEditorActionListener((v, id, e) -> { d.dismiss(); search(in.getText().toString()); return true; });
@@ -229,8 +229,18 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
             col.addView(r, new LinearLayout.LayoutParams(-1, -2));
             rows.add(r);
         }
+        if ("Keine Verbindung.".equals(empty) && l.isEmpty()) addRetry(() -> search(query));
         paintRows();
         scroll.scrollTo(0, 0);
+    }
+
+    /** "Erneut versuchen" under the message, one of the rows so the D-pad reaches it. */
+    private void addRetry(Runnable again) {
+        TextView t = MusicUi.pill(a, "Erneut versuchen", false);
+        t.setTag(new Row());
+        Press.click(t, Focus.SCALE, .94f, () -> { chips.get(sel).requestFocus(); again.run(); });
+        col.addView(t, new LinearLayout.LayoutParams(-2, Ui.dp(Dim.CTRL)));
+        rows.add(t);
     }
 
     private void openShow(Podcasts.Sub s) {
@@ -242,7 +252,7 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
         msg.setVisibility(VISIBLE);
         Podcasts.feed(s.feed, f -> {
             if (g != gen) return;
-            if (f == null) { msg.setText("Feed nicht erreichbar."); return; }
+            if (f == null) { msg.setText("Feed nicht erreichbar."); addRetry(() -> openShow(s)); return; }
             openFeed = f;
             open = new Podcasts.Sub(s.feed, s.title.isEmpty() ? f.title : s.title, s.author, s.image.isEmpty() ? f.image : s.image);
             showEpisodes();
@@ -333,8 +343,9 @@ final class PodcastView extends LinearLayout implements PodcastPlayer.Listener {
         long now = System.currentTimeMillis();
         for (View r : rows) {
             Row h = (Row) r.getTag();
+            if (h.name == null) continue; // the retry button
             if (h.ep == null) {
-                if (open != null && h.show == open) setText(h.sub, Podcasts.isSub(a, open.feed) ? "Abonniert · antippen zum Abbestellen" : "Abonnieren");
+                if (open != null && h.show == open) setText(h.sub, Podcasts.isSub(a, open.feed) ? "Abonniert · " + (a instanceof PhoneActivity ? "antippen" : "OK") + " zum Abbestellen" : "Abonnieren");
                 else if (h.sub.getText().length() == 0 && h.show != null) setText(h.sub, h.show.author);
                 continue;
             }

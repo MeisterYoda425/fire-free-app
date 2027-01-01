@@ -41,7 +41,7 @@ final class Playback {
         long bitrate, tcBitrate;
         Stream video;
         long runTicks, baseTicks; // baseTicks: the transcode starts here, the player clock starts at 0
-        int defaultAudio = -1, sourceHeight;
+        int defaultAudio = -1, sourceHeight, burnt = -1; // burnt: the subtitle track the server draws into this picture
         final List<Stream> audio = new ArrayList<>(), subs = new ArrayList<>();
     }
 
@@ -299,8 +299,7 @@ final class Playback {
                 .put("AllowAudioStreamCopy", true)
                 .put("AutoOpenLiveStream", false)
                 .put("DeviceProfile", new JSONObject(DeviceProfile.build(caps, o.maxBitrate, o.exo)));
-        if (o.audioIndex >= 0) body.put("AudioStreamIndex", o.audioIndex);
-        body.put("SubtitleStreamIndex", o.subtitleIndex); // -1 = none: without it the server picks a default track and may burn it in
+        for (Map.Entry<String, Object> e : PlayerLogic.trackChoice(id, o.audioIndex, o.subtitleIndex).entrySet()) body.put(e.getKey(), e.getValue());
         JSONObject r = new JSONObject(call("POST", "/Items/" + id + "/PlaybackInfo?userId=" + jf.user(), body.toString(), 30_000));
         JSONArray ms = r.optJSONArray("MediaSources");
         if (ms == null || ms.length() == 0) throw new Exception(r.optString("ErrorCode", "keine Quelle"));
@@ -333,11 +332,12 @@ final class Playback {
             p.reasons = reasons(s, turl);
             p.tcVideo = PlayerLogic.query(turl, "VideoCodec");
             p.tcAudio = PlayerLogic.query(turl, "AudioCodec");
+            p.burnt = PlayerLogic.burnt(turl);
             try { p.tcBitrate = Long.parseLong(PlayerLogic.query(turl, "VideoBitrate")); } catch (NumberFormatException ignored) {}
-            boolean encodes = PlayerLogic.videoReencoded(p.reasons) || o.subtitleIndex >= 0; // burnt-in subtitles always encode
+            boolean encodes = PlayerLogic.videoReencoded(p.reasons) || p.burnt >= 0; // burnt-in subtitles always encode
             if (encodes) p.url = PlayerLogic.capSize(p.url, o.capW, o.capH); // no 4K encode for a 1080p screen: cheaper for the server, smaller stream
             Log.i(TAG, "transcode (hls): " + (o.allowDirect ? "" : "direct play off, ") + (p.reasons.isEmpty() ? "no reason given" : p.reasons)
-                    + (o.audioIndex >= 0 ? ", audio track chosen (server url " + (turl.contains("AudioStreamIndex=" + o.audioIndex) ? "has it" : "IGNORES it") + ")" : "") + (o.subtitleIndex >= 0 ? ", subtitles burnt in" : "")
+                    + (o.audioIndex >= 0 ? ", audio track chosen (server url " + (turl.contains("AudioStreamIndex=" + o.audioIndex) ? "has it" : "IGNORES it") + ")" : "") + (p.burnt >= 0 ? ", subtitles burnt in" : "")
                     + (carries ? ", stream starts at the resume point" : startTicks > 0 ? ", stream starts at 0, resume by seek" : ""));
         } else {
             throw new Exception(s.optBoolean("SupportsDirectPlay") ? "Direktwiedergabe ist abgeschaltet" : r.optString("ErrorCode", "Server findet kein passendes Format"));
@@ -372,7 +372,7 @@ final class Playback {
                     .put("PlayMethod", p.direct ? "DirectPlay" : "Transcode");
             if (event != null) b.put("EventName", event);
             if (audio >= 0) b.put("AudioStreamIndex", audio);
-            if (sub >= 0) b.put("SubtitleStreamIndex", sub);
+            if (sub >= -1) b.put("SubtitleStreamIndex", sub); // -1 = off: left out, the server keeps the track it remembered for this title
             call("POST", path, b.toString(), 8000);
             return true;
         } catch (Exception e) {
@@ -388,7 +388,11 @@ final class Playback {
         try { call("DELETE", "/Videos/ActiveEncodings?deviceId=" + jf.deviceId + "&playSessionId=" + p.playSessionId, null, 8000); } catch (Exception ignored) {}
     }
 
-    boolean stopped(String id, Plan p, long posTicks) { return report("/Sessions/Playing/Stopped", id, p, posTicks, false, null, -1, -1); }
+    boolean stopped(String id, Plan p, long posTicks) {
+        boolean ok = report("/Sessions/Playing/Stopped", id, p, posTicks, false, null, -1, -2);
+        if (ok && jf.ctx != null) ResumeWidget.played(jf.ctx); // the home screen widget shows the new position
+        return ok;
+    }
 
     /** A position that waited in ProgressQueue (no session any more): a played item is marked played, else a Stopped report stores the position. Throws on failure. */
     void late(String id, long posTicks, boolean played) throws Exception {
@@ -425,14 +429,10 @@ final class Playback {
         return PlayerLogic.parseSrt(txt);
     }
 
-    /** The episode after `itemId` in its series (StartItemId lists the item itself first), or null. */
-    Jf.Item nextEpisode(String seriesId, String itemId) {
-        try {
-            List<Jf.Item> l = Jf.parse(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&IsMissing=false&StartItemId=" + itemId + "&Limit=2", null, 10_000));
-            return l.size() > 1 && !l.get(1).id.equals(itemId) ? l.get(1) : null;
-        } catch (Exception e) {
-            return null;
-        }
+    /** The episode after `itemId` in its series (StartItemId lists the item itself first), or null; throws when the server could not be asked. */
+    Jf.Item nextEpisode(String seriesId, String itemId) throws Exception {
+        List<Jf.Item> l = Jf.parse(call("GET", "/Shows/" + seriesId + "/Episodes?userId=" + jf.user() + "&IsMissing=false&StartItemId=" + itemId + "&Limit=2", null, 10_000));
+        return l.size() > 1 && !l.get(1).id.equals(itemId) ? l.get(1) : null;
     }
 
     /** The episode before this one, with description and watch state; null = none. */

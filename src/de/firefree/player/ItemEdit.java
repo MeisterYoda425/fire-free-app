@@ -24,8 +24,21 @@ final class ItemEdit {
     private ItemEdit() {}
 
     static String changed; // id of a title edited just now: its page loads again (main thread only)
+    static volatile boolean may; // this account may edit titles; asked again by every place that offers it
     private static final int INK = Ui.INK3;
     private static final String[] TYPES = {"Primary", "Backdrop", "Logo", "Thumb", "Banner"}, NAMES = {"Poster", "Hintergrund", "Logo", "Vorschaubild", "Banner"};
+
+    /** Asks the server in the background; `yes` runs on the main thread when the account may edit. */
+    static void ask(Jf jf, Runnable yes) {
+        Img.POOL.execute(() -> {
+            String who = jf.user();
+            boolean ok;
+            try { ok = AdminLogic.isAdmin(jf.http("GET", "/Users/Me", null)); } catch (Exception e) { return; } // offline: as last heard
+            if (!jf.connected() || !who.equals(jf.user())) return; // signed out meanwhile: the answer is for nobody
+            may = ok;
+            if (ok && yes != null) Img.MAIN.post(yes);
+        });
+    }
 
     static void menu(PhoneActivity a, String id, String name, String type) {
         PhoneSheet s = PhoneSheet.of(a).header(null, name, "Bearbeiten");
@@ -146,7 +159,7 @@ final class ItemEdit {
             float ow = o.optInt("Width"), oh = o.optInt("Height");
             cell.addView(v, new LinearLayout.LayoutParams(w, Math.round(w / (ow > 0 && oh > 0 ? Math.max(.5f, ow / oh) : cols == 3 ? .667f : 1.78f))));
             TextView t = Ui.text(p.a, (ow > 0 ? (int) ow + " × " + (int) oh + "\n" : "") + o.optString("ProviderName") + (o.isNull("Language") ? "" : " · " + o.optString("Language")), P.T_CAPTION, INK, Ui.REGULAR);
-            t.setPadding(0, Ui.dp(4), 0, 0);
+            t.setPadding(0, Ui.dp(Dim.S0), 0, 0);
             cell.addView(t, new LinearLayout.LayoutParams(w, -2));
             cell.setContentDescription("Bild von " + o.optString("ProviderName"));
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(w, -2);
@@ -206,20 +219,20 @@ final class ItemEdit {
         if (o == null) return;
         LinearLayout row = new LinearLayout(p.a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+        row.setPadding(0, Ui.dp(Dim.S1), 0, Ui.dp(Dim.S1));
         RoundImage v = new RoundImage(p.a, Ui.dp(8));
         row.addView(v, new LinearLayout.LayoutParams(Ui.dp(62), Ui.dp(93)));
         if (!o.isNull("ImageUrl")) Img.into(v, new Jf.Pic(small(null, o.optString("ImageUrl")), null));
         String title = o.optString("Name") + (o.optInt("ProductionYear") > 0 ? " (" + o.optInt("ProductionYear") + ")" : ""), ov = o.isNull("Overview") ? "" : o.optString("Overview");
         LinearLayout tx = new LinearLayout(p.a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(Ui.text(p.a, title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM));
+        tx.addView(Ui.text(p.a, title, P.T_LEAD, Ui.TEXT, Ui.MEDIUM));
         TextView s = Ui.text(p.a, o.optString("SearchProviderName") + (ov.isEmpty() ? "" : " · " + ov), P.T_CAPTION, INK, Ui.REGULAR);
         s.setMaxLines(3);
         s.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tx.addView(s);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = Ui.dp(12);
+        tl.leftMargin = Ui.dp(Dim.S1H);
         row.addView(tx, tl);
         hits.addView(row, new LinearLayout.LayoutParams(-1, -2));
         PhoneRows.tap(row, () -> p.confirm("Als „" + title + "“ zuordnen?", "Angaben und Bilder von „" + p.argName + "“ werden ersetzt.", "Zuordnen", () -> p.io.execute(() -> {

@@ -249,11 +249,13 @@ final class Downloads {
         if (!ready) init(ctx);
         String user = ctx.getApplicationContext().getSharedPreferences("jf", Context.MODE_PRIVATE).getString("user", "");
         List<Entry> l = new ArrayList<>();
-        synchronized (LOCK) { for (Entry e : idx.done()) if (e.userId == null || e.userId.isEmpty() || e.userId.equals(user)) l.add(e); }
+        synchronized (LOCK) { for (Entry e : idx.done()) if (DownloadLogic.mine(e, user)) l.add(e); }
         return l;
     }
 
-    static int queuedCount(Context ctx) { if (!ready) init(ctx); synchronized (LOCK) { return idx.queued().size(); } }
+    static int queuedCount(Context ctx) { if (!ready) init(ctx); synchronized (LOCK) { return idx.queued(me()).size(); } }
+
+    private static String me() { return app.getSharedPreferences("jf", Context.MODE_PRIVATE).getString("user", ""); }
 
     static long usedBytes(Context ctx) { if (!ready) init(ctx); synchronized (LOCK) { return idx.doneBytes(); } }
 
@@ -401,7 +403,7 @@ final class Downloads {
     static void cancelQueue(Context ctx) {
         if (!ready) init(ctx);
         List<String> ids = new ArrayList<>();
-        synchronized (LOCK) { for (Entry e : idx.queued()) ids.add(e.id); }
+        synchronized (LOCK) { for (Entry e : idx.queued(me())) ids.add(e.id); }
         remove(ctx, ids);
     }
 
@@ -503,12 +505,21 @@ final class Downloads {
 
     private static void kick() { DownloadService.start(app); }
 
+    /** Goes on with a queue an earlier run left behind (app closed, device restarted, signed in again). `signedIn`: a refused login no longer counts. */
+    static void resume(Context ctx, boolean signedIn) {
+        if (!ready) init(ctx);
+        if (signedIn) deniedAt = 0;
+        boolean go;
+        synchronized (LOCK) { go = engine == null && idx.next(me()) != null && System.currentTimeMillis() - deniedAt >= 5 * 60_000L; }
+        if (go) kick();
+    }
+
     /** Called by DownloadService: starts the worker thread if it is not running (and resumes a persisted queue after a process death). */
     static boolean runEngine(Context ctx) {
         if (!ready) init(ctx);
         synchronized (LOCK) {
             if (engine != null) return true;
-            if (idx.next() == null || System.currentTimeMillis() - deniedAt < 5 * 60_000L) return false; // empty, or the server refused the login a moment ago
+            if (idx.next(me()) == null || System.currentTimeMillis() - deniedAt < 5 * 60_000L) return false; // empty, or the server refused the login a moment ago
             engine = new Thread(Downloads::loop, "ff-dl");
             engine.setDaemon(true);
             engine.start();
@@ -518,7 +529,7 @@ final class Downloads {
 
     /** True while a worker runs or something waits: the service must stay (a late "stop" of an old worker must not end a new one). */
     static boolean active() {
-        synchronized (LOCK) { return ready && (engine != null || idx.next() != null) && System.currentTimeMillis() - deniedAt >= 5 * 60_000L; }
+        synchronized (LOCK) { return ready && (engine != null || idx.next(me()) != null) && System.currentTimeMillis() - deniedAt >= 5 * 60_000L; }
     }
 
     private static volatile long deniedAt;
@@ -554,7 +565,7 @@ final class Downloads {
             while (true) {
                 Entry e;
                 synchronized (LOCK) {
-                    e = idx.next();
+                    e = idx.next(me());
                     if (e == null) { engine = null; break; }
                 }
                 cur = e;
@@ -637,6 +648,7 @@ final class Downloads {
         while (true) {
             check(e);
             waitForNetwork(e);
+            long before = partBytes(e);
             try {
                 if (info[0] == null) info[0] = info(jf, e);
                 transfer(jf, e, info[0]);
@@ -646,14 +658,38 @@ final class Downloads {
             } catch (Http h) {
                 if (h.code == 401 || h.code == 403) throw new Denied();
                 if (h.code >= 300 && h.code < 500 && h.code != 408 && h.code != 429) throw new Fatal(h.getMessage()); // 3xx: redirects are off (token), so it can never work
+                if (serverAway(jf, e)) continue;
                 if (++errors >= 12) throw new Fatal(h.getMessage());
             } catch (IOException io) {
-                if (allowed(e) && ++errors >= 12) throw new Fatal("Netzwerkfehler");
+                if (partBytes(e) > before) errors = 0; // it got further: many small hiccups over a long film are no failure
+                if (allowed(e)) {
+                    if (serverAway(jf, e)) continue;
+                    if (++errors >= 12) throw new Fatal("Netzwerkfehler");
+                }
             }
-            // waits grow to a minute: about 10 minutes in all, so a server restart or a short proxy hiccup does not throw away
-            // a half-loaded film (the .part goes on with a Range request on the next try)
+            // the server is there but this item fails: waits grow to a minute, about 10 minutes in all
             try { Thread.sleep(allowed(e) ? Math.min(60_000L, 2000L * errors * errors) : 500); } catch (InterruptedException ie) { throw new Gone(); }
         }
+    }
+
+    /** Bytes on disk of a file that can go on where it stopped; 0 for a transcode (it always starts over). */
+    private static long partBytes(Entry e) {
+        return e.file == null || !e.isAudio() && e.quality != DownloadLogic.ORIGINAL ? 0 : new File(dir, DownloadLogic.partName(e.file)).length();
+    }
+
+    /** True = the server does not answer at all: said in the list, and after a pause the caller tries again. Queue and half files stay, however long it takes. */
+    private static boolean serverAway(Jf jf, Entry e) throws Gone {
+        try { jf.http("GET", "/System/Info/Public", null, 4000); return false; }
+        catch (Exception ex) { if (!DownloadLogic.serverDown(ex instanceof IOException, ex.getMessage())) return false; }
+        lock(false);
+        waiting = "Warte auf den Server";
+        notifyProgress(e, true);
+        fire();
+        for (int i = 0; i < 10; i++) {
+            check(e);
+            try { Thread.sleep(2000); } catch (InterruptedException ie) { throw new Gone(); }
+        }
+        return true;
     }
 
     private static JSONObject info(Jf jf, Entry e) throws Exception {
@@ -953,7 +989,7 @@ final class Downloads {
         if (!force && now - lastTick < 1000) return;
         lastTick = now;
         int left, total;
-        synchronized (LOCK) { left = idx.queued().size(); total = idx.size(); }
+        synchronized (LOCK) { left = idx.queued(me()).size(); total = idx.size(); }
         float f = DownloadLogic.fraction(curBytes, curTotal, curEstimate);
         DownloadService.progress(app, e.title == null ? "" : e.title, left, waiting, f);
     }

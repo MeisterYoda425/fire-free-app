@@ -21,7 +21,7 @@ final class FocusRow extends HorizontalScrollView {
         setClipToPadding(false);
         setFillViewport(false);
         items = new Near(c, LinearLayout.HORIZONTAL);
-        items.setPadding(padLeftPx, Ui.dp(Dim.U14), padRightPx, Ui.dp(Dim.U24)); // >= 8 dp on every side: scale 1.06 + ring never clip // room for the scaled card + ring above/below
+        items.setPadding(padLeftPx, Ui.dp(Dim.S1H), padRightPx, Ui.dp(Dim.S3)); // >= 8 dp on every side: scale 1.06 + ring never clip // room for the scaled card + ring above/below
         addView(items, new LayoutParams(-2, -2));
     }
 

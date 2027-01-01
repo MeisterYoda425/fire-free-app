@@ -140,10 +140,10 @@ final class PhoneAdmin extends Screen {
             TextView v = Ui.text(a, TAB_NAMES[t], P.T_BODY, on ? 0xFF000000 : Ui.TEXT, Ui.MEDIUM);
             v.setGravity(Gravity.CENTER);
             v.setSingleLine(true);
-            v.setPadding(d(14), d(8), d(14), d(8));
-            v.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF2A2A2C, 20, 0, 0));
+            v.setPadding(d(P.GAP), d(P.S1), d(P.GAP), d(P.S1));
+            v.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF2A2A2C, P.CTA / 2f, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = d(8);
+            lp.rightMargin = d(P.S1);
             pills.addView(v, lp);
             PhoneRows.tap(v, () -> { if (tab == t) return; tab = t; gen++; ui.removeCallbacksAndMessages(null); paintPills(); body.removeAllViews(); note("Lädt …", Ui.INK3); load(); }, null);
         }
@@ -175,15 +175,15 @@ final class PhoneAdmin extends Screen {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
+        r.setPadding(d(P.S2), d(P.GAP), d(P.S2), d(P.GAP));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(Ui.text(a, title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(Ui.text(a, title, P.T_LEAD, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
         if (sub != null && !sub.isEmpty()) {
             TextView s = Ui.text(a, sub, P.T_CAPTION, subColor, Ui.REGULAR);
             s.setLineSpacing(0, 1.2f);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-            sl.topMargin = d(3);
+            sl.topMargin = d(Dim.S0);
             tx.addView(s, sl);
         }
         r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -193,14 +193,14 @@ final class PhoneAdmin extends Screen {
             v.setEllipsize(TextUtils.TruncateAt.END);
             v.setMaxWidth(d(170));
             LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(-2, -2);
-            vl.leftMargin = d(8);
+            vl.leftMargin = d(P.S1);
             r.addView(v, vl);
         }
         if (tap != null) {
             IconView ch = new IconView(a, IconView.CHEVRON, 16);
             ch.setColor(Ui.INK3);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(d(16), d(16));
-            cl.leftMargin = d(6);
+            cl.leftMargin = d(P.S1);
             r.addView(ch, cl);
             PhoneRows.tap(r, tap, null);
         }
@@ -212,7 +212,7 @@ final class PhoneAdmin extends Screen {
     void note(LinearLayout to, String t, int color) {
         TextView v = Ui.text(a, t, P.T_BODY, color, Ui.REGULAR);
         v.setLineSpacing(0, 1.25f);
-        v.setPadding(d(4), d(P.S3), d(4), 0);
+        v.setPadding(d(Dim.S0), d(P.S3), d(Dim.S0), 0);
         to.addView(v, new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -244,7 +244,7 @@ final class PhoneAdmin extends Screen {
             catch (Exception e) {
                 good = false;
                 String m = e.getMessage() == null ? "" : e.getMessage();
-                res = m.startsWith("HTTP") ? "Fehlgeschlagen (" + m + ")" : "Server nicht erreichbar";
+                res = m.equals("HTTP 401") || m.equals("HTTP 403") ? "Dafür fehlt die Berechtigung" : m.startsWith("HTTP") ? "Fehlgeschlagen (" + m + ")" : "Server nicht erreichbar";
             }
             final String msg = res;
             final boolean g = good;
@@ -253,7 +253,7 @@ final class PhoneAdmin extends Screen {
     }
 
     TextView button(String text, boolean primary) {
-        TextView b = Ui.text(a, text, P.T_BODY + 1, primary ? 0xFF000000 : Ui.TEXT, Ui.BOLD);
+        TextView b = Ui.text(a, text, P.T_LEAD, primary ? 0xFF000000 : Ui.TEXT, Ui.BOLD);
         b.setGravity(Gravity.CENTER);
         b.setBackground(Ui.box(primary ? 0xFFFFFFFF : 0xFF2A2A2C, P.CTA / 2f, 0, 0));
         return b;
@@ -278,7 +278,7 @@ final class PhoneAdmin extends Screen {
         in.setTextColor(Ui.TEXT);
         in.setLetterSpacing(.3f);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(28));
-        in.setBackground(Ui.box(0xFF000000, 12, Ui.LINE, Math.max(1, d(1))));
+        in.setBackground(Ui.box(0xFF000000, P.R_CARD, Ui.LINE, Math.max(1, d(1))));
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, d(64));
         il.topMargin = d(P.S2);
         body.addView(in, il);
@@ -635,7 +635,7 @@ final class PhoneAdmin extends Screen {
             String name = o.optString("name", ""), text = o.optString("text", "");
             if (name.isEmpty()) { note("Keine Protokolle gefunden.", Ui.INK3); dashLink(); return; }
             note(name + " · letzte 300 Zeilen (Schlüssel ausgeblendet)", Ui.INK3);
-            TextView t = Ui.text(a, text, 11, 0xFFD0D0D6, Ui.REGULAR);
+            TextView t = Ui.text(a, text, P.T_TAB, 0xFFD0D0D6, Ui.REGULAR);
             t.setTypeface(Typeface.MONOSPACE);
             t.setTextIsSelectable(true);
             t.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));
@@ -660,10 +660,10 @@ final class PhoneAdmin extends Screen {
             final int f = i;
             TextView t = Ui.text(a, names[i], P.T_BODY, f == actFilter ? 0xFF000000 : Ui.TEXT, Ui.MEDIUM);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(d(12), d(8), d(12), d(8));
-            t.setBackground(Ui.box(f == actFilter ? 0xFFFFFFFF : 0xFF2A2A2C, 20, 0, 0));
+            t.setPadding(d(P.GAP), d(P.S1), d(P.GAP), d(P.S1));
+            t.setBackground(Ui.box(f == actFilter ? 0xFFFFFFFF : 0xFF2A2A2C, P.CTA / 2f, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = d(8);
+            lp.rightMargin = d(P.S1);
             chips.addView(t, lp);
             PhoneRows.tap(t, () -> { actFilter = f; renderActivity(); }, null);
         }
@@ -717,7 +717,7 @@ final class PhoneAdmin extends Screen {
         f.addView(v, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, d(4));
         lp.leftMargin = lp.rightMargin = d(P.S2);
-        lp.bottomMargin = d(10);
+        lp.bottomMargin = d(P.S1);
         c.addView(f, lp);
         f.post(() -> { ViewGroup.LayoutParams l = v.getLayoutParams(); l.width = Math.max(d(2), Math.round(f.getWidth() * frac)); v.setLayoutParams(l); });
     }
@@ -740,9 +740,9 @@ final class PhoneAdmin extends Screen {
             if (cells[i][0] == null) { r.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f)); continue; }
             LinearLayout c = new LinearLayout(a);
             c.setOrientation(LinearLayout.VERTICAL);
-            c.setPadding(d(P.S2), d(14), d(P.S2), d(14));
+            c.setPadding(d(P.S2), d(P.GAP), d(P.S2), d(P.GAP));
             c.setBackground(Ui.box(Ui.CARD, P.R_PANEL, Ui.LINE, Math.max(1, d(1))));
-            c.addView(Ui.text(a, cells[i][0], 24, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+            c.addView(Ui.text(a, cells[i][0], P.T_HERO, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
             c.addView(Ui.text(a, cells[i][1], P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
             if (i == 0) cl.rightMargin = d(P.S1);
@@ -981,15 +981,15 @@ final class PhoneAdmin extends Screen {
         in.setText(initial);
         in.setSelection(in.getText().length());
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(P.T_BODY));
-        in.setBackground(Ui.box(0xFF000000, 12, Ui.LINE, Math.max(1, d(1))));
-        in.setPadding(d(14), multi ? d(10) : 0, d(14), multi ? d(10) : 0);
+        in.setBackground(Ui.box(0xFF000000, P.R_CARD, Ui.LINE, Math.max(1, d(1))));
+        in.setPadding(d(P.GAP), multi ? d(P.S1) : 0, d(P.GAP), multi ? d(P.S1) : 0);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, multi ? -2 : d(48));
         il.topMargin = d(P.S2);
         panel.addView(in, il);
         TextView err = Ui.text(a, "", P.T_CAPTION, RED, Ui.MEDIUM);
         err.setVisibility(View.GONE);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, -2);
-        el.topMargin = d(8);
+        el.topMargin = d(P.S1);
         panel.addView(err, el);
         LinearLayout btns = new LinearLayout(a);
         btns.setOrientation(LinearLayout.HORIZONTAL);
@@ -1082,19 +1082,19 @@ final class PhoneAdmin extends Screen {
                 vr.addView(Ui.text(a, "Jellyfin " + info.optString("Version", "?"), P.T_BODY, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
                 if (info.optBoolean("HasUpdateAvailable")) {
                     TextView b = Ui.text(a, "Update verfügbar", P.T_CAPTION, 0xFF000000, Ui.BOLD);
-                    b.setPadding(d(10), d(3), d(10), d(3));
-                    b.setBackground(Ui.box(ORANGE, 12, 0, 0));
+                    b.setPadding(d(P.GAP), d(Dim.S0), d(P.GAP), d(Dim.S0));
+                    b.setBackground(Ui.box(ORANGE, P.R_CARD, 0, 0));
                     LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
-                    bl.leftMargin = d(10);
+                    bl.leftMargin = d(P.GAP);
                     vr.addView(b, bl);
                 }
                 LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(-1, -2);
-                vl.topMargin = d(4);
+                vl.topMargin = d(Dim.S0);
                 c.addView(vr, vl);
                 String os = info.optString("OperatingSystemDisplayName", ""), sys = AdminLogic.join(" · ", os.isEmpty() ? info.optString("OperatingSystem", "") : os, info.optString("SystemArchitecture", ""));
                 if (!sys.isEmpty()) { // Jellyfin 10.11 reports it only sometimes
                     LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-                    sl.topMargin = d(4);
+                    sl.topMargin = d(Dim.S0);
                     c.addView(Ui.text(a, sys, P.T_CAPTION, Ui.INK3, Ui.REGULAR), sl);
                 }
             }

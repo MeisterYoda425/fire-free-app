@@ -59,13 +59,13 @@ final class PhonePick {
     private void show() {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(8), Ui.dp(8));
+        box.setPadding(Ui.dp(P.S1), Ui.dp(P.S1), Ui.dp(P.S1), Ui.dp(P.S1));
         box.setBackground(Ui.box(0xF2141416, P.R_PANEL, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
         box.setClickable(true);
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
         count = Ui.text(a, "", P.T_BODY, Ui.TEXT, Ui.BOLD);
-        count.setPadding(Ui.dp(8), 0, 0, 0);
+        count.setPadding(Ui.dp(P.S1), 0, 0, 0);
         head.addView(count, new LinearLayout.LayoutParams(0, -2, 1f));
         head.addView(button("Fertig", this::end), new LinearLayout.LayoutParams(-2, Ui.dp(40)));
         box.addView(head);
@@ -106,7 +106,7 @@ final class PhonePick {
     private TextView button(String s, Runnable r) {
         TextView t = Ui.text(a, s, P.T_META, Ui.TEXT, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        t.setPadding(Ui.dp(P.S1), 0, Ui.dp(P.S1), 0);
         PhoneNowPlaying.tap(t, r);
         return t;
     }

@@ -41,27 +41,41 @@ final class AutoCompat {
         extras.putBoolean("android.media.browse.SEARCH_SUPPORTED", true);
     }
 
+    private static final class Sub { String id; Bundle opts; Messenger to; }
+    private final List<Sub> subs = new ArrayList<>(); // main thread
+
+    /** Sends every open list again (the network is back). */
+    void changed() { for (Sub s : new ArrayList<>(subs)) send(s); }
+
+    private void send(Sub s) {
+        children.accept(s.id, list -> {
+            Message m = Message.obtain(null, ON_LOAD_CHILDREN, 2, 0);
+            Bundle b = new Bundle();
+            b.putString("data_media_item_id", s.id);
+            if (s.opts != null) b.putBundle("data_options", s.opts);
+            b.putParcelableArrayList("data_media_item_list", compat(page(list, s.opts)));
+            m.setData(b);
+            try { s.to.send(m); } catch (Exception e) { new Handler(Looper.getMainLooper()).post(() -> subs.remove(s)); } // that client is gone
+        });
+    }
+
     private boolean handle(Message msg) {
         try {
             Bundle d = msg.getData();
             d.setClassLoader(AutoCompat.class.getClassLoader());
             switch (msg.what) {
                 case ADD_SUB: {
-                    final String id = d.getString("data_media_item_id");
-                    final Bundle opts = d.getBundle("data_options");
-                    final Messenger reply = msg.replyTo;
-                    if (id == null || reply == null) break;
-                    children.accept(id, list -> {
-                        Message m = Message.obtain(null, ON_LOAD_CHILDREN, 2, 0);
-                        Bundle b = new Bundle();
-                        b.putString("data_media_item_id", id);
-                        if (opts != null) b.putBundle("data_options", opts);
-                        b.putParcelableArrayList("data_media_item_list", compat(page(list, opts)));
-                        m.setData(b);
-                        try { reply.send(m); } catch (Exception ignored) {}
-                    });
+                    final Sub s = new Sub();
+                    s.id = d.getString("data_media_item_id");
+                    s.opts = d.getBundle("data_options");
+                    s.to = msg.replyTo;
+                    if (s.id == null || s.to == null) break;
+                    drop(s.id, s.to);
+                    subs.add(s);
+                    send(s);
                     break;
                 }
+                case REMOVE_SUB: drop(d.getString("data_media_item_id"), msg.replyTo); break;
                 case SEARCH: {
                     final ResultReceiver rr = d.getParcelable("data_result_receiver");
                     String q = d.getString("data_search_query");
@@ -79,11 +93,13 @@ final class AutoCompat {
                     if (rr != null) rr.send(-1, null); // not offered
                     break;
                 }
-                default: break; // REMOVE_SUB, (un)register callback messenger: nothing kept per client
+                default: break; // (un)register callback messenger: nothing kept per client
             }
         } catch (Exception ignored) {}
         return true;
     }
+
+    private void drop(String id, Messenger to) { subs.removeIf(s -> s.id.equals(id) && s.to.equals(to)); }
 
     private static ArrayList<MediaBrowserCompat.MediaItem> compat(List<MediaBrowser.MediaItem> l) {
         ArrayList<MediaBrowserCompat.MediaItem> out = new ArrayList<>();

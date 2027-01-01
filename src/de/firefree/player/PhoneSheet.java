@@ -113,9 +113,9 @@ final class PhoneSheet {
             LinearLayout head = new LinearLayout(a);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(Ui.dp(P.EDGE), Ui.dp(14), Ui.dp(P.EDGE), Ui.dp(12));
+            head.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), Ui.dp(P.GAP));
             if (coverItem != null) {
-                RoundImage c = new RoundImage(a, Ui.dp(8));
+                RoundImage c = new RoundImage(a, Ui.dp(P.R_SMALL));
                 Img.into(c, MusicUi.pic(coverItem, 52));
                 head.addView(c, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
             }
@@ -127,7 +127,7 @@ final class PhoneSheet {
             sub.setVisibility(sub.getText().length() == 0 ? View.GONE : View.VISIBLE);
             tx.addView(sub, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
-            if (coverItem != null) xl.leftMargin = Ui.dp(14);
+            if (coverItem != null) xl.leftMargin = Ui.dp(P.GAP);
             head.addView(tx, xl);
             panel.addView(head, new LinearLayout.LayoutParams(-1, -2));
             head.setOnTouchListener(o.drag());
@@ -149,12 +149,12 @@ final class PhoneSheet {
 
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, Ui.dp(6), 0, 0);
+        col.setPadding(0, Ui.dp(P.S1), 0, 0);
         if (body != null) col.addView(body, new LinearLayout.LayoutParams(-1, -2));
         else {
             if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
             for (R r : rows) {
-                if (r.action == null && r.icon == TITLE) { TextView t = Ui.text(a, r.label, P.T_META, Ui.INK3, Ui.BOLD); t.setPadding(Ui.dp(P.EDGE), Ui.dp(14), Ui.dp(P.EDGE), Ui.dp(4)); col.addView(t); }
+                if (r.action == null && r.icon == TITLE) { TextView t = Ui.text(a, r.label, P.T_META, Ui.INK3, Ui.BOLD); t.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), Ui.dp(Dim.S0)); col.addView(t); }
                 else col.addView(line(r), new LinearLayout.LayoutParams(-1, Ui.dp(52)));
             }
         }
@@ -232,17 +232,17 @@ final class PhoneSheet {
             DlButton ic = DlButton.glyph(a, 22);
             ic.setColor(r.iconColor);
             LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28));
-            il.rightMargin = Ui.dp(16);
+            il.rightMargin = Ui.dp(P.S2);
             line.addView(ic, il);
         } else if (r.icon >= 0) {
             PhoneNowIcon ic = new PhoneNowIcon(a, r.icon, 22);
             ic.setColor(r.iconColor);
             ic.setFilled(r.filled);
             LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28));
-            il.rightMargin = Ui.dp(16);
+            il.rightMargin = Ui.dp(P.S2);
             line.addView(ic, il);
         }
-        TextView t = Ui.text(a, r.label, 16, r.color, Ui.MEDIUM);
+        TextView t = Ui.text(a, r.label, P.T_LEAD, r.color, Ui.MEDIUM);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         line.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -251,7 +251,7 @@ final class PhoneSheet {
             PhoneNowIcon ck = new PhoneNowIcon(a, PhoneNowIcon.CHECK, 20);
             ck.setColor(0xFF1ED760);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24));
-            cl.leftMargin = Ui.dp(8);
+            cl.leftMargin = Ui.dp(P.S1);
             line.addView(ck, cl);
         }
         line.setClickable(true);

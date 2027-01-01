@@ -79,6 +79,9 @@ final class PhoneLibrary extends Screen {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(Ui.dp(P.EDGE), 0, Ui.dp(P.EDGE), 0);
         head.addView(Ui.text(a, "Bibliothek", P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams hol = new LinearLayout.LayoutParams(Ui.dp(P.CTRL), Ui.dp(P.CTRL));
+        hol.rightMargin = Ui.dp(P.S1);
+        if (a.getResources().getConfiguration().screenWidthDp >= 340) head.addView(HomeUi.door(a), hol);
         View av = PhoneSettings.avatar(a, a.jf, P.CTRL); // profile + settings, like the other tabs
         PhoneRows.tap(av, a::openSettings, null);
         LinearLayout.LayoutParams avl = new LinearLayout.LayoutParams(Ui.dp(P.CTRL), Ui.dp(P.CTRL));
@@ -98,7 +101,7 @@ final class PhoneLibrary extends Screen {
         plus.setContentDescription("Neue Playlist");
         PhoneRows.tap(plus, () -> PhoneTrackMenu.newPlaylist(a, new ArrayList<>(), () -> setFilter(F_LISTS)), null);
         head.addView(plus, new LinearLayout.LayoutParams(Ui.dp(P.CTRL), Ui.dp(P.CTRL)));
-        col.addView(head, new LinearLayout.LayoutParams(-1, Ui.dp(44)));
+        col.addView(head, new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA)));
 
         // ---- local filter field (hidden until the magnifier is tapped)
         fld = new EditText(a);
@@ -107,7 +110,7 @@ final class PhoneLibrary extends Screen {
         fld.setHintTextColor(Ui.INK3);
         fld.setTextColor(Ui.TEXT);
         fld.setTextSize(P.T_BODY);
-        fld.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        fld.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
         fld.setBackground(Glass.panel(P.CTRL / 2f));
         fld.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         fld.setVisibility(GONE);
@@ -118,7 +121,7 @@ final class PhoneLibrary extends Screen {
         });
         LinearLayout.LayoutParams fdl = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTRL));
         fdl.leftMargin = fdl.rightMargin = Ui.dp(P.EDGE);
-        fdl.topMargin = Ui.dp(12);
+        fdl.topMargin = Ui.dp(P.GAP);
         col.addView(fld, fdl);
 
         // ---- filter chips + sort
@@ -135,16 +138,16 @@ final class PhoneLibrary extends Screen {
         int[] order = {F_VIEWS, F_ALL, F_LISTS, F_ALBUMS, F_ARTISTS, F_MIX, F_MOVIES, F_SERIES}; // the real libraries first, not behind the scroll edge
         for (int i = 0; i < order.length; i++) {
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, Ui.dp(P.CTRL - 4));
-            if (i > 0) l.leftMargin = Ui.dp(8);
+            if (i > 0) l.leftMargin = Ui.dp(P.S1);
             row.addView(chips.get(order[i]), l);
         }
         hs.addView(row);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = Ui.dp(16);
+        hl.topMargin = Ui.dp(P.S2);
         col.addView(hs, hl);
 
         sortBtn = Ui.text(a, "", P.T_META, 0xD9FFFFFF, Ui.MEDIUM);
-        sortBtn.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), Ui.dp(4));
+        sortBtn.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), Ui.dp(Dim.S0));
         PhoneRows.tap(sortBtn, () -> { byName = !byName; a.jf.prefs.edit().putBoolean("lib_byname", byName).apply(); rebuild(true); }, null);
         col.addView(sortBtn, new LinearLayout.LayoutParams(-2, -2));
 
@@ -153,7 +156,7 @@ final class PhoneLibrary extends Screen {
         list.setDivider(null);
         list.setSelector(new android.graphics.drawable.ColorDrawable(0));
         list.setClipToPadding(false);
-        list.setPadding(0, Ui.dp(4), 0, P.bottom + Ui.dp(P.BAR_SIDE + P.BAR_H + P.MINI_GAP + P.MINI_H + 16));
+        list.setPadding(0, Ui.dp(Dim.S0), 0, P.bottom + Ui.dp(P.BAR_SIDE + P.BAR_H + P.MINI_GAP + P.MINI_H + 16));
         list.setAdapter(adapter);
         body.addView(list, new FrameLayout.LayoutParams(-1, -1));
         msg = Ui.text(a, "", P.T_BODY, Ui.INK3, Ui.REGULAR);
@@ -163,13 +166,14 @@ final class PhoneLibrary extends Screen {
         body.addView(msg, ml);
         col.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
 
+        ItemEdit.ask(a.jf, null);
         setFilter(F_VIEWS); // the page opens on the real libraries
     }
 
     private TextView pill(String s) {
         TextView t = Ui.text(a, s, P.T_META, 0xD9FFFFFF, Ui.BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        t.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
         return t;
     }
 
@@ -307,7 +311,7 @@ final class PhoneLibrary extends Screen {
         else if (filter == F_MOVIES || filter == F_SERIES) Collections.sort(items, (x, y) -> name ? x.optString("Name").compareToIgnoreCase(y.optString("Name"))
                 : y.optString("DateCreated").compareTo(x.optString("DateCreated")));
         pins.clear();
-        if (matches("lieblingssongs") && (filter == F_ALL || filter == F_LISTS)) pins.add(0);
+        if (matches("lieblingslieder lieblingssongs") && (filter == F_ALL || filter == F_LISTS)) pins.add(0);
         if (matches("heruntergeladen")) pins.add(1);
         if (filter == F_ALL && matches("dein jahr")) pins.add(2);
         boolean merk = filter == F_MOVIES || filter == F_SERIES;
@@ -368,6 +372,8 @@ final class PhoneLibrary extends Screen {
             for (AudioPlayer.Track t : l) es.add(Downloads.of(t));
             DlButton.tap(a, name, es);
         }));
+        if (ItemEdit.may && (kind == PhoneAlbum.ALBUM || kind == PhoneAlbum.ARTIST))
+            s.row(-1, "Bearbeiten", null, () -> ItemEdit.menu(a, o.optString("Id"), name, kind == PhoneAlbum.ALBUM ? "MusicAlbum" : "MusicArtist"));
         s.show();
     }
 
@@ -395,15 +401,15 @@ final class PhoneLibrary extends Screen {
 
     /** One library row: 64 dp cover (round for artists), name, "Playlist · 12 Titel" / "Album · Interpret" / "Künstler". */
     private final class Row extends LinearLayout {
-        final RoundImage cover = new RoundImage(a, Ui.dp(6));
+        final RoundImage cover = new RoundImage(a, Ui.dp(P.R_SMALL));
         final FrameLayout tile = new FrameLayout(a);
-        final TextView name = Ui.text(a, "", P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), sub = Ui.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
+        final TextView name = Ui.text(a, "", P.T_LEAD, Ui.TEXT, Ui.MEDIUM), sub = Ui.text(a, "", P.T_META, Ui.INK3, Ui.REGULAR);
         Runnable open, hold, queue;
 
         Row(boolean swipe) {
             super(a);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(Ui.dp(P.EDGE), Ui.dp(6), Ui.dp(P.EDGE), Ui.dp(6));
+            setPadding(Ui.dp(P.EDGE), Ui.dp(P.S1), Ui.dp(P.EDGE), Ui.dp(P.S1));
             tile.addView(cover, new FrameLayout.LayoutParams(-1, -1));
             addView(tile, new LinearLayout.LayoutParams(Ui.dp(64), Ui.dp(64)));
             LinearLayout tx = new LinearLayout(a);
@@ -414,10 +420,10 @@ final class PhoneLibrary extends Screen {
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tx.addView(name);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-            sl.topMargin = Ui.dp(4);
+            sl.topMargin = Ui.dp(Dim.S0);
             tx.addView(sub, sl);
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-            tl.leftMargin = Ui.dp(14);
+            tl.leftMargin = Ui.dp(P.GAP);
             addView(tx, tl);
             PhoneRows.tapRow(this, () -> { if (open != null) open.run(); }, swipe ? () -> { if (hold != null) hold.run(); } : null);
             if (swipe) PhoneSwipe.queue(this, () -> { if (queue != null) queue.run(); });
@@ -448,7 +454,7 @@ final class PhoneLibrary extends Screen {
             reset();
             width(64);
             cover.setVisibility(GONE); // the empty cover would paint grey over the tile
-            tile.setBackground(PhoneAlbum.likedTile(Ui.dp(6)));
+            tile.setBackground(PhoneAlbum.likedTile(Ui.dp(P.R_SMALL)));
             PhoneNowIcon h = new PhoneNowIcon(a, PhoneNowIcon.HEART, 26);
             h.setColor(0xFFFFFFFF);
             tile.addView(h, new FrameLayout.LayoutParams(-1, -1));
@@ -462,7 +468,7 @@ final class PhoneLibrary extends Screen {
             width(64);
             cover.setVisibility(GONE);
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFFFF6A2B, 0xFF3A1708});
-            g.setCornerRadius(Ui.dp(6));
+            g.setCornerRadius(Ui.dp(P.R_SMALL));
             tile.setBackground(g);
             TextView t = Ui.text(a, String.valueOf(YearLogic.showYear(java.util.Calendar.getInstance())).substring(2), 22, 0xFFFFFFFF, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
@@ -476,7 +482,7 @@ final class PhoneLibrary extends Screen {
             reset();
             width(filter == F_VIEWS ? 96 : 64);
             cover.setVisibility(GONE);
-            tile.setBackground(Ui.box(0xFF1E6B45, 6, 0, 0));
+            tile.setBackground(Ui.box(0xFF1E6B45, P.R_SMALL, 0, 0));
             PhoneNowIcon d = new PhoneNowIcon(a, PhoneNowIcon.CHECK, 24);
             d.setColor(0xFFFFFFFF);
             tile.addView(d, new FrameLayout.LayoutParams(-1, -1));
@@ -490,8 +496,8 @@ final class PhoneLibrary extends Screen {
             reset();
             width(filter == F_VIEWS ? 96 : 64);
             cover.setVisibility(GONE);
-            tile.setBackground(Glass.panel(6));
-            TextView t = Ui.text(a, "↻", 24, Ui.TEXT, Ui.BOLD);
+            tile.setBackground(Glass.panel(P.R_SMALL));
+            TextView t = Ui.text(a, "↻", P.T_HERO, Ui.TEXT, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
             tile.addView(t, new FrameLayout.LayoutParams(-1, -1));
             name.setText("Keine Verbindung zum Server");
@@ -506,7 +512,7 @@ final class PhoneLibrary extends Screen {
             if (kind == PhoneAlbum.MIX) { bindMix(o); wire(o, kind); return; }
             if (kind < 0) { bindVideo(o, it); return; }
             width(64);
-            cover.setRadius(kind == PhoneAlbum.ARTIST ? Ui.dp(32) : Ui.dp(6));
+            cover.setRadius(kind == PhoneAlbum.ARTIST ? Ui.dp(32) : Ui.dp(P.R_SMALL));
             if (kind == PhoneAlbum.PLAYLIST) PhoneCommon.mosaic(a, cover, o, 64); // own picture, else the first covers like the Musik tab
             else Img.into(cover, MusicUi.pic(it, 192));
             name.setText(it.name);
@@ -520,8 +526,8 @@ final class PhoneLibrary extends Screen {
             width(64);
             int i = o.optInt("Mix");
             cover.setVisibility(GONE);
-            tile.setBackground(PhoneAlbum.mixTile(i, Ui.dp(6)));
-            TextView t = Ui.text(a, PhoneAlbum.MIXES[i][0], 11, 0xFFFFFFFF, Ui.BOLD);
+            tile.setBackground(PhoneAlbum.mixTile(i, Ui.dp(P.R_SMALL)));
+            TextView t = Ui.text(a, PhoneAlbum.MIXES[i][0], P.T_TAB, 0xFFFFFFFF, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
             tile.addView(t, new FrameLayout.LayoutParams(-1, -1));
             name.setText(PhoneAlbum.MIXES[i][0]);
@@ -531,7 +537,7 @@ final class PhoneLibrary extends Screen {
         /** Filme / Serien (Merkliste) open the detail page; a library opens its grid (music: the Musik tab). */
         private void bindVideo(JSONObject o, Jf.Item it) {
             width(filter == F_VIEWS ? 96 : 48); // films and series show their 2:3 poster, libraries a 16:9 picture
-            cover.setRadius(Ui.dp(6));
+            cover.setRadius(Ui.dp(P.R_SMALL));
             Img.into(cover, MusicUi.pic(it, 192));
             name.setText(it.name);
             if (filter == F_VIEWS) {

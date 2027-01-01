@@ -114,8 +114,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
         Jf jf = new Jf(app);
         AudioPlayer ap = AudioPlayer.get(app, jf);
         final long t0 = SystemClock.elapsedRealtime();
+        final int stops = AudioService.stops;
         final Handler h = new Handler(Looper.getMainLooper());
-        final Runnable tone = () -> { if (after == null) { ap.setAlarmRamp(1f); AudioService.ring(app); } };
+        final Runnable tone = () -> { if (after == null && stops == AudioService.stops) { ap.setAlarmRamp(1f); AudioService.ring(app); } };
         final Runnable rise = new Runnable() {
             @Override public void run() {
                 long e = SystemClock.elapsedRealtime() - t0;
@@ -126,7 +127,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
         if (after == null) {
             AudioService.alarmStart(app); // foreground service now: the fetch below can take longer than the start exemption lasts
             // Fallback: nothing audible after 12 s (no network, error, empty list) -> the system alarm ringtone rings until stopped.
-            h.postDelayed(() -> { if (!ap.playing()) AudioService.ring(app); }, 12_000);
+            h.postDelayed(() -> { if (!ap.playing() && stops == AudioService.stops) AudioService.ring(app); }, 12_000);
         }
         if (src == 2) {
             List<RadioLogic.Station> l = RadioLogic.parse(p.getString("radio", "[]"));
@@ -147,7 +148,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 for (JSONObject o : t) tracks.add(AudioPlayer.Track.of(o));
                 h.post(() -> {
                     if (tracks.isEmpty()) { tone.run(); return; }
-                    if (after != null && !after.getAsBoolean()) return;
+                    if (after == null ? stops != AudioService.stops : !after.getAsBoolean()) return; // "Stopp" was pressed while the list was loading
                     ap.setAlarmRamp(AlarmLogic.ramp(0, AlarmLogic.RAMP_MS)); // only now: a "Stopp" while loading must not leave the player quiet
                     if (ready.isEmpty()) ap.playList(tracks, -1, true); // shuffled: not the same first song every morning
                     else ap.playList(tracks, 0, false);

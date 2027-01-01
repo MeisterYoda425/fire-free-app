@@ -30,6 +30,85 @@ public final class MainActivity extends Activity implements Nav {
     private int tabScreenTab;
     private final java.util.Map<Integer, Screen> tabCache = new java.util.HashMap<>(); // built tab pages stay in memory: switching only shows/hides
 
+    // A visit from the launcher: its first page; BACK there leads to the launcher. What was open before waits in `aside`.
+    private Screen guest;
+    private final List<Screen> aside = new ArrayList<>();
+    private Screen asideTabScreen;
+    private int asideTabScreenTab, asideTab, asideSub;
+    private boolean leaving, opening;
+
+    /** The launcher opens a page: everything above the start page steps aside first. */
+    private void visit(Runnable open) {
+        endVisit();
+        HomeView home = (HomeView) stack.get(0);
+        asideTab = home.tab();
+        asideTabScreen = tabScreen;
+        asideTabScreenTab = tabScreenTab;
+        Screen was = top(), m = tabCache.get(3);
+        asideSub = m instanceof MusicView ? Math.max(MusicView.SUB_RECENT, ((MusicView) m).sub()) : MusicView.SUB_RECENT; // -1: never shown yet
+        if (stack.size() > 1) {
+            was.rememberFocus();
+            was.pause();
+            was.setVisibility(tabCache.containsValue(was) ? View.INVISIBLE : View.GONE);
+            aside.addAll(stack.subList(1, stack.size()));
+            stack.subList(1, stack.size()).clear();
+            tabScreen = null;
+        }
+        opening = true;
+        try { open.run(); } finally { opening = false; }
+        guest = top();
+    }
+
+    /** Takes the visit's pages away and puts back what was open before it. */
+    private void endVisit() {
+        leaving = false;
+        if (guest == null) return;
+        guest = null;
+        closeOverlay();
+        root.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS); // or Android puts the focus on a header tab, and its page opens
+        top().pause();
+        while (stack.size() > 1) takeOff(stack.remove(stack.size() - 1));
+        Screen m = tabCache.get(3);
+        if (m instanceof MusicView) { ((MusicView) m).backSub = MusicView.SUB_RECENT; if (((MusicView) m).sub() != asideSub) ((MusicView) m).selectSub(asideSub); }
+        HomeView home = (HomeView) stack.get(0);
+        home.setVisibility(View.VISIBLE);
+        if (home.tab() != asideTab) home.goTab(asideTab);
+        tabScreen = asideTabScreen;
+        tabScreenTab = asideTabScreenTab;
+        asideTabScreen = null;
+        if (!aside.isEmpty()) top().setVisibility(View.INVISIBLE);
+        for (Screen s : aside) { stack.add(s); s.bringToFront(); }
+        aside.clear();
+        Screen now = top();
+        now.setVisibility(View.VISIBLE);
+        if (resumed) now.resume();
+        root.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        now.restoreFocus();
+        View f = root.findFocus();
+        if ((f == null || !f.isShown()) && now instanceof MusicView) ((MusicView) now).focusDefault();
+    }
+
+    /** The user goes elsewhere in the player himself: an ordinary stay from now on. */
+    private void stay() {
+        if (opening) return;
+        guest = null;
+        if (tabCache.get(3) instanceof MusicView) ((MusicView) tabCache.get(3)).backSub = MusicView.SUB_RECENT;
+        for (Screen s : aside) takeOff(s);
+        aside.clear();
+    }
+
+    private void takeOff(Screen s) {
+        if (tabCache.containsValue(s)) { if (!aside.contains(s)) s.rememberFocus(); s.pause(); s.setVisibility(View.INVISIBLE); } // kept built with its pictures, only taken off screen
+        else release(s);
+    }
+
+    /** BACK on the visit's first page: the launcher is right behind, on the card the user came from; music plays on. */
+    private boolean leaveVisit() {
+        if (guest == null || top() != guest || !moveTaskToBack(true)) return false;
+        leaving = true; // the pages change in onStop, out of sight
+        return true;
+    }
+
     /** Destroys a screen for good (and forgets it if it was a cached tab page). */
     private void release(Screen s) {
         tabCache.values().remove(s);
@@ -128,11 +207,11 @@ public final class MainActivity extends Activity implements Nav {
             String id = i.getStringExtra("id"), go = i.getStringExtra("go");
             boolean valid = id != null && id.matches("[0-9a-fA-F]{32}"); // exported: only a plain Jellyfin id gets through
             if (go != null || valid) { TvKeyboard.close(); if (AlbumView.asking != null) AlbumView.asking.dismiss(); closeOverlay(); } // nothing stays open above the new page
-            if (go != null) { i.removeExtra("go"); goTo(go, valid ? id : null); return; } // once: a recreate must not go there again
+            if (go != null) { i.removeExtra("go"); if ("musikvideo".equals(go)) goTo(go, valid ? id : null); else visit(() -> goTo(go, valid ? id : null)); return; } // once: a recreate must not go there again
             if (valid) {
-                if (i.getBooleanExtra("play", false)) PlayerActivity.play(this, id, Math.max(0, i.getLongExtra("startTicks", 0)));
-                else openDetail(id);
-            }
+                if (i.getBooleanExtra("play", false)) PlayerActivity.play(this, id, Math.max(0, i.getLongExtra("startTicks", 0)), false, true);
+                else visit(() -> openDetail(id));
+            } else endVisit(); // the app's own tile: what was open before
             return;
         }
         if (!test) return;
@@ -175,7 +254,7 @@ public final class MainActivity extends Activity implements Nav {
     private void goMusic(int sub) {
         goTab(3);
         Screen s = tabCache.get(3);
-        if (s instanceof MusicView) s.post(() -> ((MusicView) s).selectSub(sub));
+        if (s instanceof MusicView) { if (opening) ((MusicView) s).backSub = sub; s.post(() -> { ((MusicView) s).selectSub(sub); if (top() == s) ((MusicView) s).focusDefault(); }); } // the focused card may just have gone: Android would take the tab "Start", and its page opens
     }
 
     // ------------------------------------------------------------------ stack
@@ -186,6 +265,9 @@ public final class MainActivity extends Activity implements Nav {
 
     private void clearAll() {
         closeOverlay();
+        stack.addAll(aside);
+        aside.clear();
+        guest = null;
         for (Screen s : stack) { s.pause(); s.destroy(); }
         for (Screen s : tabCache.values()) if (!stack.contains(s)) s.destroy();
         tabCache.clear();
@@ -236,6 +318,7 @@ public final class MainActivity extends Activity implements Nav {
 
     private void pop() {
         closeOverlay();
+        if (leaveVisit()) return;
         if (stack.size() <= 1) return;
         Screen gone = stack.remove(stack.size() - 1);
         if (tabCache.containsValue(gone)) { gone.rememberFocus(); gone.pause(); gone.setVisibility(View.INVISIBLE); if (tabScreen == gone) tabScreen = null; } // cached tab page stays built (TV-2)
@@ -368,11 +451,8 @@ public final class MainActivity extends Activity implements Nav {
         long t0 = Marks.now();
         closeOverlay();
         if (tab >= 3 && stack.size() > 1 && tabScreen == top() && tabScreenTab == tab) return; // already there
-        while (stack.size() > 1) {
-            Screen s = stack.remove(stack.size() - 1);
-            if (tabCache.containsValue(s)) { s.rememberFocus(); s.pause(); s.setVisibility(View.INVISIBLE); } // kept built with its pictures, only taken off screen
-            else release(s);
-        }
+        stay();
+        while (stack.size() > 1) takeOff(stack.remove(stack.size() - 1));
         tabScreen = null;
         Screen h = top();
         if (!(h instanceof HomeView)) return;
@@ -463,6 +543,7 @@ public final class MainActivity extends Activity implements Nav {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        leaving = false;
         Jf.onSignedOut = signedOut;
         if (!jf.connected() && login == null) { showLogin(); return; } // signed out while in the background
         HomeNet.check(jf, () -> {});
@@ -489,6 +570,7 @@ public final class MainActivity extends Activity implements Nav {
         Remote.drop(this);
         Img.hidden = true; // nobody looks: no memory cache, no prefetch
         Img.MEM.evictAll();
+        if (leaving) endVisit();
         super.onStop();
     }
 
@@ -503,6 +585,7 @@ public final class MainActivity extends Activity implements Nav {
     @Override
     protected void onDestroy() {
         if (Jf.onSignedOut == signedOut) Jf.onSignedOut = null;
+        stack.addAll(aside);
         for (Screen s : stack) s.destroy();
         for (Screen s : tabCache.values()) if (!stack.contains(s)) s.destroy();
         super.onDestroy();
@@ -514,6 +597,7 @@ public final class MainActivity extends Activity implements Nav {
         if (login != null && jf.connected()) { showHome(); return; } // "Server hinzufügen" opened from the account menu: back = stay
         if (login != null) { super.onBackPressed(); return; } // login page: leave at once, nothing to protect (TV-5)
         if (top() instanceof SearchView && ((SearchView) top()).backToField()) return;
+        if (leaveVisit()) return;
         if (stack.size() > 1) { pop(); return; }
         if (top() instanceof HomeView && ((HomeView) top()).tab() != 0) { goTab(0); return; } // Filme / Serien: back to the start page, like the phone
         if (top() instanceof HomeView && ((HomeView) top()).backToTop()) return; // start page below the hero: up first, leave on the next BACK

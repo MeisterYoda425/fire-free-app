@@ -180,7 +180,7 @@ final class AlbumView extends FrameLayout {
             btns.addView(flowB, fl);
             heroLine.v.add(flowB);
         }
-        heroLine.onEnter = () -> page.smoothScrollTo(0, 0);
+        heroLine.onEnter = () -> page.glideTo(0);
 
         // ---- artist: albums row
         rows = new Dpad.Rows(page, Ui.dp(Dim.HEADER + Dim.S2), Ui.dp(Dim.EDGE));
@@ -515,7 +515,7 @@ final class AlbumView extends FrameLayout {
             dropArmed = false;
             lazy.moved(i, i);
         })));
-        l.add(new Overlays.Row("Aus dieser Playlist entfernen", null, () -> MusicApi.EDITS.execute(() -> {
+        l.add(new Overlays.Row("Aus dieser Playlist entfernen", null, () -> Overlays.confirm(act, host.nav(), "„" + t.title + "“ entfernen?", "Entfernen", () -> MusicApi.EDITS.execute(() -> {
             try {
                 jf.http("DELETE", "/Playlists/" + id + "/Items?entryIds=" + java.net.URLEncoder.encode(entry, "UTF-8"), null);
                 api.dc().remove(api.pageKey(PLAYLIST, id));
@@ -523,7 +523,7 @@ final class AlbumView extends FrameLayout {
                     if (!destroyed && tracks.remove(t)) { own.remove(t); rebuild(); }
                 });
             } catch (Exception e) { ui.post(() -> say(act, "Das darfst du hier nicht oder der Server antwortet nicht.")); }
-        })));
+        }))));
         return l;
     }
 
@@ -694,7 +694,7 @@ final class AlbumView extends FrameLayout {
         in.setSingleLine(true);
         int pad = Ui.dp(20);
         FrameLayout box = new FrameLayout(act);
-        box.setPadding(pad, Ui.dp(8), pad, 0);
+        box.setPadding(pad, Ui.dp(Dim.S1), pad, 0);
         box.addView(in);
         android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(act, R.style.PlayerDialog)
                 .setTitle("Neue Playlist").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Erstellen", null).create();

@@ -115,11 +115,11 @@ public final class BookReader extends Activity {
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Ui.BAR);
-        bar.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(8), Ui.dp(6));
-        title = Ui.text(this, "Buch", 16, Ui.TEXT, Ui.MEDIUM);
+        bar.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1));
+        title = Ui.text(this, "Buch", Dim.T_LEAD, Ui.TEXT, Ui.MEDIUM);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
+        title.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         tocBtn = btn("Inhalt", this::showToc);
         fontDown = btn("A−", () -> setZoom(zoom - 10));
         fontUp = btn("A+", () -> setZoom(zoom + 10));
@@ -130,22 +130,22 @@ public final class BookReader extends Activity {
 
         content = new FrameLayout(this);
         content.setFocusable(true); // focus sink: while it has focus the D-pad belongs to the reader, not to the top bar
-        status = Ui.text(this, "Lade …", 15, Ui.META, Ui.REGULAR);
+        status = Ui.text(this, "Lade …", Dim.T_LEAD, Ui.META, Ui.REGULAR);
         Spinner.onLoadingText(status);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(Ui.dp(24), Ui.dp(24), Ui.dp(24), Ui.dp(24));
+        status.setPadding(Ui.dp(Dim.S3), Ui.dp(Dim.S3), Ui.dp(Dim.S3), Ui.dp(Dim.S3));
         bar0 = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar0.setMax(1000);
         content.addView(status, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         content.addView(bar0, new FrameLayout.LayoutParams(Ui.dp(240), -2, Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL));
-        ((FrameLayout.LayoutParams) bar0.getLayoutParams()).topMargin = Ui.dp(48);
+        ((FrameLayout.LayoutParams) bar0.getLayoutParams()).topMargin = Ui.dp(Dim.S4);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
 
         foot = new LinearLayout(this);
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setBackgroundColor(Ui.BAR);
-        foot.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(8), Ui.dp(6));
-        info = Ui.text(this, "", 13, Ui.META, Ui.REGULAR);
+        foot.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1));
+        info = Ui.text(this, "", Dim.T_CAPTION, Ui.META, Ui.REGULAR);
         info.setGravity(Gravity.CENTER);
         foot.addView(btn("‹ Zurück", () -> step(-1)));
         foot.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
@@ -160,21 +160,21 @@ public final class BookReader extends Activity {
     }
 
     private TextView btn(String s, Runnable r) {
-        TextView t = Ui.text(this, s, 15, Ui.TEXT, Ui.MEDIUM);
+        TextView t = Ui.text(this, s, Dim.T_LEAD, Ui.TEXT, Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(Ui.dp(44));
         t.setMinWidth(Ui.dp(44));
-        t.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
+        t.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
         StateListDrawable d = new StateListDrawable();
-        d.addState(new int[] {android.R.attr.state_focused}, Ui.box(Ui.CARD, 12, Ui.TEXT, Ui.dp(2)));
-        d.addState(new int[] {android.R.attr.state_pressed}, Ui.box(Ui.LINE, 12, 0, 0));
-        d.addState(new int[0], Ui.box(Ui.CARD, 12, 0, 0));
+        d.addState(new int[] {android.R.attr.state_focused}, Ui.box(Ui.CARD, P.R_CARD, Ui.TEXT, Ui.dp(2)));
+        d.addState(new int[] {android.R.attr.state_pressed}, Ui.box(Ui.LINE, P.R_CARD, 0, 0));
+        d.addState(new int[0], Ui.box(Ui.CARD, P.R_CARD, 0, 0));
         t.setBackground(d);
         t.setFocusable(true);
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = Ui.dp(4);
-        lp.rightMargin = Ui.dp(4);
+        lp.leftMargin = Ui.dp(Dim.S0);
+        lp.rightMargin = Ui.dp(Dim.S0);
         t.setLayoutParams(lp);
         return t;
     }
@@ -363,7 +363,7 @@ public final class BookReader extends Activity {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ListView lv = new ListView(this);
-        lv.setBackground(Ui.box(Ui.CARD, 16, Ui.LINE, Ui.dp(1)));
+        lv.setBackground(Ui.box(Ui.CARD, P.R_PANEL, Ui.LINE, Ui.dp(1)));
         lv.setDividerHeight(0);
         lv.setSelector(Ui.box(0x33FFFFFF, 10, 0, 0));
         int at = 0;
@@ -371,10 +371,10 @@ public final class BookReader extends Activity {
         final int here = at;
         lv.setAdapter(new ArrayAdapter<String[]>(this, 0, toc) {
             @Override public View getView(int i, View v, ViewGroup p) {
-                TextView t = v instanceof TextView ? (TextView) v : Ui.text(getContext(), "", 15, INK, Ui.REGULAR);
+                TextView t = v instanceof TextView ? (TextView) v : Ui.text(getContext(), "", Dim.T_LEAD, INK, Ui.REGULAR);
                 t.setText(getItem(i)[0]);
                 t.setTextColor(i == here ? ACCENT : INK);
-                t.setPadding(Ui.dp(18), Ui.dp(13), Ui.dp(18), Ui.dp(13));
+                t.setPadding(Ui.dp(Dim.S2), Ui.dp(Dim.S1H), Ui.dp(Dim.S2), Ui.dp(Dim.S1H));
                 return t;
             }
         });

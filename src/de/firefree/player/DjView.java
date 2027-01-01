@@ -85,14 +85,14 @@ final class DjView extends Screen implements AudioPlayer.Listener {
             down.setContentDescription("Schließen");
             PhoneNowPlaying.tap(down, close);
             LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44));
-            dl.leftMargin = -Ui.dp(10);
+            dl.leftMargin = -Ui.dp(Dim.S1H);
             head.addView(down, dl);
         }
         TextView name = Ui.text(a, "DJ", tv ? Dim.T_ROW : P.T_ROW, Ui.TEXT, Ui.BOLD);
         head.addView(name, new LinearLayout.LayoutParams(-2, -2));
         title = MusicUi.text(a, "", tv ? Dim.T_ROW : P.T_ROW, 0xB3FFFFFF, Ui.MEDIUM);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = Ui.dp(12);
+        tl.leftMargin = Ui.dp(Dim.S1H);
         head.addView(title, tl);
         left.addView(head, new LinearLayout.LayoutParams(tv ? Ui.dp(TV_LEFT) : -1, -2));
         if (!tv) {
@@ -100,7 +100,7 @@ final class DjView extends Screen implements AudioPlayer.Listener {
             slot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> post(this::placeOrb));
         }
 
-        said = Ui.text(a, "", 30, Ui.TEXT, Ui.BOLD);
+        said = Ui.text(a, "", Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
         said.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         if (!tv && android.os.Build.VERSION.SDK_INT >= 26) said.setAutoSizeTextTypeUniformWithConfiguration(Ui.dp(13), Ui.dp(27), Ui.dp(1), android.util.TypedValue.COMPLEX_UNIT_PX); // its place is fixed, so the words give way
         said.setLineSpacing(0, 1.12f);
@@ -116,23 +116,23 @@ final class DjView extends Screen implements AudioPlayer.Listener {
         row.setClipChildren(false);
         LinearLayout open = new LinearLayout(a);
         open.setGravity(Gravity.CENTER_VERTICAL);
-        open.setPadding(Ui.dp(6), Ui.dp(6), Ui.dp(tv ? 16 : 4), Ui.dp(6));
+        open.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(tv ? 16 : 4), Ui.dp(Dim.S1));
         cover = new RoundImage(a, Ui.dp(Dim.R_SMALL));
         int cs = tv ? 52 : 56;
         open.addView(cover, new LinearLayout.LayoutParams(Ui.dp(cs), Ui.dp(cs)));
         LinearLayout tt = new LinearLayout(a);
         tt.setOrientation(LinearLayout.VERTICAL);
-        song = MusicUi.text(a, "", tv ? Dim.T_LEAD : P.T_BODY + 2, Ui.TEXT, Ui.BOLD);
+        song = MusicUi.text(a, "", tv ? Dim.T_LEAD : P.T_LEAD, Ui.TEXT, Ui.BOLD);
         artist = MusicUi.text(a, "", tv ? Dim.T_BODY : P.T_BODY, 0xB3FFFFFF, Ui.REGULAR);
         tt.addView(song);
         tt.addView(artist);
         LinearLayout.LayoutParams ttl = new LinearLayout.LayoutParams(0, -2, 1f);
-        ttl.leftMargin = Ui.dp(14);
+        ttl.leftMargin = Ui.dp(Dim.S1H);
         open.addView(tt, ttl);
         open.setContentDescription("Player öffnen");
         button(open, Dim.R_CARD, 1.02f, player);
         LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(tv ? Ui.dp(TV_LEFT - 106) : 0, -2, tv ? 0 : 1f);
-        ol.leftMargin = -Ui.dp(6);
+        ol.leftMargin = -Ui.dp(Dim.S1);
         row.addView(open, ol);
         play = MusicUi.round(a, Ico.PAUSE, 44, 20, true);
         Ico next = MusicUi.round(a, Ico.NEXT, 44, 20, false);
@@ -173,8 +173,8 @@ final class DjView extends Screen implements AudioPlayer.Listener {
     /** The full player's bar, with the time on both sides. */
     private void addSeek(LinearLayout l) {
         l.setGravity(Gravity.CENTER_VERTICAL);
-        now = Ui.text(act, "0:00", 12, 0xB8FFFFFF, Ui.REGULAR);
-        total = Ui.text(act, "0:00", 12, 0xB8FFFFFF, Ui.REGULAR);
+        now = Ui.text(act, "0:00", Dim.T_TAG, 0xB8FFFFFF, Ui.REGULAR);
+        total = Ui.text(act, "0:00", Dim.T_TAG, 0xB8FFFFFF, Ui.REGULAR);
         total.setGravity(Gravity.END);
         seek = new PhoneNowPlaying.Seek(act);
         l.addView(now, new LinearLayout.LayoutParams(Ui.dp(40), -2));
@@ -222,7 +222,7 @@ final class DjView extends Screen implements AudioPlayer.Listener {
         if (!tv) t.setBackground(white ? Ui.box(0xFFFFFFFF, h / 2f, 0, 0) : Glass.panel(h / 2f));
         button(t, h / 2f, Focus.SCALE, go);
         LinearLayout.LayoutParams lp = tv ? new LinearLayout.LayoutParams(-2, Ui.dp(h)) : new LinearLayout.LayoutParams(0, Ui.dp(h), 1f);
-        if (parent.getChildCount() > 0) lp.leftMargin = Ui.dp(10);
+        if (parent.getChildCount() > 0) lp.leftMargin = Ui.dp(Dim.S1H);
         parent.addView(t, lp);
         askLine.add(t);
         return t;

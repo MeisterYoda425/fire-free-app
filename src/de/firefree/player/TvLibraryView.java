@@ -89,7 +89,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
     private Dpad.Lazy lazy;
     private AlbumView detail;
     private int filter, pending, gen;
-    private boolean resumed, destroyed, backDown;
+    private boolean resumed, destroyed, backDown, failed; // failed: OK on the chosen filter asks again
     private View lastFocus;
 
     private void follow() { if (pending != filter && act.getCurrentFocus() == chips.get(pending)) select(pending); }
@@ -165,7 +165,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
                 ui.removeCallbacks(followR);
                 if (f && Focus.kb && idx != filter) { pending = idx; ui.postDelayed(followR, 200); } // the grid follows the focus once it rests
             });
-            Press.click(t, Focus.SCALE, .94f, () -> select(idx == filter && idx != VIEWS ? VIEWS : idx)); // the active chip again = back to "Mediatheken", like the phone
+            Press.click(t, Focus.SCALE, .94f, () -> select(idx == filter && idx != VIEWS && !failed ? VIEWS : idx)); // the active chip again = back to "Mediatheken", like the phone
             chips.add(t); // chips stay indexed by filter id
         }
         for (int i = 0; i < ORDER.length; i++) { // shown like the phone: the real libraries first
@@ -225,7 +225,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
     }
 
     private void select(int i) {
-        if (i == filter) { page.smoothScrollTo(0, 0); return; }
+        if (i == filter && !failed) { page.glideTo(0); return; }
         filter = i;
         chipLine.last = pos(i);
         jf.prefs.edit().putInt("tvlib_filter", i).apply();
@@ -234,8 +234,17 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
         load();
     }
 
+    private void place(boolean middle) {
+        LayoutParams l = (LayoutParams) msg.getLayoutParams();
+        l.gravity = middle ? Gravity.CENTER : Gravity.TOP | Gravity.START;
+        l.leftMargin = middle ? 0 : Ui.dp(Dim.EDGE);
+        l.topMargin = middle ? 0 : Ui.dp(MusicView.HEAD_H + Dim.S4);
+        msg.setLayoutParams(l);
+    }
+
     private void load() {
         final int g = ++gen, f = filter;
+        place(false);
         msg.setText("Lädt …");
         msg.setVisibility(VISIBLE);
         io.execute(() -> {
@@ -270,11 +279,13 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
             try { list.add(Math.min(1, list.size()), new JSONObject().put("Id", NEW_ID).put("Name", "Neue Playlist")); } catch (Exception ignored) {}
         }
         items = list;
+        failed = !ok;
         page.content.removeAllViews();
         lazy = null;
         boolean liked = filter == ALL || filter == LISTS;
         if (list.isEmpty() || (liked && list.size() == 1 && !ok)) {
-            msg.setText(!ok ? "Keine Verbindung zum Server." : filter == MOVIES || filter == SERIES ? "Noch keine Favoriten.\nMarkiere einen Titel mit dem Herz." : "Hier ist noch nichts.");
+            place(!list.isEmpty()); // never over the liked tile
+            msg.setText(!ok ? "Keine Verbindung zum Server.\nOK auf dem gewählten Filter lädt neu." : filter == MOVIES || filter == SERIES ? "Noch keine Favoriten.\nMarkiere einen Titel mit dem Herz." : "Hier ist noch nichts.");
             msg.setVisibility(VISIBLE);
         } else msg.setVisibility(GONE);
         if (!list.isEmpty()) {

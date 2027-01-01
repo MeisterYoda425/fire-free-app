@@ -100,7 +100,7 @@ final class PhoneSettings extends Screen {
     private final Page page;
     private LinearLayout col; // where the next card goes
     private TextView stillV, jumpV, jumpBookV, syncV;
-    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, geminiV, cacheV, fadeV, rgV, djV, tellsV, sleepV, introV, themeV;
+    private TextView kbpsV, qualityV, cellV, audioV, subLangV, subsV, tmdbV, geminiV, cacheV, fadeV, rgV, djV, driveV, tellsV, sleepV, introV, themeV;
     private Toggle spoilerT;
     private boolean destroyed;
     private static List<String[]> cultures; // {code, German name}, loaded once
@@ -209,7 +209,7 @@ final class PhoneSettings extends Screen {
         il.topMargin = d(P.S2);
         outer.addView(in, il);
         none = Ui.text(a, "Dazu gibt es keine Einstellung.", P.T_BODY, Ui.INK3, Ui.REGULAR);
-        none.setPadding(d(4), d(P.S3), 0, 0);
+        none.setPadding(d(Dim.S0), d(P.S3), 0, 0);
         none.setVisibility(GONE);
         outer.addView(none, new LinearLayout.LayoutParams(-1, -2));
         col = main = box(outer);
@@ -273,34 +273,42 @@ final class PhoneSettings extends Screen {
         in.setOrientation(LinearLayout.VERTICAL);
         in.setPadding(d(P.S2), d(P.S2), d(P.S2), d(P.S2));
         c.addView(in, new LinearLayout.LayoutParams(-1, -2));
-        in.addView(Ui.text(a, "Update verfügbar \u00b7 " + v, P.T_BODY + 1, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+        in.addView(Ui.text(a, "Update verfügbar \u00b7 " + v, P.T_LEAD, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         String log = PlayerUpdater.changelog(a);
         if (!log.isEmpty()) {
             TextView t = Ui.text(a, log, P.T_CAPTION, Ui.INK3, Ui.REGULAR);
             t.setLineSpacing(0, 1.25f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = d(6);
+            lp.topMargin = d(P.S1);
             in.addView(t, lp);
         }
         String st = PlayerUpdater.status.startsWith("Update verfügbar") ? "" : PlayerUpdater.status;
         if (!st.isEmpty()) {
             TextView t = Ui.text(a, st + (PlayerUpdater.desc.isEmpty() ? "" : ": " + PlayerUpdater.desc), P.T_CAPTION, Ui.TEXT2, Ui.MEDIUM);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = d(8);
+            lp.topMargin = d(P.S1);
             in.addView(t, lp);
         }
         TextView b = Ui.text(a, PlayerUpdater.busy ? "Bitte warten …" : "Installieren", P.T_BODY, 0xFF000000, Ui.BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(Ui.box(PlayerUpdater.busy ? 0xFF7C7C86 : 0xFFFFFFFF, 12, 0, 0));
+        b.setBackground(Ui.box(PlayerUpdater.busy ? 0xFF7C7C86 : 0xFFFFFFFF, P.R_CARD, 0, 0));
         if (!PlayerUpdater.busy) PhoneRows.tap(b, () -> PlayerUpdater.install(a), null);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, d(44));
-        bl.topMargin = d(12);
+        bl.topMargin = d(P.GAP);
         in.addView(b, bl);
     }
 
     private void updateTap() {
         if (PlayerUpdater.busy) return;
         if (PlayerUpdater.pending(a) != null) PlayerUpdater.install(a); else PlayerUpdater.check(a, true);
+    }
+
+    /** Nothing of the house to see yet: how it gets here. */
+    private void houseHelp() {
+        TextView t = Ui.text(a, "Hier erscheinen Lampen, Heizung, Szenen und Kameras aus Home Assistant. Das richtet ein Administrator einmal ein:\n\n1. Öffne im Browser die Seite „Fire Free · Dienst“ auf dem Server (Port 8095).\n2. Schalte „Home Assistant verbinden“ ein und trage dort Adresse und Zugangsschlüssel ein.\n3. Wähle unter „Geräte und Benutzer auswählen“, was hier erscheint und wer es benutzen darf.\n\nDanach steht oben auf der Startseite ein Haus.", P.T_BODY, Ui.INK3, Ui.REGULAR);
+        t.setLineSpacing(0, 1.25f);
+        t.setPadding(d(P.EDGE), 0, d(P.EDGE), d(P.S3));
+        PhoneSheet.of(a).header(null, "Zuhause", "Noch nichts freigegeben").body(t).show();
     }
 
     private void buildTop() {
@@ -318,7 +326,7 @@ final class PhoneSettings extends Screen {
         col.addView(house, new LinearLayout.LayoutParams(-1, -2));
         Runnable show = () -> {
             house.removeAllViews();
-            if (HomeNet.on) nav(card(null, house), IconView.GEAR, "Zuhause", () -> "Licht, Heizung und mehr", () -> HomeSheet.open(a, jf, true));
+            nav(card(null, house), IconView.HOUSE, "Zuhause", () -> HomeNet.on ? "Licht, Heizung und mehr" : "Noch nichts freigegeben", () -> { if (HomeNet.on) HomePage.open(a, jf, true); else houseHelp(); });
         };
         show.run();
         HomeNet.check(jf, () -> ui.post(() -> { if (!destroyed) show.run(); }));
@@ -340,7 +348,7 @@ final class PhoneSettings extends Screen {
                 + " · Lückenlos " + (jf.prefs.getBoolean(GAPLESS, true) ? "an" : "aus"), () -> sub(MUSIC));
         nav(g, IconView.ALARM, "Wecker", this::alarmSummary, () -> PhoneAlarm.open(a, AudioPlayer.get(a, jf), this::paint));
         g = card(null);
-        nav(g, IconView.GEAR, "Startseite & Darstellung", () -> "Hero " + (jf.prefs.getBoolean(HERO_AUTOPLAY, true) ? "wechselt" : "fest")
+        nav(g, IconView.GEAR, "Startseite & Darstellung", () -> "Titelbild " + (jf.prefs.getBoolean(HERO_AUTOPLAY, true) ? "wechselt" : "fest")
                 + " · Titelmusik " + (jf.prefs.getBoolean(ThemeMusic.ON, true) ? "an" : "aus"), () -> sub(HOME));
         nav(g, IconView.SIGNAL, "Mobile Daten", () -> cellText() + " · Musik " + KBPS_NAMES[indexOf(KBPS_VALUES, jf.prefs.getInt(AudioPlayer.CELL_KBPS, 0))], () -> sub(DATA));
         g = card(null);
@@ -355,7 +363,7 @@ final class PhoneSettings extends Screen {
         LinearLayout acc = card(null);
         acc.addView(accountHeader(false), new LinearLayout.LayoutParams(-1, -2));
         divider(acc);
-        TextView out = Ui.text(a, "Abmelden", P.T_BODY + 2, 0xFFFF6B6B, Ui.MEDIUM);
+        TextView out = Ui.text(a, "Abmelden", P.T_LEAD, 0xFFFF6B6B, Ui.MEDIUM);
         out.setGravity(Gravity.CENTER_VERTICAL);
         out.setPadding(d(P.S2), 0, d(P.S2), 0);
         PhoneRows.tap(out, this::confirmLogout, null);
@@ -403,6 +411,8 @@ final class PhoneSettings extends Screen {
         divider(mus);
         switchRow(mus, "Danach ähnliche Titel", "Nach der Warteschlange läuft ein passender Mix weiter", AUTOMIX, true);
         divider(mus);
+        driveV = row(mus, "Fahrmodus bei Bluetooth", this::pickDrive);
+        divider(mus);
         djV = row(mus, "Stimme des DJs", this::pickVoice);
         divider(mus);
         tellsV = row(mus, "DJ erzählt", () -> pickInt("DJ erzählt etwas zum Lied", TasteLogic.TELLS, null, Dj.TELLS, 0));
@@ -418,7 +428,7 @@ final class PhoneSettings extends Screen {
 
     private void buildHome() {
         LinearLayout look = card(label("Darstellung"));
-        switchRow(look, "Hero wechselt automatisch", "Das große Bild oben wechselt alle paar Sekunden", HERO_AUTOPLAY, true);
+        switchRow(look, "Titelbild wechselt automatisch", "Das große Bild oben wechselt alle paar Sekunden", HERO_AUTOPLAY, true);
         rowsBox = card(label("Reihen der Startseite"));
         texts.put(rowsBox, "Reihen der Startseite ordnen");
         buildRows();
@@ -504,10 +514,10 @@ final class PhoneSettings extends Screen {
         sv.setSingleLine(true);
         sv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams svl = new LinearLayout.LayoutParams(-1, -2);
-        svl.topMargin = d(3);
+        svl.topMargin = d(Dim.S0);
         names.addView(sv, svl);
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
-        nl.leftMargin = d(14);
+        nl.leftMargin = d(P.GAP);
         who.addView(names, nl);
         if (chevron) who.addView(chevron(), chevronLp());
         return who;
@@ -521,7 +531,7 @@ final class PhoneSettings extends Screen {
 
     private LinearLayout.LayoutParams chevronLp() {
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(d(16), d(16));
-        cl.leftMargin = d(6);
+        cl.leftMargin = d(P.S1);
         return cl;
     }
 
@@ -532,29 +542,29 @@ final class PhoneSettings extends Screen {
         texts.put(r, title);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
+        r.setPadding(d(P.S2), d(P.GAP), d(P.S2), d(P.GAP));
         FrameLayout tile = new FrameLayout(a);
-        tile.setBackground(Ui.box(0xFF2A2A2C, 12, 0, 0));
+        tile.setBackground(Ui.box(0xFF2A2A2C, P.R_CARD, 0, 0));
         IconView ic = new IconView(a, icon, 20);
         ic.setColor(Ui.TEXT);
         tile.addView(ic, new FrameLayout.LayoutParams(d(20), d(20), Gravity.CENTER));
         r.addView(tile, new LinearLayout.LayoutParams(d(36), d(36)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(Ui.text(a, title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(Ui.text(a, title, P.T_LEAD, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
         if (sum != null) {
             TextView s = Ui.text(a, "", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
             s.setSingleLine(true);
             s.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-            sl.topMargin = d(2);
+            sl.topMargin = d(Dim.NUDGE);
             tx.addView(s, sl);
             Runnable up = () -> s.setText(sum.get());
             sums.add(up);
             up.run();
         }
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = d(14);
+        tl.leftMargin = d(P.GAP);
         r.addView(tx, tl);
         r.addView(chevron(), chevronLp());
         PhoneRows.tap(r, tap, null);
@@ -583,7 +593,7 @@ final class PhoneSettings extends Screen {
         TextView v = Ui.text(a, t, P.T_CAPTION, Ui.INK3, Ui.BOLD);
         v.setAllCaps(true);
         v.setLetterSpacing(.06f);
-        v.setPadding(d(4), d(P.S3), 0, d(P.S1));
+        v.setPadding(d(Dim.S0), d(P.S3), 0, d(P.S1));
         return v;
     }
 
@@ -622,7 +632,7 @@ final class PhoneSettings extends Screen {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(d(P.S2), 0, d(P.S2), 0);
-        TextView t = Ui.text(a, title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM);
+        TextView t = Ui.text(a, title, P.T_LEAD, Ui.TEXT, Ui.MEDIUM);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -635,7 +645,7 @@ final class PhoneSettings extends Screen {
             IconView ch = new IconView(a, IconView.CHEVRON, 16);
             ch.setColor(Ui.INK3);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(d(16), d(16));
-            cl.leftMargin = d(4);
+            cl.leftMargin = d(Dim.S0);
             r.addView(ch, cl);
             PhoneRows.tap(r, tap, null);
         }
@@ -660,7 +670,7 @@ final class PhoneSettings extends Screen {
             r.setOrientation(LinearLayout.HORIZONTAL);
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(d(P.S2), 0, d(P.S1), 0);
-            TextView t = Ui.text(a, RowPrefs.name(e.key), P.T_BODY + 1, e.visible ? Ui.TEXT : Ui.INK3, Ui.MEDIUM);
+            TextView t = Ui.text(a, RowPrefs.name(e.key), P.T_LEAD, e.visible ? Ui.TEXT : Ui.INK3, Ui.MEDIUM);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -698,14 +708,14 @@ final class PhoneSettings extends Screen {
         texts.put(r, title + " " + sub);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(d(P.S2), d(12), d(P.S2), d(12));
+        r.setPadding(d(P.S2), d(P.GAP), d(P.S2), d(P.GAP));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(Ui.text(a, title, P.T_BODY + 1, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(Ui.text(a, title, P.T_LEAD, Ui.TEXT, Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
         TextView s = Ui.text(a, sub, P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         s.setLineSpacing(0, 1.2f);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = d(3);
+        sl.topMargin = d(Dim.S0);
         tx.addView(s, sl);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
         tl.rightMargin = d(P.S2);
@@ -752,16 +762,17 @@ final class PhoneSettings extends Screen {
         set(cellV, cellText());
         set(kbpsV, KBPS_NAMES[indexOf(KBPS_VALUES, jf.prefs.getInt(AudioPlayer.CELL_KBPS, 0))]);
         if (ratingV != null) ratingV.setText(RatingFilter.name(jf.prefs.getInt(RatingFilter.PREF, RatingFilter.ALL)));
-        set(pinV, RatingFilter.hasPin(jf) ? "gesetzt" : "nicht gesetzt");
+        set(pinV, RatingFilter.hasPin(jf) ? "Gesetzt" : "Nicht gesetzt");
         set(subsV, SUBS_NAMES[Math.max(0, Math.min(2, jf.prefs.getInt(SUBS, 0)))]);
         if (audioV != null) audioV.setText(langLabel(jf.prefs.getString(AUDIO_LANG, "")));
         if (subLangV != null) subLangV.setText(langLabel(jf.prefs.getString(SUB_LANG, "")));
-        set(tmdbV, Top10.key(jf).isEmpty() ? "nicht gesetzt" : "gesetzt");
-        set(geminiV, Lyrics.geminiKey(jf.prefs).isEmpty() ? "aus" : "an");
+        set(tmdbV, Top10.key(jf).isEmpty() ? "Nicht gesetzt" : "Gesetzt");
+        set(geminiV, Lyrics.geminiKey(jf.prefs).isEmpty() ? "Aus" : "An");
         set(fadeV, CROSSFADE_NAMES[indexOf(CROSSFADE_VALUES, jf.prefs.getInt(CROSSFADE, 0))]);
         set(rgV, RG_NAMES[indexOf(RG_VALUES, jf.prefs.getInt(AudioPlayer.RG, 2))]);
         set(tellsV, TasteLogic.TELLS[Math.max(0, Math.min(TasteLogic.TELLS.length - 1, jf.prefs.getInt(Dj.TELLS, 0)))]);
         set(djV, DjVoice.label(jf.prefs));
+        set(driveV, jf.prefs.getString(DriveReceiver.NAME, "Aus"));
         set(sleepV, SLEEP_NAMES[indexOf(SLEEP_VALUES, jf.prefs.getInt(SLEEP_DEFAULT, 0))]);
         if (themeV != null) themeV.setText(ThemeLogic.LEVEL_NAMES[ThemeLogic.nearestLevel(ThemeMusic.volume(jf))]);
         set(stillV, STILL_NAMES[indexOf(STILL_VALUES, jf.prefs.getInt(STILL, 4))]);
@@ -786,6 +797,24 @@ final class PhoneSettings extends Screen {
     }
 
     /** Choice sheet for an Int pref: values[i] is stored for names[i]; values == null = the index itself. */
+    /** Which paired device opens driving mode when it connects; "Aus" until one is picked. */
+    private void pickDrive() {
+        String now = jf.prefs.getString(DriveReceiver.PREF, "");
+        List<Overlays.Row> rows = new ArrayList<>();
+        if (android.os.Build.VERSION.SDK_INT >= 31 && a.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            a.requestPermissions(new String[] {"android.permission.BLUETOOTH_CONNECT"}, 48); // "Geräte in der Nähe"; the list is there at the next tap
+        rows.add(new Overlays.Row("Aus", null, () -> { jf.prefs.edit().remove(DriveReceiver.PREF).remove(DriveReceiver.NAME).apply(); paint(); }).checked(now.isEmpty()));
+        try {
+            android.bluetooth.BluetoothAdapter bt = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (bt != null) for (android.bluetooth.BluetoothDevice x : bt.getBondedDevices()) {
+                String name = x.getName() == null ? "Gerät ohne Namen" : x.getName(), at = x.getAddress();
+                rows.add(new Overlays.Row(name, null, () -> { jf.prefs.edit().putString(DriveReceiver.PREF, at).putString(DriveReceiver.NAME, name).apply(); paint(); }).checked(at.equals(now)));
+            }
+            if (rows.size() == 1) rows.add(Overlays.Row.head(bt != null && bt.isEnabled() ? "Noch kein Gerät gekoppelt" : "Bluetooth ist aus"));
+        } catch (SecurityException e) { rows.add(Overlays.Row.head("Erlaube Fire Free „Geräte in der Nähe“ in den App-Einstellungen")); }
+        a.showOverlay(PhoneRows.sheet(a, "Fahrmodus bei Bluetooth", rows));
+    }
+
     private void pickVoice() {
         List<Overlays.Row> rows = new ArrayList<>();
         for (String n : DjVoice.labels(jf.prefs)) rows.add(new Overlays.Row(n, null, () -> { DjVoice.choose(jf.prefs, n); paint(); }).checked(n.equals(DjVoice.label(jf.prefs))));
@@ -988,12 +1017,12 @@ final class PhoneSettings extends Screen {
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setClickable(true);
-        panel.setPadding(d(P.S2 + 4), d(P.S2 + 4), d(P.S2 + 4), d(P.S2 + 4));
-        panel.setBackground(Ui.box(0xFF1C1C1E, P.R_PANEL + 4, Ui.LINE, Math.max(1, d(1))));
+        panel.setPadding(d(P.EDGE), d(P.EDGE), d(P.EDGE), d(P.EDGE));
+        panel.setBackground(Ui.box(0xFF1C1C1E, P.R_SHEET, Ui.LINE, Math.max(1, d(1))));
         panel.addView(Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         TextView sub = Ui.text(a, subText, P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = d(6);
+        sl.topMargin = d(P.S1);
         panel.addView(sub, sl);
         EditText in = new EditText(a);
         in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
@@ -1004,24 +1033,24 @@ final class PhoneSettings extends Screen {
         in.setHintTextColor(Ui.INK3);
         in.setTextColor(Ui.TEXT);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(P.T_ROW));
-        in.setBackground(Ui.box(0xFF000000, 12, Ui.LINE, Math.max(1, d(1))));
+        in.setBackground(Ui.box(0xFF000000, P.R_CARD, Ui.LINE, Math.max(1, d(1))));
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, d(48));
         il.topMargin = d(P.S2);
         panel.addView(in, il);
         TextView err = Ui.text(a, "", P.T_CAPTION, 0xFFFF6B6B, Ui.MEDIUM);
         err.setVisibility(View.GONE);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, -2);
-        el.topMargin = d(8);
+        el.topMargin = d(P.S1);
         panel.addView(err, el);
         LinearLayout btns = new LinearLayout(a);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, d(P.CTA));
         bl.topMargin = d(P.S2);
         panel.addView(btns, bl);
-        TextView cancel = Ui.text(a, "Abbrechen", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+        TextView cancel = Ui.text(a, "Abbrechen", P.T_LEAD, Ui.TEXT, Ui.BOLD);
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(Ui.box(0xFF2A2A2C, P.CTA / 2f, 0, 0));
-        TextView ok = Ui.text(a, "Weiter", P.T_BODY + 1, 0xFF000000, Ui.BOLD);
+        TextView ok = Ui.text(a, "Weiter", P.T_LEAD, 0xFF000000, Ui.BOLD);
         ok.setGravity(Gravity.CENTER);
         ok.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -1061,13 +1090,13 @@ final class PhoneSettings extends Screen {
         LinearLayout panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setClickable(true);
-        panel.setPadding(d(P.S2 + 4), d(P.S2 + 4), d(P.S2 + 4), d(P.S2 + 4));
-        panel.setBackground(Ui.box(0xFF1C1C1E, P.R_PANEL + 4, Ui.LINE, Math.max(1, d(1))));
+        panel.setPadding(d(P.EDGE), d(P.EDGE), d(P.EDGE), d(P.EDGE));
+        panel.setBackground(Ui.box(0xFF1C1C1E, P.R_SHEET, Ui.LINE, Math.max(1, d(1))));
         panel.addView(Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         TextView sub = Ui.text(a, subText, P.T_CAPTION, Ui.INK3, Ui.REGULAR);
         sub.setLineSpacing(0, 1.25f);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = d(6);
+        sl.topMargin = d(P.S1);
         panel.addView(sub, sl);
         EditText in = new EditText(a);
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -1076,8 +1105,8 @@ final class PhoneSettings extends Screen {
         in.setHintTextColor(Ui.INK3);
         in.setTextColor(Ui.TEXT);
         in.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, d(P.T_BODY));
-        in.setBackground(Ui.box(0xFF000000, 12, Ui.LINE, Math.max(1, d(1))));
-        in.setPadding(d(14), 0, d(14), 0);
+        in.setBackground(Ui.box(0xFF000000, P.R_CARD, Ui.LINE, Math.max(1, d(1))));
+        in.setPadding(d(P.GAP), 0, d(P.GAP), 0);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, d(48));
         il.topMargin = d(P.S2);
         panel.addView(in, il);
@@ -1086,10 +1115,10 @@ final class PhoneSettings extends Screen {
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, d(P.CTA));
         bl.topMargin = d(P.S2);
         panel.addView(btns, bl);
-        TextView cancel = Ui.text(a, "Abbrechen", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+        TextView cancel = Ui.text(a, "Abbrechen", P.T_LEAD, Ui.TEXT, Ui.BOLD);
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(Ui.box(0xFF2A2A2C, P.CTA / 2f, 0, 0));
-        TextView save = Ui.text(a, "Speichern", P.T_BODY + 1, 0xFF000000, Ui.BOLD);
+        TextView save = Ui.text(a, "Speichern", P.T_LEAD, 0xFF000000, Ui.BOLD);
         save.setGravity(Gravity.CENTER);
         save.setBackground(Ui.box(0xFFFFFFFF, P.CTA / 2f, 0, 0));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f);

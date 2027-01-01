@@ -70,19 +70,19 @@ final class Overlays {
         };
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(Dim.U8), Ui.dp(Dim.U8), Ui.dp(Dim.U8), Ui.dp(Dim.U8));
+        col.setPadding(Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1), Ui.dp(Dim.S1));
         if (top != null) col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         for (Row r : rows) {
             if (r.header) {
                 TextView h = Ui.text(a, r.label, Dim.T_CAPTION, Dim.INK3, Ui.BOLD);
-                h.setPadding(Ui.dp(Dim.U12), Ui.dp(Dim.U6), Ui.dp(Dim.U12), Ui.dp(Dim.U4));
+                h.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1), Ui.dp(Dim.S1H), Ui.dp(Dim.S0));
                 col.addView(h, new LinearLayout.LayoutParams(-1, -2));
                 continue;
             }
             LinearLayout row = new LinearLayout(a);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Ui.dp(Dim.U12), 0, Ui.dp(Dim.U12), 0);
+            row.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             if (r.icon >= 0) {
                 IconView ic = new IconView(a, r.icon, Dim.ICON);
                 LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(Dim.ICON), Ui.dp(Dim.ICON));
@@ -110,7 +110,7 @@ final class Overlays {
             col.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(Dim.U38)));
             focusables.add(row);
         }
-        ScrollView sv = new ScrollView(a) { // stays clipped when showOverlay runs Ui.noClip: long menus scroll inside their box
+        ScrollView sv = new SoftScroll(a) { // stays clipped when showOverlay runs Ui.noClip: long menus scroll inside their box
             @Override public void setClipChildren(boolean c) { super.setClipChildren(true); }
             @Override protected void dispatchDraw(android.graphics.Canvas c) {
                 c.save();
@@ -164,7 +164,7 @@ final class Overlays {
     /** Account menu below the avatar button (preview .menu): current user, add server, log out. */
     static Overlay account(Activity a, Jf jf, Nav nav) {
         List<Row> rows = new ArrayList<>();
-        rows.add(Row.head("Konto wechseln"));
+        rows.add(Row.head("Konto"));
         String u = jf.userName();
         rows.add(new Row(u.isEmpty() ? "Angemeldet" : u, null, null).checked(true));
         rows.add(new Row("Einstellungen", null, () -> openSettings(a)).icon(IconView.GEAR).first());
@@ -172,11 +172,11 @@ final class Overlays {
         rows.add(new Row("Server hinzufügen", "+", nav::addServer));
         rows.add(new Row("Abmelden", null, () -> { // asks first: one slip of OK would end the session
             List<Row> ask = new ArrayList<>();
-            ask.add(Row.head("Wirklich abmelden?"));
+            ask.add(Row.head("Von diesem Server abmelden?"));
             ask.add(new Row("Abbrechen", null, null).first());
-            ask.add(new Row("Abmelden", null, nav::logout).color(0xFFFF5B50));
+            ask.add(new Row("Abmelden", null, nav::logout).color(0xFFFF6B6B));
             nav.showOverlay(menu(a, nav, ask, Dim.PANEL_W, -1, 35, Dim.BAR_BOTTOM, 260));
-        }).color(0xFFFF5B50));
+        }).color(0xFFFF6B6B));
         return menu(a, nav, rows, Dim.PANEL_W, -1, 35, Dim.BAR_BOTTOM, 260); // hangs right under the header bar
     }
 }

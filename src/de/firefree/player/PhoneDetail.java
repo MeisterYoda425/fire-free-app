@@ -123,7 +123,7 @@ final class PhoneDetail extends Screen {
         PosterFly.shadow(poster);
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(d(140), d(210));
         pp.gravity = Gravity.CENTER_HORIZONTAL;
-        pp.bottomMargin = d(16);
+        pp.bottomMargin = d(P.S2);
         txt.addView(poster, pp);
         txt.setClipChildren(false); // its shadow
         txt.setClipToPadding(false);
@@ -140,7 +140,7 @@ final class PhoneDetail extends Screen {
         title.setMaxLines(3);
         title.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(title, new LinearLayout.LayoutParams(-1, -2));
-        epTitle = Ui.text(a, "", P.T_ROW + 2, Ui.TEXT, Ui.BOLD);
+        epTitle = Ui.text(a, "", P.T_ROW, Ui.TEXT, Ui.BOLD);
         epTitle.setMaxLines(2);
         epTitle.setEllipsize(TextUtils.TruncateAt.END);
         epTitle.setVisibility(GONE);
@@ -151,12 +151,12 @@ final class PhoneDetail extends Screen {
         meta.setMaxLines(2); // no ellipsize: it turns the FSK BoxSpan into OBJ glyphs
         meta.setLineSpacing(0, 1.25f);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.topMargin = d(10);
+        mp.topMargin = d(P.S1);
         words.addView(meta, mp);
         badges = new LinearLayout(a);
         badges.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams bgp = new LinearLayout.LayoutParams(-2, -2);
-        bgp.topMargin = d(10);
+        bgp.topMargin = d(P.S1);
         words.addView(badges, bgp);
         tagline = Ui.text(a, "", P.T_BODY, Ui.TEXT, Ui.BOLD);
         tagline.setLineSpacing(0, 1.3f);
@@ -172,7 +172,7 @@ final class PhoneDetail extends Screen {
         dp.topMargin = d(P.S1);
         txt.addView(desc, dp);
         more = Ui.text(a, "Mehr", P.T_BODY, Ui.TEXT, Ui.BOLD);
-        more.setPadding(0, d(6), d(P.S2), d(6));
+        more.setPadding(0, d(P.S1), d(P.S2), d(P.S1));
         more.setVisibility(GONE);
         txt.addView(more, new LinearLayout.LayoutParams(-2, -2));
         PhoneLogin.tap(more, this::toggleDesc);
@@ -207,7 +207,7 @@ final class PhoneDetail extends Screen {
         errorBox.addView(errorText, new LinearLayout.LayoutParams(-2, -2));
         TextView retry = Ui.text(a, "Erneut versuchen", P.T_BODY, Ui.TEXT, Ui.BOLD);
         retry.setGravity(Gravity.CENTER);
-        retry.setPadding(d(20), 0, d(20), 0);
+        retry.setPadding(d(P.EDGE), 0, d(P.EDGE), 0);
         retry.setBackground(Glass.panel(P.CTA / 2f));
         LinearLayout.LayoutParams rtl = new LinearLayout.LayoutParams(-2, d(P.CTA));
         rtl.topMargin = d(P.S2);
@@ -479,10 +479,10 @@ final class PhoneDetail extends Screen {
         for (String s : list) {
             TextView t = Ui.text(a, s, P.T_CAPTION, 0xFFF0F0F2, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(d(6), 0, d(6), 0);
+            t.setPadding(d(P.S1), 0, d(P.S1), 0);
             t.setBackground(Ui.box(0, 4, 0x8CFFFFFF, Math.max(1, d(1))));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, d(20));
-            if (badges.getChildCount() > 0) lp.leftMargin = d(6);
+            if (badges.getChildCount() > 0) lp.leftMargin = d(P.S1);
             badges.addView(t, lp);
         }
         badges.setVisibility(!list.isEmpty() ? VISIBLE : withPoster && item != null && "Series".equals(item.type) ? INVISIBLE : GONE); // a series gets them later from an episode: what is below must not move then
@@ -494,7 +494,7 @@ final class PhoneDetail extends Screen {
         IconView v = new IconView(a, kind, 18);
         v.setBackground(Glass.circle());
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(d(P.CTA), d(P.CTA));
-        rp.leftMargin = d(10);
+        rp.leftMargin = d(P.GAP);
         btns.addView(v, rp);
         return v;
     }
@@ -517,14 +517,14 @@ final class PhoneDetail extends Screen {
             IconView pi = new IconView(a, IconView.PLAY, 16);
             pi.setColor(0xFF000000);
             pl.addView(pi, new LinearLayout.LayoutParams(d(16), d(16)));
-            playText = Ui.text(a, series ? "Abspielen" : it.posTicks > 0 ? "Fortsetzen" : "Abspielen", P.T_BODY + 1, 0xFF000000, Ui.BOLD);
+            playText = Ui.text(a, series ? "Abspielen" : it.posTicks > 0 ? "Fortsetzen" : "Abspielen", P.T_LEAD, 0xFF000000, Ui.BOLD);
             playText.setSingleLine(true);
             LinearLayout.LayoutParams ptp = new LinearLayout.LayoutParams(-2, -2);
             ptp.leftMargin = d(P.S1);
             pl.addView(playText, ptp);
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, d(P.CTA)), brp = (LinearLayout.LayoutParams) btns.getLayoutParams(); // a line of its own: next to four round buttons "Fortsetzen · S5 E12" has no room
             plp.topMargin = brp.topMargin;
-            brp.topMargin = d(10);
+            brp.topMargin = d(P.S1);
             txt.addView(pl, txt.indexOfChild(btns), plp);
             PhoneLogin.tap(pl, () -> {
                 if (series) {
@@ -555,12 +555,12 @@ final class PhoneDetail extends Screen {
 
         // "Von vorn": a second, dark pill under the row, only while something is started
         if (!set) {
-            TextView rs = Ui.text(a, series ? "Folge von vorn" : "Von vorn", P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+            TextView rs = Ui.text(a, series ? "Folge von vorn" : "Von vorn", P.T_LEAD, Ui.TEXT, Ui.BOLD);
             rs.setGravity(Gravity.CENTER);
             rs.setBackground(Glass.panel(P.CTA / 2f));
             rs.setVisibility(GONE);
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, d(P.CTA));
-            rl.topMargin = d(10);
+            rl.topMargin = d(P.S1);
             txt.addView(rs, rl);
             restartBtn = rs;
             PhoneLogin.tap(rs, () -> {
@@ -569,12 +569,12 @@ final class PhoneDetail extends Screen {
             });
             updateRestart();
             if (series) { // "Automatisch laden": keep the next episodes downloaded (SmartDownloads)
-                TextView auto = Ui.text(a, "Automatisch laden: " + SmartDownloads.label(a, it.id), P.T_BODY + 1, Ui.TEXT, Ui.BOLD);
+                TextView auto = Ui.text(a, "Automatisch laden: " + SmartDownloads.label(a, it.id), P.T_LEAD, Ui.TEXT, Ui.BOLD);
                 auto.setGravity(Gravity.CENTER);
                 auto.setSingleLine(true);
                 auto.setBackground(Glass.panel(P.CTA / 2f));
                 LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, d(P.CTA));
-                al.topMargin = d(10);
+                al.topMargin = d(P.S1);
                 txt.addView(auto, al);
                 PhoneLogin.tap(auto, () -> autoMenu(it.id, auto));
             }
@@ -582,7 +582,7 @@ final class PhoneDetail extends Screen {
                 DlButton.Pill dl = new DlButton.Pill(a, it.id);
                 dl.setBackground(Glass.panel(P.CTA / 2f));
                 LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(-1, d(P.CTA));
-                dp2.topMargin = d(10);
+                dp2.topMargin = d(P.S1);
                 txt.addView(dl, dp2);
                 PhoneLogin.tap(dl, () -> DlButton.tap(a, it.name, java.util.Collections.singletonList(Downloads.of(it))));
             }
@@ -671,7 +671,7 @@ final class PhoneDetail extends Screen {
         String rest = Cards.remaining(it);
         TextView t = Ui.text(a, rest == null ? "" : rest, P.T_CAPTION, Ui.META, Ui.REGULAR);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.leftMargin = d(10);
+        tl.leftMargin = d(P.GAP);
         progressRow.addView(t, tl);
         progressRow.setVisibility(VISIBLE);
     }
@@ -688,8 +688,8 @@ final class PhoneDetail extends Screen {
             if (item.seasonId != null && !item.seasonId.isEmpty()) rows.add(new String[] {"Zur Staffel", "season"});
         }
         if (item != null) rows.add(new String[] {"Teilen", "share"});
-        if (item != null && admin && !item.isEpisode()) rows.add(new String[] {"Zur Sammlung hinzufügen", "collect"});
-        if (item != null && admin) rows.add(new String[] {"Bearbeiten", "edit"});
+        if (item != null && ItemEdit.may && !item.isEpisode()) rows.add(new String[] {"Zur Sammlung hinzufügen", "collect"});
+        if (item != null && ItemEdit.may) rows.add(new String[] {"Bearbeiten", "edit"});
         if (rows.isEmpty()) return;
         a.showOverlay(new Sheet(a, rows));
     }
@@ -720,7 +720,7 @@ final class PhoneDetail extends Screen {
             g.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
             panel.setBackground(g);
             for (String[] row : rows) {
-                TextView t = Ui.text(act, row[0], P.T_BODY + 2, Ui.TEXT, Ui.MEDIUM);
+                TextView t = Ui.text(act, row[0], P.T_LEAD, Ui.TEXT, Ui.MEDIUM);
                 t.setGravity(Gravity.CENTER_VERTICAL);
                 PhoneLogin.tap(t, () -> {
                     act.closeOverlay();
@@ -818,7 +818,7 @@ final class PhoneDetail extends Screen {
         box.addView(msg, new LinearLayout.LayoutParams(-2, -2));
         TextView r = Ui.text(a, "Erneut versuchen", P.T_BODY, Ui.TEXT, Ui.BOLD);
         r.setGravity(Gravity.CENTER);
-        r.setPadding(d(20), 0, d(20), 0);
+        r.setPadding(d(P.EDGE), 0, d(P.EDGE), 0);
         r.setBackground(Glass.panel(P.CTA / 2f));
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, d(P.CTA));
         rl.topMargin = d(P.S2);
@@ -861,10 +861,9 @@ final class PhoneDetail extends Screen {
         }, () -> failSection("In dieser Sammlung", 1, () -> loadCollection(setId, skipSelf)));
     }
 
-    private static volatile boolean admin; // may edit titles; asked with every page, so a changed right shows
 
     private void loadAdmin() {
-        tryIo(() -> { boolean ok = AdminLogic.isAdmin(jf.http("GET", "/Users/Me", null)); admin = ok; if (ok) ui.post(() -> dotsBtn.setVisibility(VISIBLE)); }, () -> {});
+        ItemEdit.ask(jf, () -> dotsBtn.setVisibility(VISIBLE));
     }
 
     private void loadBonus() {
@@ -1070,7 +1069,7 @@ final class PhoneDetail extends Screen {
                     TextView v = Ui.text(a, kv.get(j)[1], P.T_META, 0xFFF0F0F2, Ui.REGULAR);
                     v.setLineSpacing(0, 1.25f);
                     LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(-1, -2);
-                    vl.topMargin = d(2);
+                    vl.topMargin = d(Dim.NUDGE);
                     cell.addView(v, vl);
                 }
                 LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -1093,7 +1092,7 @@ final class PhoneDetail extends Screen {
                 final String tag = tg.optString(i);
                 TextView chip = Ui.text(a, tag, P.T_CAPTION, 0xFFF0F0F2, Ui.MEDIUM);
                 chip.setGravity(Gravity.CENTER);
-                chip.setPadding(d(12), 0, d(12), 0);
+                chip.setPadding(d(P.GAP), 0, d(P.GAP), 0);
                 chip.setBackground(Ui.box(0xFF1C1C1E, P.CTRL / 2f, 0xFF2A2A2C, Math.max(1, d(1))));
                 PhoneLogin.tap(chip, () -> {
                     Grid g = new Grid();
@@ -1101,7 +1100,7 @@ final class PhoneDetail extends Screen {
                     a.openGrid(g);
                 });
                 LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, d(30));
-                cl.rightMargin = d(6);
+                cl.rightMargin = d(P.S1);
                 row.addView(chip, cl);
             }
             sec.addView(hs, new LinearLayout.LayoutParams(-1, -2));
@@ -1165,7 +1164,7 @@ final class PhoneDetail extends Screen {
             Jf.Item s = seasons.get(i);
             TextView t = Ui.text(a, s.episode == 0 ? "Extras" : "Staffel " + s.episode, P.T_META, 0xFFFFFFFF, Ui.BOLD);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(d(16), 0, d(16), 0);
+            t.setPadding(d(P.S2), 0, d(P.S2), 0);
             PhoneRows.tap(t, () -> showSeason(idx), () -> seasonMenu(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, d(P.CTRL));
             lp.rightMargin = d(P.S1);
@@ -1173,7 +1172,7 @@ final class PhoneDetail extends Screen {
         }
         TextView more = Ui.text(a, "\u00b7\u00b7\u00b7", P.T_META, 0xBFFFFFFF, Ui.BOLD); // visible way to the season actions (long press still works)
         more.setGravity(Gravity.CENTER);
-        more.setPadding(d(16), 0, d(16), 0);
+        more.setPadding(d(P.S2), 0, d(P.S2), 0);
         more.setBackground(Ui.box(0xFF1C1C1E, P.CTRL / 2f, 0xFF2A2A2C, Math.max(1, d(1))));
         more.setContentDescription("Staffel-Aktionen");
         PhoneRows.tap(more, () -> seasonMenu(season), null);
@@ -1258,13 +1257,13 @@ final class PhoneDetail extends Screen {
             row.setPadding(d(P.S1), d(P.S1), d(P.S1), d(P.S1));
             row.setAlpha(.45f);
             View box = new View(a);
-            box.setBackground(Ui.box(0, 8, 0x66FFFFFF, Math.max(1, d(1))));
+            box.setBackground(Ui.box(0, P.R_SMALL, 0x66FFFFFF, Math.max(1, d(1))));
             row.addView(box, new LinearLayout.LayoutParams(d(132), d(40)));
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-            tl.leftMargin = d(12);
+            tl.leftMargin = d(P.GAP);
             row.addView(Ui.text(a, "Folge " + gone.get(i).episode + " fehlt", P.T_BODY, Ui.TEXT, Ui.REGULAR), tl);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = d(4);
+            lp.topMargin = d(Dim.S0);
             epBox.addView(row, Math.min(epBox.getChildCount(), Jf.missingAt(lastList, lastExcept, gone.get(i)) + i), lp);
         }
     }
@@ -1292,7 +1291,7 @@ final class PhoneDetail extends Screen {
         for (Jf.Item e : list) {
             if (e.id.equals(exceptId)) continue;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = d(4);
+            lp.topMargin = d(Dim.S0);
             epBox.addView(episodeRow(e, series && nextEp != null && e.id.equals(nextEp.id), series), lp);
         }
         addMissing(); // drawn again (a hidden text was revealed)
@@ -1324,14 +1323,14 @@ final class PhoneDetail extends Screen {
             View track = new View(a);
             track.setBackground(Ui.box(0x40FFFFFF, 2, 0, 0));
             FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(w, d(3), Gravity.BOTTOM | Gravity.START);
-            tl.leftMargin = d(6);
-            tl.bottomMargin = d(5);
+            tl.leftMargin = d(P.S1);
+            tl.bottomMargin = d(Dim.S0);
             tb.addView(track, tl);
             View fill = new View(a);
             fill.setBackground(Ui.box(0xFFFFFFFF, 2, 0, 0));
             FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(Math.max(d(3), Math.round(w * frac)), d(3), Gravity.BOTTOM | Gravity.START);
-            fl.leftMargin = d(6);
-            fl.bottomMargin = d(5);
+            fl.leftMargin = d(P.S1);
+            fl.bottomMargin = d(Dim.S0);
             tb.addView(fill, fl);
         } else if (e.isPlayed) tb.addView(Cards.seen(a));
         row.addView(tb, new LinearLayout.LayoutParams(tw, th));
@@ -1346,7 +1345,7 @@ final class PhoneDetail extends Screen {
         if (rest != null || min > 0) {
             TextView small = Ui.text(a, rest != null ? rest : min + " Min.", P.T_CAPTION, Ui.INK3, Ui.REGULAR);
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-            sl.topMargin = d(2);
+            sl.topMargin = d(Dim.NUDGE);
             col.addView(small, sl);
         }
         if (e.overview != null && !e.overview.isEmpty()) {
@@ -1359,17 +1358,17 @@ final class PhoneDetail extends Screen {
             p.setEllipsize(TextUtils.TruncateAt.END);
             p.setLineSpacing(0, 1.3f);
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -2);
-            pl.topMargin = d(4);
+            pl.topMargin = d(Dim.S0);
             col.addView(p, pl);
         }
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
-        cl.leftMargin = d(12);
+        cl.leftMargin = d(P.GAP);
         row.addView(col, cl);
         DlButton edl = DlButton.button(a, 20); // per episode: arrow / ring / check
         edl.setContentDescription("Herunterladen");
         edl.bindOne(e.id);
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(d(36), d(36));
-        el.leftMargin = d(4);
+        el.leftMargin = d(Dim.S0);
         row.addView(edl, el);
         PhoneLogin.tap(edl, () -> DlButton.tap(a, e.name, java.util.Collections.singletonList(Downloads.of(e))));
         PhoneLogin.tap(row, playIt ? () -> ThemeMusic.watch(a, e.id, e.posTicks) : () -> a.openDetail(e.id));

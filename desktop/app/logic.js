@@ -21,34 +21,39 @@ const Logic = (() => {
     return Math.min(p[b.length], cap + 1);
   }
 
+  const known = new Map(); // typed word -> word of the library -> how well it fits: thousands of songs share their artists' and albums' words, and the next letter leaves the words before it alone
   function wordQ(q, ws) {
     const cap = q.length >= 8 ? 2 : q.length >= 4 ? 1 : 0;
-    let best = 0;
+    let best = 0, fits = cap && known.get(q);
+    if (cap && !fits) { if (known.size > 9) known.clear(); known.set(q, fits = new Map()); }
     for (const w of ws) {
       if (w === q) return 100;
-      let s = 0;
+      let s = cap ? fits.get(w) : 0;
+      if (cap && s != null) { if (s > best) best = s; continue; }
+      s = 0;
       if (w.startsWith(q)) s = 80;
       else if (q.length >= 3 && w.includes(q)) s = 50;
       else if (cap && w.length >= 3) {
         const d = dist(q, w, cap);
         s = d <= cap ? 50 - 10 * d : q.length >= 5 && w.length > q.length && dist(q, w.slice(0, q.length), 1) <= 1 ? 20 : 0;
       }
+      if (cap) fits.set(w, s);
       if (s > best) best = s;
     }
     return best;
   }
 
   /** Search entry of a Jellyfin item; `name` overrides the title (original title of a film). */
-  function entry(item, name) {
+  function entry(item, name, words, key) {
     const n = name || item.Name || '', artist = item.Type === 'Audio' ? (item.Artists || [])[0] || item.AlbumArtist || '' : item.Type === 'MusicAlbum' ? item.AlbumArtist || '' : '';
     return {item, nw: words(n), aw: words(artist), alw: item.Type === 'Audio' ? words(item.Album) : [], nj: key(n), aj: key(artist), plays: Math.min((item.UserData || {}).PlayCount || 0, 50)};
   }
 
   function index(items) {
-    const out = [];
+    const out = [], once = (f, m = new Map()) => t => { let r = m.get(t); if (r === undefined) m.set(t, r = f(t)); return r; }, w = once(words), k = once(key); // the same artists and albums again and again
     for (const i of items) {
-      out.push(entry(i));
-      if (i.OriginalTitle && i.OriginalTitle !== i.Name) out.push(entry(i, i.OriginalTitle));
+      out.push(entry(i, '', w, k));
+      if (i.OriginalTitle && i.OriginalTitle !== i.Name) out.push(entry(i, i.OriginalTitle, w, k));
     }
     return out;
   }
@@ -270,6 +275,10 @@ const Logic = (() => {
     return l.find(s => heard.Language && s.Language === heard.Language) || l.find(s => speaks(s, 'de')) || null;
   }
   /** "Zuletzt passiert": the episode before was seen two weeks ago or longer. */
+  /** The server is away: pause before asking again (n = questions so far), -1 after about ten minutes. As on Android. */
+  const waitMs = n => n < 4 ? 2000 * 2 ** n : n < 24 ? 30000 : -1;
+  /** A song "ended" well before its known length: the connection dropped. */
+  const earlyEnd = (at, length) => length > 15 && length - at > 5;
   const recapDue = (e, now) => { const u = (e || {}).UserData || {}; return !!(u.Played && e.Overview && now - Date.parse(u.LastPlayedDate) >= 14 * 864e5); };
 
   // ---- music
@@ -463,6 +472,26 @@ const Logic = (() => {
     return {get, drop};
   }
 
+  /** Two fingers on a touchpad, known only by its wheel events. Takes the gesture so far (or null) and an event {x, y, t, notch: a step of a mouse wheel}, returns the gesture:
+      `axis` once the direction is clear, `sum` the way on it without the run-out (`coast`), `n` 1 for the first event of a new one. A mouse never gets an axis. */
+  function pad(g, {x, y, t, notch}) {
+    const v = Math.max(Math.abs(x), Math.abs(y));
+    if (!g || t - g.t > 120 || g.coast && v > g.v * 2.5 + 4) g = {n: 0, x: 0, y: 0, v: 0, fall: 0, axis: '', sum: 0, touch: false, coast: false}; // faster again: the fingers are back
+    g.n++; g.t = t; g.touch = g.touch || !notch;
+    g.fall = v < g.v ? g.fall + 1 : v > g.v ? 0 : g.fall; g.v = v;
+    if (g.fall > 4) g.coast = true; // slower and slower: the fingers are off
+    if (g.coast || !g.touch) return g;
+    g.x += x; g.y += y;
+    const a = Math.abs(g.x), b = Math.abs(g.y);
+    if (!g.axis && a + b >= 12) g.axis = a > 2 * b ? 'x' : b > 2 * a ? 'y' : '';
+    if (g.axis) g.sum = g[g.axis];
+    return g;
+  }
+  const PULL = 200; // this far sideways goes a page back or on
+
+  /** A step of a spring that comes to rest without swinging back: how far it still is and how fast it goes, `dt` seconds later. */
+  const spring = (far, speed, dt, k = 11) => { const a = speed + k * far, e = Math.exp(-k * dt); return [(far + a * dt) * e, (speed - k * a * dt) * e]; };
+
   // ------------------------------------------------------------------ watching together (Jellyfin's SyncPlay). Rules for all devices: Bauauftrag, "Gemeinsam schauen"
   const when = s => { const t = typeof s === 'string' ? Date.parse(s) : NaN; return t > 0 ? t : 0; };
   /** A message about a group; null if it is something else. Times in ms of the server's clock, places in seconds. */
@@ -521,6 +550,12 @@ const Logic = (() => {
   /** Mute, Unmute, ToggleMute: the new state; null for the other volume commands. */
   const muted = (name, now) => name === 'ToggleMute' ? !now : name === 'Mute' ? true : name === 'Unmute' ? false : null;
   /** A stored film has picture subtitles burned in (or lacks them): changing from or to such a track needs the server. */
+  /** The subtitles really seen: the server says in its address which track it draws into the picture; one of pictures that it does not draw is not there. */
+  function seenSub(src, wanted) {
+    const q = new URLSearchParams((src.TranscodingUrl || '').split('?')[1]), s = src.MediaStreams.find(s => s.Type === 'Subtitle' && s.Index === wanted);
+    if (/^encode$/i.test(q.get('SubtitleMethod')) && +q.get('SubtitleStreamIndex') >= 0) return +q.get('SubtitleStreamIndex');
+    return s && s.DeliveryMethod !== 'Encode' ? wanted : -1;
+  }
   function needsServer(streams, stored, wanted) {
     if (wanted == null || wanted === stored) return false;
     return [stored, wanted].some(i => streams.some(s => s.Index === i && s.Type === 'Subtitle' && s.DeliveryMethod !== 'External'));
@@ -851,11 +886,69 @@ const Logic = (() => {
     return [...new Map(songs.filter(t => t.AlbumId && !mine.has(t.AlbumId)).map(t => [t.AlbumId, {Id: t.AlbumId, Type: 'MusicAlbum', Name: t.Album, AlbumArtist: t.AlbumArtist, AlbumId: t.AlbumId, AlbumPrimaryImageTag: t.AlbumPrimaryImageTag, UserData: {}}])).values()];
   }
   const short = n => String(Math.round(n * 10) / 10).replace('.', ',');
-  /** [heading, devices]: what can be switched by room, then what only shows something, then what is out of reach. */
-  function house(list) {
-    const rooms = new Map(), use = d => d.erreichbar && d.aktionen.length > 0;
-    for (const d of list.filter(use)) { const r = d.raum || 'Ohne Raum'; rooms.set(r, [...rooms.get(r) || [], d]); }
-    return [...rooms, ['Sensoren', list.filter(d => d.erreichbar && !use(d))], ['Nicht erreichbar', list.filter(d => !d.erreichbar)]].filter(x => x[1].length);
+  /** Open, unlocked or running: stands white and at the top. */
+  function homeLoud(d) {
+    const z = d.zustand || '';
+    if (!d.erreichbar) return false;
+    if (d.art === 'rollladen') return !!d.heikel && (d.position == null ? /^(offen|öffnet)$/i.test(z) : d.position > 0);
+    if (d.art === 'schloss') return /^(entriegelt|offen|klemmt|unlocked|open|jammed)/i.test(z);
+    return d.art === 'schalter' ? !!d.an : d.art === 'sensor' && !!d.an && !/^(an|bewegung|jemand da|anwesend|läuft)$/i.test(z);
+  }
+  /** What a click does; '' = nothing to switch. */
+  function homePress(d) {
+    const can = a => d.aktionen.includes(a), shut = d.position == null ? !/^(offen|öffnet)$/i.test(d.zustand || '') : +d.position === 0;
+    if (can('umschalten') || can('an') && can('aus')) return can('an') && can('aus') ? d.an ? 'aus' : 'an' : 'umschalten';
+    return shut && can('auf') ? 'auf' : ['zu', 'auf', 'abschliessen', 'gutenacht'].find(can) || '';
+  }
+  /** Has something to turn. What needs a question can only be opened and closed. */
+  const homeTurns = d => !d.heikel && (d.aktionen.includes('helligkeit') || d.aktionen.includes('farbe') || d.aktionen.includes('soll') && d.soll != null || d.aktionen.includes('position') && d.position != null);
+  /** The parts of the page. Devices stand by room as the service sends them, without a room last; what is open comes first in the house. `known`: ids as they stand already, nothing changes its place. */
+  function home(list, known, bell) {
+    const rooms = [...new Set(list.map(d => d.raum).filter(Boolean))], at = new Map(known.map((id, k) => [id, k])), by = d => d.raum ? rooms.indexOf(d.raum) : 9999;
+    const rank = d => d.art === 'lampe' || d.art === 'heizung' ? by(d) : !d.erreichbar ? 3 : homeLoud(d) ? 0 : homePress(d) ? 1 : 2;
+    const l = [...list].sort((a, b) => (at.get(a.id) ?? 99999) - (at.get(b.id) ?? 99999) || rank(a) - rank(b)), ring = d => d.art === 'klingel' || d.klasse === 'doorbell';
+    return {pills: l.filter(d => d.art === 'nacht'), lamps: l.filter(d => d.art === 'lampe'), heats: l.filter(d => d.art === 'heizung'), rest: l.filter(d => !/^(nacht|lampe|heizung)$/.test(d.art) && !(ring(d) && (bell || !d.zustand)))};
+  }
+  /** The device as it will be: shown at once. */
+  function homeDone(d, aktion, wert) {
+    const both = {auf: 100, zu: 0}[aktion];
+    return {an: {an: true, zustand: 'an'}, aus: {an: false, zustand: 'aus'}, umschalten: {an: !d.an, zustand: d.an ? 'aus' : 'an'}, helligkeit: {an: true, helligkeit: wert}, farbe: {an: true, farbe: wert}, soll: {soll: wert}, position: {position: wert}}[aktion]
+      || (both == null ? {} : {zustand: both ? 'öffnet' : 'schließt', ...(d.position != null && {position: both})});
+  }
+  /** [action, value] for one step up (1) or down (-1), `percent` wide; null = nothing (more) to change. */
+  function homeStep(d, dir, percent) {
+    const can = a => d.aktionen.includes(a), to = (a, from, by, lo, hi) => { const v = Math.max(lo, Math.min(hi, Math.round((from + by) * 10) / 10)); return v === from ? null : [a, v]; };
+    if (can('helligkeit')) return !d.an && dir < 0 ? null : to('helligkeit', d.an ? d.helligkeit ?? 50 : 0, dir * percent, 1, 100);
+    if (can('soll') && d.soll != null) return to('soll', +d.soll, dir * (d.schritt > 0 ? d.schritt : .5) * Math.max(1, Math.floor(percent / 10)), d.soll_min ?? 5, d.soll_max ?? 30);
+    return can('position') && d.position != null ? to('position', +d.position, dir * percent, 0, 100) : null;
+  }
+  /** Where on the dial (0 to 1) a pointer is, from its middle; null = not on the ring, or in the gap below. Once held it may wander. */
+  function dialPart(x, y, rad, held) {
+    const r = Math.hypot(x, y), a = (Math.atan2(y, x) * 180 / Math.PI - 135 + 720) % 360;
+    if (held ? r < rad * .3 : r < rad - 34 || r > rad + 30) return null;
+    return a <= 270 ? a / 270 : !held ? null : a < 315 ? 1 : 0;
+  }
+  /** What that place means for this device; null = it stands there already. */
+  function homeTurn(d, part) {
+    const can = a => d.aktionen.includes(a), lo = d.soll_min ?? 5, hi = d.soll_max ?? 30, s = d.schritt > 0 ? d.schritt : .5;
+    if (d.art === 'heizung') { const v = Math.round(Math.max(lo, Math.min(hi, Math.round((lo + part * (hi - lo)) / s) * s)) * 10) / 10; return can('soll') && hi > lo && v !== d.soll ? ['soll', v] : null; }
+    if (can('position')) { const v = Math.round(part * 20) * 5; return v === d.position ? null : ['position', v]; }
+    const v = Math.max(1, Math.round(part * 100));
+    return can('helligkeit') && !(d.an && v === d.helligkeit) ? ['helligkeit', v] : null;
+  }
+  const rgb = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16));
+  /** Lamps report their colour back a little differently. */
+  const sameColor = (a, b) => /^#[0-9a-f]{6}$/i.test(a || '') && rgb(a).reduce((s, x, k) => s + Math.abs(x - rgb(b)[k]), 0) < 48;
+  function homeSign(d) {
+    const n = d.name.toLowerCase(), u = d.einheit || '', k = d.klasse || '';
+    if (!d.erreichbar) return 'warnung';
+    if (d.art === 'schloss' || d.art === 'alarm') return d.art === 'alarm' ? 'schild' : 'schloss';
+    if (d.art === 'klingel' || k === 'doorbell' || n.includes('klingel')) return 'klingel';
+    if (/^(garage_door|garage|gate)$/.test(k) || /^(rollladen|schalter)$/.test(d.art) && d.heikel) return 'garage';
+    if (d.art === 'rollladen' || d.art === 'schalter') return d.art === 'schalter' ? 'stecker' : 'rollladen';
+    if (/^(window|door|opening)$/.test(k) || /fenster|tür/.test(n)) return 'fenster';
+    if (/^(humidity|moisture)$/.test(k) || n.includes('feucht')) return 'tropfen';
+    return u.startsWith('°') ? 'thermometer' : /^(k?Wh?|V|A)$/.test(u) ? 'blitz' : 'punkt';
   }
   /** What a device says about itself, in the same words as on the television. */
   function houseState(d) {
@@ -935,6 +1028,6 @@ const Logic = (() => {
     return {sub: s.Index, audio: same ? same.Index : undefined};
   }
 
-  return {fold, smartPlan, together, serverClock, due, drift, synced, names, lamp, letters, listFilter, guestAlbums, short, house, houseState, fitting, flowing, topArtists, sameArtist, friday, isoDay, releases, ownAlbum, fsk, genres, genreNames, genreRaw, nameRank, best, sequel, gaps, withGaps, partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, genreGroups, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
+  return {fold, waitMs, earlyEnd, spring, seenSub, smartPlan, pad, PULL, together, serverClock, due, drift, synced, names, lamp, letters, listFilter, guestAlbums, short, home, homeLoud, homePress, homeTurns, homeDone, homeStep, homeTurn, homeSign, dialPart, sameColor, houseState, fitting, flowing, topArtists, sameArtist, friday, isoDay, releases, ownAlbum, fsk, genres, genreNames, genreRaw, nameRank, best, sequel, gaps, withGaps, partAction, endsAt, newSub, bands, hue, near, extra, chapters, scene, echo, recapDue, ass, freeArt, freeQuery, freeArtist, freeHit, freeTracks, freeTitle, freeKind, hold, first, fill, alarm, age, allowed, season, year, review, key, words, dist, index, search, merge, shuffle, noKey, m3u8, time, server, tracks, ago, day, fields, itemSpec, identity, value, newer, validPath, parent, redact, ip, trigger, nextRun, transcode, activity, gain, move, cues, sung, journey, MOODS, command, muted, needsServer, webUrl, feed, resumeAt, finished, genreGroups, once, noted, skipOf, most, rare, holdBack, dayPart, greeting, week, artistOf, affinity, tasteOf, pick, years, ruleQuery, ruleText, filmWish, constrained, fits, filmScore, picks, vtt, upTo, nextBlock, answers, german, sourceSub, apiBase, follow, karaokeLabel, monthShift, actors, sameTitle, otherCopies, ourService, spoken, peak, firstGood};
 })();
 if (typeof module !== 'undefined') module.exports = Logic;

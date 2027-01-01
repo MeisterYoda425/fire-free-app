@@ -28,7 +28,7 @@ async function itemMenu(i) {
   const u = i.UserData || {}, music = /^(MusicAlbum|MusicArtist|Playlist)$/.test(i.Type), all = f => async () => { const l = await tracksOf(i).catch(() => null); l ? f(l) : failed(); };
   if (i.Type === 'Audio') return menu(i.Name, by(i), trackActions(i));
   if (music) return menu(i.Name, sub(i), [['Abspielen', all(l => Music.start(l, 0))], ['Zufällig abspielen', all(l => Music.start(l, 0, true))], ['Als Nächstes abspielen', all(l => Music.add(l, true))], ['Zur Warteschlange hinzufügen', all(l => Music.add(l))],
-    favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Offline speichern', all(l => Offline.add(l))], ['Radio starten', () => radio(i)], i.Type !== 'Playlist' && edit,
+    favRow(i), i.Type !== 'Playlist' && ['Zur Playlist hinzufügen', all(l => toPlaylist(l.map(t => t.Id)))], ['Herunterladen', all(l => Offline.add(l))], ['Radio starten', () => radio(i)], i.Type !== 'Playlist' && edit,
     i.Type === 'Playlist' && edit && ['Bild ändern', () => Admin.pictures(i)],
     i.Type === 'Playlist' && ['Umbenennen', () => enter('Playlist umbenennen', {value: i.Name, yes: 'Umbenennen'}, async n => { if (await change('POST', '/Playlists/' + i.Id, 'Umbenannt', {Name: n})) route(); })],
     i.Type === 'Playlist' && ['Playlist löschen', () => ask(`„${i.Name}“ löschen?`, 'Die Playlist wird vom Server gelöscht. Die Lieder selbst bleiben. Das lässt sich nicht rückgängig machen.', 'Löschen', async () => { if (await change('DELETE', '/Items/' + i.Id, 'Playlist gelöscht')) { pages.ix = null; location.hash.includes(i.Id) ? location.hash = '#/music/Playlists' : route(); } }), 'bad']]);

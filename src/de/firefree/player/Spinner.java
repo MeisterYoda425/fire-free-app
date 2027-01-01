@@ -25,8 +25,7 @@ final class Spinner extends Drawable implements Animatable, Runnable {
     private final RectF r = new RectF();
     private final float dot, bar, gap;
     private final boolean still;
-    private boolean running = true;
-    private final long t0 = SystemClock.uptimeMillis();
+    private boolean running = true; // all in step: the dots go on without a jump from one page to the next
 
     /** scale 1 = the banner dots' size (Dim.DOT / DOT_BAR / DOT_GAP). */
     Spinner(Context c, float scale) {
@@ -40,7 +39,7 @@ final class Spinner extends Drawable implements Animatable, Runnable {
     @Override public int getIntrinsicHeight() { return Math.round(dot); }
 
     @Override public void draw(Canvas c) {
-        float pos = still ? 0f : ((SystemClock.uptimeMillis() - t0) / STEP_MS) % N;
+        float pos = still ? 0f : (SystemClock.uptimeMillis() % (long) (N * STEP_MS)) / STEP_MS % N;
         int a = (int) pos;
         float f = pos - a;
         f = f * f * (3 - 2 * f); // ease in-out: rests on a dot, then glides
@@ -67,6 +66,8 @@ final class Spinner extends Drawable implements Animatable, Runnable {
     @Override public void setAlpha(int a) { p.setAlpha(a); }
     @Override public void setColorFilter(ColorFilter cf) {}
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+
+    static Drawable onBlack(Context c) { return new android.graphics.drawable.LayerDrawable(new Drawable[] {new android.graphics.drawable.ColorDrawable(0xFF000000), new Spinner(c, 2f)}); }
 
     /** Replaces the text "Lädt …" (the pages' empty-state message) with the dots; any other text shows as before. */
     static void onLoadingText(TextView t) {

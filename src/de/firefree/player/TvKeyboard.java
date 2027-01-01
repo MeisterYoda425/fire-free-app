@@ -140,7 +140,7 @@ final class TvKeyboard {
         if (idle) panel.setVisibility(View.INVISIBLE);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+        panel.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
         panel.setBackground(Glass.menu(30)); // one frame like the bar at the top, the keys inside have none
         line = Ui.text(a, "", Dim.T_ROW, Ui.TEXT, Ui.MEDIUM);
         line.setSingleLine(true);
@@ -260,7 +260,7 @@ final class TvKeyboard {
     }
 
     /** Never what was said, only how long it is. */
-    private void log(String s) { android.util.Log.i("ffear", s + " len=" + in.length() + " idle=" + idle + " page=" + (back == null) + " open=" + (open == this)); }
+    private void log(String s) { if (!voice) return; android.util.Log.i("ffear", s + " len=" + in.length() + " idle=" + idle + " page=" + (back == null) + " open=" + (open == this)); }
 
     private boolean asked;
 

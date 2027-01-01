@@ -63,7 +63,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private final LyricsView lyr;
     private final TextView lyrMsg, vizMsg;
     private final VizView viz;
-    private final ScrollView qScroll, infoScroll;
+    private final SoftScroll qScroll, infoScroll;
     private final LinearLayout qList, infoList;
     private int tab = 0, accent = 0xFF7A3A6E, shownSec = -1;
     private boolean resumed, destroyed, backDown, book;
@@ -309,6 +309,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         }
         if (lyrics != null) rows.add(new Overlays.Row(trans == null ? "Liedtext übersetzen" : "Originaltext zeigen", null, this::translate));
         rows.add(new Overlays.Row("Liedtext-Versatz", null, this::offsetPanel));
+        rows.add(0, new Overlays.Row("Karaoke", null, () -> ui.post(() -> karaoke(true)))); // after the menu has closed and given the focus back
         rows.add(new Overlays.Row("Auf Handy weiter", null, () -> Handoff.musicToPhone(act, host.nav(), jf, ap)));
         rows.add(new Overlays.Row("Vom Handy übernehmen", null, () -> Handoff.pullToTv(act, host.nav(), jf)));
         AlbumView.trackMenu(act, jf, host, t, rows, beforeNav);
@@ -320,7 +321,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         List<Overlays.Row> ex = new ArrayList<>();
         final int pos = ap.q.upcoming().indexOf(itemIdx);
         if (!current && pos > 0) ex.add(new Overlays.Row("An den Anfang der Warteschlange", null, () -> ap.move(pos, 0)));
-        if (!current && pos >= 0) ex.add(new Overlays.Row("Aus Warteschlange entfernen", null, () -> ap.remove(itemIdx)));
+        if (!current && pos >= 0) ex.add(new Overlays.Row("Aus der Warteschlange entfernen", null, () -> ap.remove(itemIdx)));
         if (ap.q.inOrder().stream().anyMatch(x -> !x.isExternal())) ex.add(new Overlays.Row("Warteschlange als Playlist speichern", null, () -> {
             List<String> ids = new ArrayList<>();
             for (AudioPlayer.Track x : ap.q.inOrder()) if (!x.isExternal()) ids.add(x.id());
@@ -397,8 +398,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private static final int PANE_TOP = Dim.S4 + Dim.CTRL;
     private LinearLayout tabsRow;
 
-    private ScrollView pane(Activity a) {
-        ScrollView s = new ScrollView(a);
+    private SoftScroll pane(Activity a) {
+        SoftScroll s = new SoftScroll(a);
         s.setVerticalScrollBarEnabled(false);
         s.setOverScrollMode(OVER_SCROLL_NEVER);
         s.setClipToPadding(false);
@@ -425,7 +426,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         changed(AudioPlayer.TRACK | AudioPlayer.STATE | AudioPlayer.QUEUE); // catch up with what happened while paused
         ui.removeCallbacks(clock);
         ui.post(clock);
-        viz.run(tab == vizTab() && ap.playing());
+        viz.run(karaoke == null && tab == vizTab() && ap.playing());
     }
 
     @Override void pause() {
@@ -455,7 +456,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         if ((what & AudioPlayer.TRACK) != 0) bind(false); // builds the list itself when the track changed
         if ((what & AudioPlayer.QUEUE) != 0 && paneOf(tab) == qScroll && java.util.Objects.equals(before, trackId)) buildList();
         paintPlay();
-        viz.run(resumed && tab == vizTab() && ap.playing());
+        viz.run(karaoke == null && resumed && tab == vizTab() && ap.playing());
         if ((what & AudioPlayer.STATE) != 0) tick(true);
     }
 
@@ -538,6 +539,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             lyr.setAccent(MusicUi.light(accent));
             viz.color(accent);
         });
+        if (book || ext) karaoke(false); // radio or an audiobook took over: nothing to sing
         loadLyrics(t);
         checkVideo(t);
         if (!book && !ext) fetchDetail(t);
@@ -636,7 +638,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
                 lyrics = l;
                 lyr.set(l);
                 lyrMsg.setText(l != null ? "" : none ? "Kein Liedtext vorhanden." : "Liedtext ohne Zeitangaben.");
-                lyrMsg.setVisibility(l != null || tab != 0 ? GONE : VISIBLE);
+                lyrMsg.setVisibility(l != null || tab != 0 && karaoke == null ? GONE : VISIBLE);
                 tick(true);
                 if (l != null) words(id, l);
             });
@@ -751,6 +753,50 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
         showPane();
     }
 
+    // ------------------------------------------------------------------ karaoke: nothing but the lines, large, on black; Back ends it
+    private FrameLayout karaoke;
+    private final List<View> under = new ArrayList<>(); // hidden meanwhile, so nothing below is drawn
+
+    private void karaoke(boolean on) {
+        if (on == (karaoke != null) || on && (destroyed || book || ext)) return;
+        if (on) {
+            karaoke = new FrameLayout(act);
+            karaoke.setBackgroundColor(0xFF000000);
+            karaoke.setFocusable(true);
+            if (android.os.Build.VERSION.SDK_INT >= 26) karaoke.setDefaultFocusHighlightEnabled(false);
+            panes.removeView(lyr); // the same views: lyrics, word times, translation and offset go on as they are
+            panes.removeView(lyrMsg);
+            LayoutParams full = new LayoutParams(-1, -1);
+            full.leftMargin = full.rightMargin = Ui.dp(Dim.EDGE * 2);
+            karaoke.addView(lyr, full);
+            karaoke.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
+            lyr.setSize(KARAOKE_DP);
+            for (int i = 0; i < getChildCount(); i++) { View v = getChildAt(i); if (v.getVisibility() == VISIBLE) { v.setVisibility(INVISIBLE); under.add(v); } }
+            addView(karaoke, new LayoutParams(-1, -1));
+            lyrBrowse = false;
+            lyr.follow();
+            lyr.setAlpha(1f);
+            lyrMsg.setAlpha(1f);
+            showPane();
+            karaoke.requestFocus();
+        } else {
+            karaoke.removeAllViews();
+            removeView(karaoke);
+            karaoke = null;
+            for (View v : under) v.setVisibility(VISIBLE);
+            under.clear();
+            LayoutParams lyp = new LayoutParams(-1, -1);
+            lyp.topMargin = Ui.dp(Dim.S3 + Dim.CTRL + Dim.S1);
+            panes.addView(lyr, 0, lyp);
+            panes.addView(lyrMsg, 1, new LayoutParams(-2, -2, Gravity.CENTER));
+            lyr.setSize(lyricSize());
+            showPane();
+            playBtn.requestFocus();
+        }
+    }
+
+    private static final int KARAOKE_DP = 44;
+
     /** Pane view that belongs to tab index i of the current tab set. */
     private View paneOf(int i) {
         if (ext) return i == 0 ? viz : qScroll;
@@ -759,6 +805,13 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     }
 
     private void showPane() {
+        if (karaoke != null) {
+            lyr.setVisibility(VISIBLE);
+            lyrMsg.setVisibility(lyrics == null ? VISIBLE : GONE);
+            viz.run(false);
+            lyr.kick();
+            return;
+        }
         View[] all = {lyr, viz, qScroll, infoScroll, lyrMsg, vizMsg};
         for (View v : all) v.setVisibility(GONE);
         View p = paneOf(tab);
@@ -948,13 +1001,21 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             if (down) {
                 backDown = true;
                 if (e.getRepeatCount() > 0) return true; // a held key does one step only
-                if (playBtn.isFocused()) onClose.run();
+                if (karaoke != null) karaoke(false);
+                else if (playBtn.isFocused()) onClose.run();
                 else { lyr.follow(); lyrBrowse = false; playBtn.requestFocus(); } // from the lyrics or any other control first back to play/pause
                 return true;
             }
             boolean r = backDown;
             backDown = false;
             return r;
+        }
+        if (karaoke != null) { // OK pauses, left / right change the song; the focus stays here
+            boolean press = down && e.getRepeatCount() == 0;
+            if (Press.isOk(k)) { if (press) ap.toggle(); return true; }
+            if (k == Dpad.LEFT) { if (press) ap.prev(); return true; }
+            if (k == Dpad.RIGHT) { if (press) ap.next(); return true; }
+            if (Dpad.isArrow(k)) return true;
         }
         switch (k) {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: if (down && e.getRepeatCount() == 0) ap.toggle(); return true;
@@ -1010,7 +1071,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
             else if (k == Dpad.DOWN) {
                 if (paneOf(tab) == lyr && lyrics != null) { lyrBrowse = true; lyr.key(Dpad.DOWN); }
                 else if (!list.isEmpty() && paneOf(tab) == qScroll) list.get(book ? Math.min(chapterFocus, list.size() - 1) : 0).requestFocus();
-                else if (paneOf(tab) == infoScroll) infoScroll.smoothScrollBy(0, Ui.dp(Dim.PANEL_W / 2));
+                else if (paneOf(tab) == infoScroll) infoScroll.glideTo(Glide.endY(infoScroll) + Ui.dp(Dim.PANEL_W / 2));
                 else playBtn.requestFocus();
             }
         } else { // list
@@ -1031,8 +1092,8 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     /** Scrolls the list so that `v` is fully visible. */
     private void keep(View v) {
         int top = v.getTop() - qScroll.getScrollY(), bottom = v.getBottom() - qScroll.getScrollY(), h = qScroll.getHeight() - Ui.dp(PANE_TOP + Dim.CTRL);
-        if (top < 0) qScroll.smoothScrollBy(0, top - Ui.dp(Dim.S1));
-        else if (bottom > h) qScroll.smoothScrollBy(0, bottom - h + Ui.dp(Dim.S1));
+        if (top < 0) qScroll.glideTo(v.getTop() - Ui.dp(Dim.S1));
+        else if (bottom > h) qScroll.glideTo(v.getBottom() - h + Ui.dp(Dim.S1));
     }
 
     // ------------------------------------------------------------------ small views

@@ -96,10 +96,10 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
 
         LinearLayout hd = new LinearLayout(a);
         hd.setOrientation(LinearLayout.VERTICAL);
-        hd.setPadding(Ui.dp(P.EDGE), P.top + Ui.dp(P.TOP_GAP + 52), Ui.dp(P.EDGE), Ui.dp(12));
+        hd.setPadding(Ui.dp(P.EDGE), P.top + Ui.dp(P.TOP_GAP + 52), Ui.dp(P.EDGE), Ui.dp(P.GAP));
         hd.addView(Ui.text(a, "Offline", P.T_PAGE, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = Ui.dp(4);
+        sl.topMargin = Ui.dp(Dim.S0);
         hd.addView(Ui.text(a, all.isEmpty() ? "Nichts auf dem Gerät" : "Keine Verbindung · " + all.size() + " Titel · " + DownloadLogic.size(used), P.T_BODY, Ui.INK3, Ui.REGULAR), sl);
         col.addView(hd, new LinearLayout.LayoutParams(-1, -2));
 
@@ -124,17 +124,17 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         // a line to the full page (sizes, queue, removing)
         LinearLayout tile = new LinearLayout(a);
         tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+        tile.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
         tile.setBackground(Glass.panel(P.R_CARD));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(Ui.text(a, "Downloads verwalten", P.T_BODY + 1, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
+        tx.addView(Ui.text(a, "Downloads verwalten", P.T_LEAD, Ui.TEXT, Ui.BOLD), new LinearLayout.LayoutParams(-1, -2));
         tx.addView(Ui.text(a, DownloadLogic.size(used) + " auf diesem Gerät", P.T_META, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         tile.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         PhoneNowPlaying.tap(tile, () -> a.push(new PhoneDownloads(a, null)));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, Ui.dp(60));
         tl.leftMargin = tl.rightMargin = Ui.dp(P.EDGE);
-        tl.topMargin = Ui.dp(24);
+        tl.topMargin = Ui.dp(P.S3);
         col.addView(tile, tl);
     }
 
@@ -175,7 +175,7 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
 
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(14), Ui.dp(14));
+        card.setPadding(Ui.dp(P.S2), Ui.dp(P.S2), Ui.dp(P.S2), Ui.dp(P.S2));
         card.setBackground(Ui.box(0x14FFFFFF, P.R_PANEL, 0x14FFFFFF, Math.max(1, Ui.dp(1))));
         LinearLayout top = new LinearLayout(a);
         RoundImage cv = new RoundImage(a, Ui.dp(P.R_CARD));
@@ -187,15 +187,15 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         TextView k = MusicUi.text(a, resume ? "WEITERHÖREN" : "ZULETZT GELADEN", 11, 0xFF9A9AA2, Ui.BOLD);
         k.setLetterSpacing(.08f);
         tx.addView(k, new LinearLayout.LayoutParams(-1, -2));
-        TextView t = Ui.text(a, title, 20, Ui.TEXT, Ui.BOLD);
+        TextView t = Ui.text(a, title, P.T_ROW, Ui.TEXT, Ui.BOLD);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = Ui.dp(4);
+        tl.topMargin = Ui.dp(Dim.S0);
         tx.addView(t, tl);
         tx.addView(MusicUi.text(a, sub, 14, 0xFFD0D0D6, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
-        xl.leftMargin = Ui.dp(14);
+        xl.leftMargin = Ui.dp(P.GAP);
         top.addView(tx, xl);
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
@@ -206,16 +206,16 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         pi.setColor(0xFF000000);
         btn.addView(pi, new LinearLayout.LayoutParams(Ui.dp(16), Ui.dp(16)));
         LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(-2, -2);
-        ptl.leftMargin = Ui.dp(8);
-        btn.addView(Ui.text(a, resume ? "Fortsetzen" : "Abspielen", 15, 0xFF000000, Ui.BOLD), ptl);
+        ptl.leftMargin = Ui.dp(P.S1);
+        btn.addView(Ui.text(a, resume ? "Fortsetzen" : "Abspielen", P.T_LEAD, 0xFF000000, Ui.BOLD), ptl);
         PhoneNowPlaying.tap(btn, play);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA));
-        bp.topMargin = Ui.dp(16);
+        bp.topMargin = Ui.dp(P.S2);
         card.addView(btn, bp);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.leftMargin = lp.rightMargin = Ui.dp(P.EDGE);
-        lp.bottomMargin = Ui.dp(8);
+        lp.bottomMargin = Ui.dp(P.S1);
         col.addView(card, lp);
     }
 
@@ -255,13 +255,13 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
         TextView lab = Ui.text(a, label, P.T_ROW, Ui.TEXT, Ui.BOLD);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
         ll.leftMargin = Ui.dp(P.EDGE);
-        ll.topMargin = Ui.dp(24);
+        ll.topMargin = Ui.dp(P.S3);
         col.addView(lab, ll);
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setOverScrollMode(OVER_SCROLL_NEVER);
         LinearLayout row = new LinearLayout(a);
-        row.setPadding(Ui.dp(P.EDGE), Ui.dp(12), Ui.dp(P.EDGE), 0);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(P.GAP), Ui.dp(P.EDGE), 0);
         hs.addView(row, new FrameLayout.LayoutParams(-2, -2));
         int w = poster ? P.POSTER_W : P.SQUARE, h = poster ? P.POSTER_H : P.SQUARE;
         for (Card c : cards) {
@@ -272,7 +272,7 @@ final class PhoneOffline extends Screen implements Downloads.Listener {
             card.addView(ri, new LinearLayout.LayoutParams(Ui.dp(w), Ui.dp(h)));
             TextView t1 = MusicUi.text(a, c.l1, P.T_BODY - 1, Ui.TEXT, Ui.MEDIUM);
             LinearLayout.LayoutParams t1l = new LinearLayout.LayoutParams(Ui.dp(w), -2);
-            t1l.topMargin = Ui.dp(8);
+            t1l.topMargin = Ui.dp(P.S1);
             card.addView(t1, t1l);
             if (c.l2 != null && !c.l2.isEmpty()) card.addView(MusicUi.text(a, c.l2, P.T_CAPTION, Ui.INK3, Ui.REGULAR), new LinearLayout.LayoutParams(Ui.dp(w), -2));
             PhoneNowPlaying.tap(card, c.tap);

@@ -93,7 +93,7 @@ final class SearchView extends Screen implements Zoner.Host {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.U12), Ui.dp(MARGIN), Ui.dp(Dim.U60));
+        box.setPadding(Ui.dp(MARGIN), Ui.dp(Dim.S1H), Ui.dp(MARGIN), Ui.dp(Dim.U60));
         page.content.addView(box, new LinearLayout.LayoutParams(-1, -2));
 
         TextView t = Ui.text(a, "Suchen", Dim.T_PAGE, Ui.TEXT, Ui.BOLD);
@@ -307,7 +307,7 @@ final class SearchView extends Screen implements Zoner.Host {
             boolean on = i == active;
             TextView c = Ui.text(act, labels.get(i), Dim.T_CAPTION, on ? 0xFF000000 : 0xFFF0F0F2, Ui.BOLD);
             c.setGravity(Gravity.CENTER);
-            c.setPadding(Ui.dp(Dim.U14), 0, Ui.dp(Dim.U14), 0);
+            c.setPadding(Ui.dp(Dim.S1H), 0, Ui.dp(Dim.S1H), 0);
             if (labels.get(i).equals("Film-Berater")) KiLight.beside(c, 20, LoopLogic.SIGN, false);
             c.setBackground(Ui.box(on ? 0xFFFFFFFF : 0xFF1C1C1E, Dim.CTRL / 2f, on ? 0 : 0xFF2A2A2C, Math.max(1, Ui.dp(Dim.HAIR))));
             Focus.make(c, Dim.CTRL / 2f);
@@ -318,7 +318,7 @@ final class SearchView extends Screen implements Zoner.Host {
             chipZone.v.add(c);
         }
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
-        rl.bottomMargin = Ui.dp(Dim.U12);
+        rl.bottomMargin = Ui.dp(Dim.S1H);
         box.addView(row, rl);
     }
 
@@ -358,7 +358,7 @@ final class SearchView extends Screen implements Zoner.Host {
 
     private TextView note(String s) {
         TextView t = Ui.text(act, s, Dim.T_BODY, Ui.TEXT2, Ui.REGULAR);
-        t.setPadding(0, Ui.dp(Dim.U8), 0, 0);
+        t.setPadding(0, Ui.dp(Dim.S1), 0, 0);
         t.setGravity(Gravity.CENTER_VERTICAL);
         box.addView(t, new LinearLayout.LayoutParams(-2, -2));
         return t;
@@ -393,7 +393,7 @@ final class SearchView extends Screen implements Zoner.Host {
                         line.setOrientation(LinearLayout.HORIZONTAL);
                         line.setClipChildren(false);
                         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
-                        ll.topMargin = Ui.dp(Dim.U12);
+                        ll.topMargin = Ui.dp(Dim.S1H);
                         box.addView(line, ll);
                     }
                     final String name = gs.get(i);
@@ -412,9 +412,9 @@ final class SearchView extends Screen implements Zoner.Host {
                     nm.setSingleLine(true);
                     nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
-                    nl.leftMargin = Ui.dp(Dim.U12);
+                    nl.leftMargin = Ui.dp(Dim.S1H);
                     nl.rightMargin = Ui.dp(Dim.S1);
-                    nl.bottomMargin = Ui.dp(Dim.U10);
+                    nl.bottomMargin = Ui.dp(Dim.S1);
                     tile.addView(nm, nl);
                     Focus.make(tile, Dim.R_CARD);
                     Press.click(tile, Focus.SCALE, .94f, () -> {
@@ -423,7 +423,7 @@ final class SearchView extends Screen implements Zoner.Host {
                         nav.openGrid(g);
                     });
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(w), Ui.dp(w * 9 / 16f));
-                    if (i % 5 != 0) lp.leftMargin = Ui.dp(Dim.U12);
+                    if (i % 5 != 0) lp.leftMargin = Ui.dp(Dim.S1H);
                     line.addView(tile, lp);
                     listZone.v.add(tile);
                 }
@@ -693,7 +693,7 @@ final class SearchView extends Screen implements Zoner.Host {
         Img.into(pic, MusicUi.pic(it, 80));
         pics.add(pic);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(d, d);
-        lp.rightMargin = Ui.dp(Dim.U12);
+        lp.rightMargin = Ui.dp(Dim.S1H);
         r.addView(pic, lp);
         r.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         line(r, ok);
@@ -713,11 +713,11 @@ final class SearchView extends Screen implements Zoner.Host {
     }
 
     private void line(LinearLayout r, Runnable ok) {
-        r.setPadding(Ui.dp(Dim.U14), Ui.dp(Dim.U8), Ui.dp(Dim.U14), Ui.dp(Dim.U8));
+        r.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1), Ui.dp(Dim.S1H), Ui.dp(Dim.S1));
         Focus.make(r, Dim.U8, 1f, true); // as wide as the page: grown, it would stick out
         Press.click(r, 1f, .98f, ok);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
-        rl.topMargin = Ui.dp(Dim.U8);
+        rl.topMargin = Ui.dp(Dim.S1);
         box.addView(r, rl);
         into.v.add(r);
     }

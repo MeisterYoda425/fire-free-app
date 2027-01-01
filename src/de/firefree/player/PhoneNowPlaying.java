@@ -139,7 +139,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         });
         lyr.setVisibility(GONE);
         pane.addView(lyr, new LayoutParams(-1, -1));
-        lyrMsg = Ui.text(a, "", 15, 0x80FFFFFF, Ui.REGULAR);
+        lyrMsg = Ui.text(a, "", P.T_LEAD, 0x80FFFFFF, Ui.REGULAR);
         Spinner.onLoadingText(lyrMsg);
         lyrMsg.setGravity(Gravity.CENTER);
         pane.addView(lyrMsg, new LayoutParams(-2, -2, Gravity.CENTER));
@@ -161,7 +161,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         viz = new VizView(a, ap);
         viz.setVisibility(GONE);
         pane.addView(viz, new LayoutParams(-1, -1));
-        vizMsg = Ui.text(a, "Der Visualizer ist ausgeschaltet.", 15, 0x80FFFFFF, Ui.REGULAR);
+        vizMsg = Ui.text(a, "Der Visualizer ist ausgeschaltet.", P.T_LEAD, 0x80FFFFFF, Ui.REGULAR);
         vizMsg.setVisibility(GONE);
         pane.addView(vizMsg, new LayoutParams(-2, -2, Gravity.CENTER));
         qScroll = scroller();
@@ -179,7 +179,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         LayoutParams tp = new LayoutParams(-1, Ui.dp(44), Gravity.TOP);
         tp.topMargin = P.top + Ui.dp(P.TOP_GAP);
-        tp.leftMargin = tp.rightMargin = Ui.dp(8);
+        tp.leftMargin = tp.rightMargin = Ui.dp(P.S1);
         addView(topBar, tp);
         Ico down = new Ico(a, Ico.DOWN, 26);
         down.setColor(0xFFF0F0F2);
@@ -188,7 +188,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         LinearLayout tt = new LinearLayout(a);
         tt.setOrientation(LinearLayout.VERTICAL);
         tt.setGravity(Gravity.CENTER);
-        topTitle = Ui.text(a, "Läuft gerade", 13, 0xFFF0F0F2, Ui.MEDIUM);
+        topTitle = Ui.text(a, "Läuft gerade", P.T_META, 0xFFF0F0F2, Ui.MEDIUM);
         topTitle.setGravity(Gravity.CENTER);
         topTitle.setSingleLine(true);
         topSub = MusicUi.text(a, "", 11, 0x80FFFFFF, Ui.REGULAR);
@@ -207,7 +207,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        miniCover = new RoundImage(a, Ui.dp(8));
+        miniCover = new RoundImage(a, Ui.dp(P.R_SMALL));
         head.addView(miniCover, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout hx = new LinearLayout(a);
         hx.setOrientation(LinearLayout.VERTICAL);
@@ -216,7 +216,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         hx.addView(headTitle, new LinearLayout.LayoutParams(-1, -2));
         hx.addView(headArtist, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams hxl = new LinearLayout.LayoutParams(0, -2, 1f);
-        hxl.leftMargin = Ui.dp(12);
+        hxl.leftMargin = Ui.dp(P.GAP);
         head.addView(hx, hxl);
         heartC = heart(22);
         head.addView(heartC, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
@@ -239,7 +239,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         titleTx.addView(title, new LinearLayout.LayoutParams(-1, -2));
         artist = MusicUi.text(a, "", 16, 0xB8FFFFFF, Ui.REGULAR);
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
-        al.topMargin = Ui.dp(2);
+        al.topMargin = Ui.dp(Dim.NUDGE);
         titleTx.addView(artist, al);
         titleRow.addView(titleTx, new LinearLayout.LayoutParams(0, -2, 1f));
         heartA = heart(26);
@@ -248,7 +248,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         chips = new LinearLayout(a);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
-        cl.topMargin = Ui.dp(10);
+        cl.topMargin = Ui.dp(P.S1);
         titleBlock.addView(chips, cl);
         lower.addView(titleBlock, new LinearLayout.LayoutParams(-1, -2));
 
@@ -256,15 +256,15 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         lower.addView(seek, new LinearLayout.LayoutParams(-1, Ui.dp(28)));
         LinearLayout times = new LinearLayout(a);
         times.setOrientation(LinearLayout.HORIZONTAL);
-        tcur = Ui.text(a, "0:00", 12, 0xB8FFFFFF, Ui.REGULAR);
-        ttot = Ui.text(a, "0:00", 12, 0xB8FFFFFF, Ui.REGULAR);
+        tcur = Ui.text(a, "0:00", P.T_CAPTION, 0xB8FFFFFF, Ui.REGULAR);
+        ttot = Ui.text(a, "0:00", P.T_CAPTION, 0xB8FFFFFF, Ui.REGULAR);
         ttot.setGravity(Gravity.END);
         times.setGravity(Gravity.CENTER_VERTICAL);
         times.addView(tcur, new LinearLayout.LayoutParams(0, -2, 1f));
-        speedPill = Ui.text(a, "1,0×", 12, 0xFFF0F0F2, Ui.MEDIUM);
+        speedPill = Ui.text(a, "1,0×", P.T_CAPTION, 0xFFF0F0F2, Ui.MEDIUM);
         speedPill.setGravity(Gravity.CENTER);
-        speedPill.setPadding(Ui.dp(10), Ui.dp(3), Ui.dp(10), Ui.dp(3));
-        speedPill.setBackground(Ui.box(0x26FFFFFF, 12, 0, 0));
+        speedPill.setPadding(Ui.dp(P.GAP), Ui.dp(Dim.S0), Ui.dp(P.GAP), Ui.dp(Dim.S0));
+        speedPill.setBackground(Ui.box(0x26FFFFFF, P.R_CARD, 0, 0));
         speedPill.setContentDescription("Wiedergabetempo");
         tap(speedPill, () -> { if (!live) AudioPanels.phoneSpeed(a, ap); });
         times.addView(speedPill, new LinearLayout.LayoutParams(-2, -2));
@@ -284,7 +284,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         ctlRow.setOrientation(LinearLayout.HORIZONTAL);
         ctlRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams crl = new LinearLayout.LayoutParams(-1, -2);
-        crl.topMargin = Ui.dp(8);
+        crl.topMargin = Ui.dp(P.S1);
         lower.addView(ctlRow, crl);
         shuffle = new Ico(a, Ico.SHUFFLE, 24);
         prev = new Ico(a, Ico.PREV, 30);
@@ -311,7 +311,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         actsRow.setOrientation(LinearLayout.HORIZONTAL);
         actsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams arl = new LinearLayout.LayoutParams(-1, -2);
-        arl.topMargin = Ui.dp(22);
+        arl.topMargin = Ui.dp(P.S3);
         lower.addView(actsRow, arl);
         int[] kinds = {PhoneNowIcon.LYRICS, PhoneNowIcon.VIZ, PhoneNowIcon.QUEUE, PhoneNowIcon.INFO};
         for (int i = 0; i < 4; i++) {
@@ -321,7 +321,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             actBtn[i].addView(actIcon[i], new FrameLayout.LayoutParams(-1, -1));
             tap(actBtn[i], () -> setMode(mode == actMode[idx] ? M_A : actMode[idx]));
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40));
-            if (i > 0) bl.leftMargin = Ui.dp(14);
+            if (i > 0) bl.leftMargin = Ui.dp(P.GAP);
             actsRow.addView(actBtn[i], bl);
         }
         // Spotify-like: the song's music video, shown only when the library has one (checkVideo)
@@ -338,7 +338,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             paintVideoBtn();
         });
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(Ui.dp(40), Ui.dp(40));
-        ml.leftMargin = Ui.dp(14);
+        ml.leftMargin = Ui.dp(P.GAP);
         actsRow.addView(mvBtn, ml);
         lower.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (getHeight() == 0) return;
@@ -405,6 +405,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     /** Tap target with a short dip while the finger is down (Press.click only reacts to keys). */
     static void tap(View v, Runnable r) {
         Press.click(v, 1f, .94f, r);
+        Reach.of(v);
         v.setOnTouchListener((x, e) -> {
             int m = e.getActionMasked();
             if (m == MotionEvent.ACTION_DOWN && Press.motion(x)) x.animate().scaleX(.94f).scaleY(.94f).setDuration(80).start();
@@ -628,7 +629,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             repeat.setLabel(nb || np ? String.valueOf(ap.bookSec()) : "");
             seek.setVisibility(live ? GONE : VISIBLE);
             speedPill.setTextColor(live ? 0xFF000000 : 0xFFF0F0F2);
-            speedPill.setBackground(Ui.box(live ? 0xFFFFFFFF : 0x26FFFFFF, 12, 0, 0));
+            speedPill.setBackground(Ui.box(live ? 0xFFFFFFFF : 0x26FFFFFF, P.R_CARD, 0, 0));
             buildButtons();
         }
         paintPlay();
@@ -702,12 +703,12 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     }
 
     private void chip(String s) {
-        TextView c = Ui.text(a, s, 11, 0xFFF0F0F2, Ui.MEDIUM);
+        TextView c = Ui.text(a, s, P.T_TAB, 0xFFF0F0F2, Ui.MEDIUM);
         c.setSingleLine(true);
-        c.setPadding(Ui.dp(6), Ui.dp(2), Ui.dp(6), Ui.dp(2));
+        c.setPadding(Ui.dp(P.S1), Ui.dp(Dim.NUDGE), Ui.dp(P.S1), Ui.dp(Dim.NUDGE));
         c.setBackground(Ui.box(0, 4, 0x73FFFFFF, Math.max(1, Ui.dp(1))));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        if (chips.getChildCount() > 0) lp.leftMargin = Ui.dp(6);
+        if (chips.getChildCount() > 0) lp.leftMargin = Ui.dp(P.S1);
         chips.addView(c, lp);
     }
 
@@ -835,11 +836,11 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         boolean panel = m != M_A;
         head.setVisibility(panel ? VISIBLE : GONE);
         titleBlock.setVisibility(panel ? GONE : VISIBLE);
-        lower.setBackground(panel ? Ui.box(0x8C141418, 24, 0x14FFFFFF, Math.max(1, Ui.dp(1))) : null);
+        lower.setBackground(panel ? Ui.box(0x8C141418, P.R_SHEET, 0x14FFFFFF, Math.max(1, Ui.dp(1))) : null);
         int pad = Ui.dp(panel ? 16 : 8);
-        lower.setPadding(pad, panel ? Ui.dp(14) : 0, pad, panel ? Ui.dp(14) : 0);
+        lower.setPadding(pad, panel ? Ui.dp(P.GAP) : 0, pad, panel ? Ui.dp(P.GAP) : 0);
         LayoutParams lp = (LayoutParams) lower.getLayoutParams();
-        lp.leftMargin = lp.rightMargin = Ui.dp(20);
+        lp.leftMargin = lp.rightMargin = Ui.dp(P.EDGE);
         lp.bottomMargin = P.bottom + Ui.dp(panel ? 14 : 20);
         lower.setLayoutParams(lp);
         LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) seek.getLayoutParams();
@@ -897,21 +898,21 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         hr.setGravity(Gravity.CENTER_VERTICAL);
         hr.addView(listHead("Als Nächstes"), new LinearLayout.LayoutParams(0, -2, 1f));
         if (!up.isEmpty()) {
-            TextView keep = Ui.text(a, "Als Playlist", 13, 0xCCFFFFFF, Ui.MEDIUM);
-            keep.setPadding(Ui.dp(12), Ui.dp(4), Ui.dp(12), Ui.dp(4));
-            keep.setBackground(Ui.box(0x1AFFFFFF, 12, 0, 0));
+            TextView keep = Ui.text(a, "Als Playlist", P.T_META, 0xCCFFFFFF, Ui.MEDIUM);
+            keep.setPadding(Ui.dp(P.GAP), Ui.dp(Dim.S0), Ui.dp(P.GAP), Ui.dp(Dim.S0));
+            keep.setBackground(Ui.box(0x1AFFFFFF, P.R_CARD, 0, 0));
             keep.setContentDescription("Warteschlange in einer Playlist speichern");
             tap(keep, () -> { List<String> ids = new ArrayList<>(); for (AudioPlayer.Track x : ap.q.inOrder()) if (!x.isExternal()) ids.add(x.id()); PhoneTrackMenu.pickPlaylist(a, ids); });
             LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
-            kl.bottomMargin = kl.rightMargin = Ui.dp(8);
+            kl.bottomMargin = kl.rightMargin = Ui.dp(P.S1);
             hr.addView(keep, kl);
-            TextView clr = Ui.text(a, "Leeren", 13, 0xCCFFFFFF, Ui.MEDIUM);
-            clr.setPadding(Ui.dp(12), Ui.dp(4), Ui.dp(12), Ui.dp(4));
-            clr.setBackground(Ui.box(0x1AFFFFFF, 12, 0, 0));
+            TextView clr = Ui.text(a, "Leeren", P.T_META, 0xCCFFFFFF, Ui.MEDIUM);
+            clr.setPadding(Ui.dp(P.GAP), Ui.dp(Dim.S0), Ui.dp(P.GAP), Ui.dp(Dim.S0));
+            clr.setBackground(Ui.box(0x1AFFFFFF, P.R_CARD, 0, 0));
             clr.setContentDescription("Warteschlange leeren außer dem aktuellen Titel");
             tap(clr, this::clearQueue);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
-            cl.bottomMargin = Ui.dp(8);
+            cl.bottomMargin = Ui.dp(P.S1);
             hr.addView(clr, cl);
         }
         qList.addView(hr, new LinearLayout.LayoutParams(-1, -2));
@@ -924,24 +925,24 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             qList.addView(r, new LinearLayout.LayoutParams(-1, Ui.dp(56)));
         }
         if (up.size() > 80) {
-            TextView more = Ui.text(a, "… und " + (up.size() - 80) + " weitere", 13, 0x80FFFFFF, Ui.REGULAR);
-            more.setPadding(Ui.dp(8), Ui.dp(8), 0, 0);
+            TextView more = Ui.text(a, "… und " + (up.size() - 80) + " weitere", P.T_META, 0x80FFFFFF, Ui.REGULAR);
+            more.setPadding(Ui.dp(P.S1), Ui.dp(P.S1), 0, 0);
             qList.addView(more, new LinearLayout.LayoutParams(-1, -2));
         }
-        TextView foot = Ui.text(a, footText(), 13, 0x99FFFFFF, Ui.REGULAR);
-        foot.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
-        foot.setBackground(Ui.box(0x14FFFFFF, 12, 0, 0));
+        TextView foot = Ui.text(a, footText(), P.T_META, 0x99FFFFFF, Ui.REGULAR);
+        foot.setPadding(Ui.dp(P.GAP), Ui.dp(P.GAP), Ui.dp(P.GAP), Ui.dp(P.GAP));
+        foot.setBackground(Ui.box(0x14FFFFFF, P.R_CARD, 0, 0));
         tap(foot, () -> { ap.setAutoMix(!ap.autoMix()); foot.setText(footText()); });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, -2);
-        fl.topMargin = Ui.dp(12);
+        fl.topMargin = Ui.dp(P.GAP);
         qList.addView(foot, fl);
     }
 
     private String footText() { return ap.autoMix() ? "Danach: Ähnliche Titel" : "Danach: Ende der Wiedergabe"; }
 
     private TextView listHead(String s) {
-        TextView h = Ui.text(a, s, 13, 0x80FFFFFF, Ui.MEDIUM);
-        h.setPadding(Ui.dp(4), 0, 0, Ui.dp(8));
+        TextView h = Ui.text(a, s, P.T_META, 0x80FFFFFF, Ui.MEDIUM);
+        h.setPadding(Ui.dp(Dim.S0), 0, 0, Ui.dp(P.S1));
         return h;
     }
 
@@ -954,9 +955,9 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(6), 0, Ui.dp(2), 0);
-        r.setBackground(current ? Ui.box(0x1FFFFFFF, 12, 0, 0) : null);
-        RoundImage c = new RoundImage(a, Ui.dp(6));
+        r.setPadding(Ui.dp(P.S1), 0, Ui.dp(Dim.NUDGE), 0);
+        r.setBackground(current ? Ui.box(0x1FFFFFFF, P.R_CARD, 0, 0) : null);
+        RoundImage c = new RoundImage(a, Ui.dp(P.R_SMALL));
         art(c, t, MusicUi.pic(t.it, 44));
         r.addView(c, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
         LinearLayout tx = new LinearLayout(a);
@@ -964,9 +965,9 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         tx.addView(MusicUi.text(a, t.title, 15, Ui.TEXT, current ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(-1, -2));
         tx.addView(MusicUi.text(a, (ap.isExtra(t) ? "Vorschlag  ·  " : "") + t.artist, 13, 0x99FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(0, -2, 1f);
-        xl.leftMargin = Ui.dp(12);
+        xl.leftMargin = Ui.dp(P.GAP);
         r.addView(tx, xl);
-        r.addView(Ui.text(a, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", 12, 0x80FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        r.addView(Ui.text(a, t.runMs > 0 ? AudioLogic.clock(t.runMs) : "", P.T_CAPTION, 0x80FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         if (!current) {
             PhoneNowIcon grip = new PhoneNowIcon(a, PhoneNowIcon.HANDLE, 20);
             grip.setColor(0x99FFFFFF);
@@ -999,7 +1000,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
                     dragStartY = dragRawY = e.getRawY();
                     dragStartScroll = qScroll.getScrollY();
                     v.getParent().requestDisallowInterceptTouchEvent(true);
-                    row.setBackground(Ui.box(0xFF2C2C30, 12, 0, 0));
+                    row.setBackground(Ui.box(0xFF2C2C30, P.R_CARD, 0, 0));
                     row.setTranslationZ(Ui.dp(6));
                     row.animate().scaleX(1.02f).scaleY(1.02f).setDuration(100).start();
                     v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -1085,10 +1086,10 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
-        r.setBackground(current ? Ui.box(0x1FFFFFFF, 12, 0, 0) : null);
+        r.setPadding(Ui.dp(P.GAP), 0, Ui.dp(P.GAP), 0);
+        r.setBackground(current ? Ui.box(0x1FFFFFFF, P.R_CARD, 0, 0) : null);
         r.addView(MusicUi.text(a, name, 15, current ? 0xFFFFFFFF : 0xFFF0F0F2, current ? Ui.BOLD : Ui.MEDIUM), new LinearLayout.LayoutParams(0, -2, 1f));
-        r.addView(Ui.text(a, time, 13, 0x80FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
+        r.addView(Ui.text(a, time, P.T_META, 0x80FFFFFF, Ui.REGULAR), new LinearLayout.LayoutParams(-2, -2));
         tap(r, go);
         return r;
     }
@@ -1125,14 +1126,14 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
             if (r[1] == null || r[1].isEmpty()) continue;
             LinearLayout line = new LinearLayout(a);
             line.setOrientation(LinearLayout.HORIZONTAL);
-            TextView k = Ui.text(a, r[0], 15, 0x80FFFFFF, Ui.REGULAR);
-            TextView v = Ui.text(a, r[1], 15, 0xFFF0F0F2, Ui.MEDIUM);
+            TextView k = Ui.text(a, r[0], P.T_LEAD, 0x80FFFFFF, Ui.REGULAR);
+            TextView v = Ui.text(a, r[1], P.T_LEAD, 0xFFF0F0F2, Ui.MEDIUM);
             line.addView(k, new LinearLayout.LayoutParams(Ui.dp(110), -2));
             LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(0, -2, 1f);
-            vl.leftMargin = Ui.dp(8);
+            vl.leftMargin = Ui.dp(P.S1);
             line.addView(v, vl);
             LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, -2);
-            ll.bottomMargin = Ui.dp(14);
+            ll.bottomMargin = Ui.dp(P.GAP);
             infoList.addView(line, ll);
         }
     }
@@ -1145,6 +1146,7 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         PhoneTrackMenu.show(a, t, !book, this::closeNow, s -> {
             if (!book && !ext) s.row(PhoneNowIcon.CAST, "Abspielen auf …", null, this::castHere);
             if (!book && !ext) s.row(PhoneNowIcon.CAST, "Auf Fernseher weiter", null, () -> Handoff.musicToTv(a, ap));
+            s.row(-1, "Fahrmodus", null, a::openDrive);
             if (!live) s.row(PhoneNowIcon.SPEED, book ? "Hörbuch-Tempo" : "Wiedergabetempo", AudioPanels.speedText(ap.speed()), () -> AudioPanels.phoneSpeed(a, ap));
             s.row(PhoneNowIcon.EQ, "Klang", ap.fx != null && ap.fx.supported() && ap.fx.on() ? "Equalizer an" : null, () -> AudioPanels.phoneSound(a, ap));
             s.row(PhoneNowIcon.TIMER, "Einschlaftimer", sleepSmall(), this::showSleep);
@@ -1211,15 +1213,15 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
     /** Small bar above the controls: text and "Rückgängig" (4 s). */
     private void snack(String text, Runnable undo) {
         if (snack == null) {
-            snack = Ui.text(a, "", 14, 0xFFFFFFFF, Ui.MEDIUM);
+            snack = Ui.text(a, "", P.T_BODY, 0xFFFFFFFF, Ui.MEDIUM);
             snack.setSingleLine(true);
             snack.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             snack.setGravity(Gravity.CENTER_VERTICAL);
-            snack.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
-            snack.setBackground(Ui.box(0xF22C2C30, 14, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
+            snack.setPadding(Ui.dp(P.S2), 0, Ui.dp(P.S2), 0);
+            snack.setBackground(Ui.box(0xF22C2C30, P.R_CARD, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
             snack.setElevation(Ui.dp(8));
             LayoutParams sl = new LayoutParams(-1, Ui.dp(48), Gravity.TOP);
-            sl.leftMargin = sl.rightMargin = Ui.dp(20);
+            sl.leftMargin = sl.rightMargin = Ui.dp(P.EDGE);
             sl.topMargin = P.top + Ui.dp(P.TOP_GAP + 44 + 8);
             addView(snack, sl);
         }
@@ -1243,8 +1245,8 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         p.setGravity(Gravity.CENTER_VERTICAL);
         p.setBackground(Ui.box(0x33000000, 16, 0x1FFFFFFF, Math.max(1, Ui.dp(1))));
         p.setVisibility(GONE);
-        TextView minus = Ui.text(a, "−", 16, 0xFFF0F0F2, Ui.MEDIUM), plus = Ui.text(a, "+", 16, 0xFFF0F0F2, Ui.MEDIUM);
-        lyrOffText = Ui.text(a, "", 12, 0xCCFFFFFF, Ui.MEDIUM);
+        TextView minus = Ui.text(a, "−", P.T_LEAD, 0xFFF0F0F2, Ui.MEDIUM), plus = Ui.text(a, "+", P.T_LEAD, 0xFFF0F0F2, Ui.MEDIUM);
+        lyrOffText = Ui.text(a, "", P.T_CAPTION, 0xCCFFFFFF, Ui.MEDIUM);
         lyrOffText.setGravity(Gravity.CENTER);
         for (TextView t : new TextView[] {minus, plus}) t.setGravity(Gravity.CENTER);
         minus.setContentDescription("Liedtext später");
@@ -1255,14 +1257,14 @@ final class PhoneNowPlaying extends Screen implements AudioPlayer.Listener, Phon
         p.addView(minus, new LinearLayout.LayoutParams(Ui.dp(36), -1));
         p.addView(lyrOffText, new LinearLayout.LayoutParams(Ui.dp(64), -1));
         p.addView(plus, new LinearLayout.LayoutParams(Ui.dp(36), -1));
-        lyrReset = Ui.text(a, "0", 13, 0xFF000000, Ui.BOLD); // visible reset: only while an offset is set
+        lyrReset = Ui.text(a, "0", P.T_META, 0xFF000000, Ui.BOLD); // visible reset: only while an offset is set
         lyrReset.setGravity(Gravity.CENTER);
         lyrReset.setBackground(Ui.box(0xFFFFFFFF, 11, 0, 0));
         lyrReset.setContentDescription("Versatz zurücksetzen");
         lyrReset.setVisibility(GONE);
         tap(lyrReset, () -> shiftLyrics(-lyricOffsetMs));
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
-        rl.rightMargin = Ui.dp(6);
+        rl.rightMargin = Ui.dp(P.S1);
         p.addView(lyrReset, rl);
         return p;
     }

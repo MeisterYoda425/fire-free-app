@@ -61,6 +61,7 @@ final class Handoff {
             try {
                 List<PhoneRemote.Dev> devs = PhoneRemote.devices(jf);
                 MAIN.post(() -> {
+                    if (a.isDestroyed()) return;
                     if (devs.isEmpty()) { Toast.makeText(a, PhoneRemote.NO_TV, Toast.LENGTH_LONG).show(); return; }
                     if (devs.size() == 1) { send(a, jf, devs.get(0), itemId, posMs, pauseLocal); return; }
                     String[] names = new String[devs.size()];
