@@ -635,6 +635,11 @@ final class Jf {
     }
 
     /** What to say when login() failed. */
+    /** What went wrong with a request, in words: a slow server is not a missing one. */
+    static String netError(Exception e) {
+        return e instanceof java.net.SocketTimeoutException ? "Der Server antwortet gerade zu langsam." : String.valueOf(e.getMessage()).startsWith("HTTP ") ? "Der Server meldet einen Fehler." : "Keine Verbindung zum Server.";
+    }
+
     static String loginError(Exception e) { return "HTTP 401".equals(e.getMessage()) ? "Name oder Passwort stimmt nicht" : "Anmeldung nicht möglich, bitte später noch einmal"; }
 
     /** Quick Connect is switched off there (Initiate answers 401); anything else is a trouble with the connection. */
@@ -667,7 +672,13 @@ final class Jf {
         } else if (method.equals("POST")) {
             c.setFixedLengthStreamingMode(0);
         }
-        int code = c.getResponseCode();
+        int code;
+        try { code = c.getResponseCode(); }
+        catch (java.io.IOException e) {
+            if (android.util.Log.isLoggable("ffnet", android.util.Log.DEBUG))
+                android.util.Log.d("ffnet", method + " " + path.split("\\?")[0] + " failed after " + (android.os.SystemClock.elapsedRealtime() - asked) + " ms: " + e.getClass().getSimpleName());
+            throw e;
+        }
         long answered = android.os.SystemClock.elapsedRealtime();
         if (c.getDate() > 0) { serverSkew = c.getDate() - System.currentTimeMillis(); }
         if (code == 401 && srv.equals(base) && !path.startsWith("/QuickConnect") && !path.startsWith("/Users/Authenticate")) { // a wrong password says nothing about the session

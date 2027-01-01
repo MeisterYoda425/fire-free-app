@@ -502,14 +502,15 @@ final class PhoneMusic extends Screen {
         return row;
     }
 
-    private View drivePill() {
-        return tile("Fahrmodus", P.T_BODY, Ui.box(0xFF1C1C1E, P.R_CARD, 0, 0), a::openDrive);
-    }
-
-    private LinearLayout.LayoutParams driveLp() {
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, Ui.dp(P.CTA));
-        l.setMargins(Ui.dp(P.EDGE), Ui.dp(GAP), Ui.dp(P.EDGE), 0);
-        return l;
+    /** Quiz and driving mode, side by side under the tiles. */
+    private View pills() {
+        LinearLayout row = new LinearLayout(a);
+        row.setPadding(Ui.dp(P.EDGE), Ui.dp(GAP), Ui.dp(P.EDGE), 0);
+        row.addView(tile("Quiz", P.T_BODY, Ui.box(0xFF1C1C1E, P.R_CARD, 0, 0), () -> MusicExtras.quiz(a)), new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f));
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, Ui.dp(P.CTA), 1f);
+        l.leftMargin = Ui.dp(GAP);
+        row.addView(tile("Fahrmodus", P.T_BODY, Ui.box(0xFF1C1C1E, P.R_CARD, 0, 0), a::openDrive), l);
+        return row;
     }
 
     private View tile(String label, float size, android.graphics.drawable.Drawable bg, Runnable tap) {
@@ -528,7 +529,7 @@ final class PhoneMusic extends Screen {
         JSONObject hero = !recent.isEmpty() ? recent.get(0) : albums.isEmpty() ? null : albums.get(Math.abs(jf.deviceId.hashCode()) % albums.size());
         if (hero != null) recentBox.addView(heroCard(hero, !recent.isEmpty()), heroLp());
         boolean any = hero != null;
-        if (jf.connected() && !offline) { recentBox.addView(forYou()); recentBox.addView(drivePill(), driveLp()); any = true; }
+        if (jf.connected() && !offline) { recentBox.addView(forYou()); recentBox.addView(pills()); any = true; }
         any |= addRow("Zuletzt gehört", recent, 0);
         any |= addRow("Für dich", lists, 1);
         any |= freshRow();

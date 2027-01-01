@@ -118,7 +118,7 @@ final class PhoneTrackMenu {
             List<AudioPlayer.Track> out = new ArrayList<>();
             out.add(seed);
             try {
-                List<JSONObject> mix = new MusicApi(a.jf).list("/Items/" + seed.id() + "/InstantMix?userId=" + a.jf.user() + "&Limit=50&Fields=MediaSources,Genres" + MusicApi.ART);
+                List<JSONObject> mix = new MusicApi(a.jf).list("/Items/" + seed.id() + "/InstantMix?userId=" + a.jf.user() + "&Limit=50" + MusicApi.TRACKS);
                 java.util.Set<String> seen = new java.util.HashSet<>();
                 seen.add(seed.id());
                 for (JSONObject o : mix) if (seen.add(o.optString("Id"))) out.add(AudioPlayer.Track.of(o));

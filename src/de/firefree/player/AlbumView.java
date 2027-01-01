@@ -139,7 +139,7 @@ final class AlbumView extends FrameLayout {
         Ico pi = new Ico(a, Ico.PLAY, Dim.S2);
         pi.setColor(0xFF000000);
         play.addView(pi, new LinearLayout.LayoutParams(Ui.dp(Dim.S2), Ui.dp(Dim.S2)));
-        TextView pt = Ui.text(a, "Abspielen", Dim.T_BODY, 0xFF000000, Ui.BOLD);
+        TextView pt = playText = Ui.text(a, "Abspielen", Dim.T_BODY, 0xFF000000, Ui.BOLD);
         LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(-2, -2);
         ptl.leftMargin = Ui.dp(Dim.S1);
         play.addView(pt, ptl);
@@ -212,7 +212,7 @@ final class AlbumView extends FrameLayout {
     }
 
     private void loadCover(Jf.Item it) {
-        if (kind == MIX) { cover.setBackground(PhoneAlbum.mixTile(item.optInt("Mix"), Ui.dp(Dim.R_PANEL))); return; }
+        if (kind == MIX) { cover.setForeground( /* over its grey placeholder */ PhoneAlbum.mixTile(item.optInt("Mix"), Ui.dp(Dim.R_PANEL))); return; }
         if (kind >= PLAYLIST && it.primaryTag == null) { // no own picture: the first track's album cover (set when the tracks are there)
             return;
         }
@@ -271,6 +271,9 @@ final class AlbumView extends FrameLayout {
     }
 
     // ------------------------------------------------------------------ data
+    private TextView playText;
+    private boolean failed; // nothing came: the play button asks again
+
     private void load() {
         final String id = item.optString("Id");
         io.execute(() -> {
@@ -283,7 +286,7 @@ final class AlbumView extends FrameLayout {
                     ui.post(() -> { if (!destroyed) facts(details = d); });
                 } catch (Exception ignored) {} // the page works without it
             } catch (Exception e) {
-                ui.post(() -> { if (!destroyed) { msg.setText("Keine Verbindung zum Server."); } });
+                ui.post(() -> { if (!destroyed) { failed = true; msg.setText(Jf.netError(e)); playText.setText("Erneut versuchen"); } });
             }
         });
     }
@@ -495,6 +498,7 @@ final class AlbumView extends FrameLayout {
     void playWhenLoaded() { autoLists = ap.lists; }
 
     private void playAll(boolean shuffle) {
+        if (failed) { failed = false; playText.setText("Abspielen"); msg.setText("Lädt …"); load(); return; }
         if (tracks.isEmpty()) return;
         if (listId() != null) ap.playFrom(listId(), new ArrayList<>(tracks), -1, s -> say(act, s));
         else ap.playList(new ArrayList<>(tracks), shuffle ? -1 : 0, shuffle);
@@ -628,7 +632,7 @@ final class AlbumView extends FrameLayout {
             try {
                 java.util.Set<String> seen = new java.util.HashSet<>();
                 seen.add(seed.id());
-                for (JSONObject o : new MusicApi(jf).list("/Items/" + seed.id() + "/InstantMix?userId=" + jf.user() + "&Limit=50&Fields=MediaSources,Genres" + MusicApi.ART))
+                for (JSONObject o : new MusicApi(jf).list("/Items/" + seed.id() + "/InstantMix?userId=" + jf.user() + "&Limit=50" + MusicApi.TRACKS))
                     if (seen.add(o.optString("Id"))) out.add(AudioPlayer.Track.of(o));
             } catch (Exception ignored) {}
             act.runOnUiThread(() -> { if (out.size() < 2) say(act, "Für diesen Titel gibt es kein Radio."); else if (!act.isDestroyed()) ap.playList(out, 0, false); });

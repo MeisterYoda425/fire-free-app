@@ -17,6 +17,12 @@ final class MusicExtras {
 
     static JSONObject djItem() { return item(DJ_ID, "DJ", "Spielt und erzählt"); }
 
+    static final String QUIZ_ID = "quiz";
+
+    static JSONObject quizItem() { return item(QUIZ_ID, "Quiz", "1 bis 4 Spieler"); }
+
+    static void quiz(Activity a) { if (a instanceof MainActivity) ((MainActivity) a).openQuiz(); else ((PhoneActivity) a).openQuiz(); }
+
     static JSONObject newRuleItem() { return item(NEW_RULE_ID, "Auto-Playlist", "Nach deinen Regeln"); }
 
     private static JSONObject item(String id, String name, String sub) {

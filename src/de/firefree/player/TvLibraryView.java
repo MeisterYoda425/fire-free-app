@@ -36,7 +36,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
     private static final String NEW_ID = "newplaylist";
 
     static Dpad.Cell tile(Context c, JSONObject it, int size) {
-        boolean mix = it.has("Mix"), dj = MusicExtras.DJ_ID.equals(it.optString("Id")), rule = MusicExtras.NEW_RULE_ID.equals(it.optString("Id"));
+        boolean mix = it.has("Mix"), quiz = MusicExtras.QUIZ_ID.equals(it.optString("Id")), dj = quiz || MusicExtras.DJ_ID.equals(it.optString("Id")), rule = MusicExtras.NEW_RULE_ID.equals(it.optString("Id"));
         boolean add = NEW_ID.equals(it.optString("Id")) || rule;
         LinearLayout wrap = new LinearLayout(c);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -51,7 +51,7 @@ final class TvLibraryView extends Screen implements AudioPlayer.Listener, AlbumV
             t.setPadding(Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H), Ui.dp(Dim.S1H));
             f.addView(t, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.START));
         } else if (dj) {
-            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFF00C2A8, 0xFF7B2FF7});
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, quiz ? new int[] {0xFFFF9F1C, 0xFFE5383B} : new int[] {0xFF00C2A8, 0xFF7B2FF7});
             g.setCornerRadius(r);
             f.setBackground(g);
             TextView t = Ui.text(c, name, 56, 0xFFFFFFFF, Ui.BOLD);

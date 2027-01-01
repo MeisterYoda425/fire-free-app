@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.firefree.player"
-    android:versionCode="25"
-    android:versionName="0.6.0">
+    android:versionCode="26"
+    android:versionName="0.6.1">
 
     <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="28" />
     <!-- INTERNET + cleartext: only used to talk to your own Jellyfin server (often plain http on the local network) -->

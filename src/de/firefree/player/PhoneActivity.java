@@ -242,7 +242,7 @@ public final class PhoneActivity extends Activity implements Nav {
         }
     }
 
-    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear || s instanceof DjView || s instanceof PhoneDrive; }
+    private static boolean full(Screen s) { return s instanceof PhoneNowPlaying || s instanceof PhoneRemote || s instanceof PhoneBookPlayer || s instanceof PhoneYear || s instanceof DjView || s instanceof PhoneDrive || s instanceof QuizView; }
 
     @Override public void goTab(int i) {
         fly.finish();
@@ -299,6 +299,10 @@ public final class PhoneActivity extends Activity implements Nav {
         else host.removeView(s);
         if (now != null) { now.setVisibility(View.VISIBLE); if (resumed && res) now.resume(); }
         if (full(s)) chrome(!full(now));
+    }
+
+    void openQuiz() {
+        if (!(current() instanceof QuizView)) push(new QuizView(this, jf));
     }
 
     void openDrive() {

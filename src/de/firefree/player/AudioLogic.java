@@ -421,11 +421,18 @@ final class AudioLogic {
         return badges.isEmpty() ? "" : badges.get(0);
     }
 
+    /** The container alone does not say what is inside, and nothing else is known. */
+    static boolean unsure(String container, String codec) {
+        String k = container == null ? "" : container.toLowerCase(java.util.Locale.ROOT);
+        return (codec == null || codec.isEmpty()) && (k.contains("mp4") || k.contains("m4a") || k.contains("m4b") || k.contains("mka") || k.contains("matroska"));
+    }
+
     /** Short quality badge of the mini player and the cover page: "FLAC 24/96", "MP3 320", "AAC 256" (empty when nothing is known). */
     static String badge(String codec, int bits, int hz, int kbps) {
         if (codec == null || codec.isEmpty()) return "";
         String c = codec.toUpperCase(java.util.Locale.ROOT);
         if (c.equals("VORBIS")) c = "OGG";
+        if (c.contains(",")) c = c.contains("M4A") ? "M4A" : ""; // "mov,mp4,m4a,…": a list of containers
         boolean lossless = c.equals("FLAC") || c.equals("ALAC") || c.startsWith("PCM") || c.equals("WAV") || c.equals("DSD");
         if (lossless && bits > 0 && hz > 0) {
             String k = hz % 1000 == 0 ? String.valueOf(hz / 1000) : String.format(java.util.Locale.ROOT, "%.1f", hz / 1000f);
@@ -925,6 +932,8 @@ final class AudioLogic {
         assert albumLine(2003, 13, 36 * 60_000L).equals("2003 · 13 Titel · 36 Min.") && albumLine(0, 0, 0).isEmpty();
         assert badge("flac", 24, 96000, 0).equals("FLAC 24/96") && badge("flac", 16, 44100, 0).equals("FLAC 16/44.1");
         assert badge("mp3", 0, 0, 320).equals("MP3 320") && badge("", 0, 0, 0).isEmpty();
+        assert badge("mov,mp4,m4a,3gp", 0, 0, 0).equals("M4A") && badge("eac3", 0, 0, 768).equals("EAC3 768");
+        assert unsure("mov,mp4,m4a,3gp,3g2,mj2", null) && unsure("mka", "") && !unsure("mov,mp4,m4a", "eac3") && !unsure("flac", null) && !unsure(null, null);
         assert kbits(2_304_000).equals("2.304 kbit/s") && kbits(320_000).equals("320 kbit/s");
         assert letter("Äpfel") == 'A' && letter("zebra") == 'Z' && letter("1989") == '#' && letter("") == '#';
         // audiobook record

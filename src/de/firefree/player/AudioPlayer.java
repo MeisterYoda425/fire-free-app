@@ -158,7 +158,12 @@ final class AudioPlayer {
         boolean isBook() { return bookId != null; }
 
         /** Short quality text: "FLAC 24/96", "MP3 320". */
-        String badge() { return transcoded ? "Transkodiert" : AudioLogic.badge(codec, bits, hz, (int) Math.round(bitrate / 1000.0)); }
+        String badge() { return transcoded ? "Transkodiert" : AudioLogic.badge(codec == null || codec.isEmpty() ? container : codec, bits, hz, (int) Math.round(bitrate / 1000.0)); }
+
+        boolean asked; // the server was asked for the codec once
+
+        /** A box that can hold anything (M4A: AAC, ALAC, E-AC-3) from a list, which carries no codec: {@link AudioPlayer#learn}. */
+        boolean unsure() { return !isExternal() && AudioLogic.unsure(container, codec); }
 
         /** Can Android's MediaPlayer play this as it is? Unknown containers go to the server for conversion. */
         boolean directOk() {
@@ -903,7 +908,7 @@ final class AudioPlayer {
             for (String id : seeds) {
                 List<Track> l = new ArrayList<>();
                 try {
-                    JSONArray a = new JSONObject(jf.http("GET", "/Items/" + id + "/InstantMix?userId=" + jf.user() + "&Limit=60&Fields=MediaSources", null)).optJSONArray("Items");
+                    JSONArray a = new JSONObject(jf.http("GET", "/Items/" + id + "/InstantMix?userId=" + jf.user() + "&Limit=60" + MusicApi.TRACKS, null)).optJSONArray("Items");
                     for (int i = 0; a != null && i < a.length(); i++) { Track t = Track.of(a.getJSONObject(i)); if (have.add(t.id())) l.add(t); }
                 } catch (Exception ignored) {}
                 java.util.Collections.shuffle(l);
@@ -1201,6 +1206,16 @@ final class AudioPlayer {
         capKbps = t.isExternal() || DataCache.Droid.unmetered(app) ? 0 : Math.max(0, prefInt(CELL_KBPS, 0)); // mobile data: smaller stream
         baseMs = startMs > 0 && viaServer(t) ? startMs : 0; // transcoded: the URL carries the start, no seek afterwards
         want = play;
+        if (t.unsure() && !t.transcoded && local(t) == null) {
+            if (!t.asked) {
+                learn(t, () -> { if (q.current() == t && mp == null) loadCurrent(pendingStart, want); });
+                AudioService.sync(app, this);
+                fire(STATE);
+                return;
+            }
+            t.transcoded = true; // no answer: the server converts it, and that stays so when the codec turns up while it plays
+            baseMs = startMs;
+        }
         if (play && !focus()) want = false;
         if (t.isExternal()) { loadExternal(t, startMs); return; }
         try {
@@ -1395,6 +1410,22 @@ final class AudioPlayer {
         fire(STATE);
     }
 
+    /** Asks once for the codec of a track; `then` runs on the main thread, also without an answer. */
+    private void learn(Track t, Runnable then) {
+        t.asked = true;
+        Thread th = new Thread(() -> {
+            JSONArray ms = null;
+            try { ms = new MusicApi(jf).detail(t.id()).optJSONArray("MediaSources"); } catch (Exception ignored) {}
+            final JSONArray got = ms;
+            main.post(() -> {
+                if (got != null && t.raw != null) try { t.raw.put("MediaSources", got); t.fill(t.raw); } catch (Exception ignored) {}
+                then.run();
+            });
+        }, "ff-codec");
+        th.setDaemon(true);
+        th.start();
+    }
+
     private void maybePrepareNext() {
         if (nextMp != null || fadeMp != null || mp == null || !prepared || !want || sleepEnd) return; // during a crossfade: after it
         if (q.repeat == AudioLogic.REPEAT_ONE) return; // the player loops by itself
@@ -1405,6 +1436,10 @@ final class AudioPlayer {
         if (t.isExternal() || q.current().isExternal()) return; // no gapless / crossfade into or out of radio and podcasts
         int cf = crossfadeSec(q.current(), t);
         if (cf == 0 && !prefBool(PhoneSettings.GAPLESS, true)) return; // "Lückenlos" off: the next track loads when this one has ended
+        if (t.unsure() && !t.transcoded && local(t) == null) {
+            if (!t.asked) { learn(t, this::maybePrepareNext); return; }
+            t.transcoded = true;
+        }
         try {
             nextMp = newPlayer(t, t.isBook(), 0);
             gNext = gainOf(t);
@@ -1708,7 +1743,7 @@ final class AudioPlayer {
         io.execute(() -> {
             List<Track> add = new ArrayList<>();
             try {
-                JSONArray a = new JSONObject(jf.http("GET", "/Items/" + id + "/InstantMix?userId=" + jf.user() + "&Limit=30&Fields=MediaSources", null)).optJSONArray("Items");
+                JSONArray a = new JSONObject(jf.http("GET", "/Items/" + id + "/InstantMix?userId=" + jf.user() + "&Limit=30" + MusicApi.TRACKS, null)).optJSONArray("Items");
                 for (int i = 0; a != null && i < a.length(); i++) {
                     JSONObject o = a.optJSONObject(i);
                     if (o != null && !id.equals(o.optString("Id"))) add.add(Track.of(o));
@@ -1791,6 +1826,7 @@ final class AudioPlayer {
     private void setVol(float v) {
         // v = duck level, fade = the sleep timer's fade-out, rampIn/rampOut = the crossfade. Only the MediaPlayers' own volume, never the system volume.
         float f = v * fade * alarmRamp * speech;
+        if (android.util.Log.isLoggable("ffleise", android.util.Log.DEBUG)) f *= .03f; // tests on the TV, whose HDMI volume is fixed: "setprop log.tag.ffleise DEBUG"
         try {
             if (mp != null) mp.setVolume(f * rampIn * gMp, f * rampIn * gMp);
             if (fadeMp != null) fadeMp.setVolume(f * rampOut * gFade, f * rampOut * gFade);

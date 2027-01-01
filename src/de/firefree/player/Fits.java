@@ -79,9 +79,7 @@ final class Fits {
         List<JSONObject> pool = new ArrayList<>();
         if (!artists.isEmpty()) pool.addAll(Taste.songs(api, jf, any("Artists", artists)));
         if (!genres.isEmpty()) pool.addAll(Taste.songs(api, jf, any("Genres", genres)));
-        Map<String, JSONObject> by = new HashMap<>();
-        for (JSONObject o : pool) by.put(o.optString("Id"), o);
-        for (String id : FitLogic.fitting(own, songs(pool), kin, id -> Taste.skip(jf, id), SHOW, new Random())) out.add(AudioPlayer.Track.of(by.get(id)));
+        for (JSONObject o : Taste.byIds(api, jf, FitLogic.fitting(own, songs(pool), kin, id -> Taste.skip(jf, id), SHOW, new Random()))) out.add(AudioPlayer.Track.of(o));
         return out;
     }
 

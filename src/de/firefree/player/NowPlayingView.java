@@ -449,6 +449,7 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     }
 
     void focusDefault() { playBtn.requestFocus(); }
+    @Override void restoreFocus() { if (act.getCurrentFocus() == null || !act.getCurrentFocus().isShown()) focusDefault(); }
 
     @Override public void changed(int what) {
         if (destroyed) return;
@@ -741,9 +742,9 @@ final class NowPlayingView extends Screen implements AudioPlayer.Listener {
     private void paintTabs() {
         for (int i = 0; i < tabs.size(); i++) {
             TextView t = (TextView) tabs.get(i);
-            boolean on = i == tab;
-            t.setBackground(on ? Ui.box(0x1FFFFFFF, Dim.CTRL / 2f, 0, 0) : t.isFocused() && Focus.kb ? Ui.box(0x14FFFFFF, Dim.CTRL / 2f, 0, 0) : null);
-            t.setTextColor(on ? 0xFFFFFFFF : 0xFFA4A4AE);
+            boolean on = i == tab, f = t.isFocused() && Focus.kb; // the focused one is white, as in the header
+            t.setBackground(f ? Ui.box(0xFFFFFFFF, Dim.CTRL / 2f, 0, 0) : on ? Ui.box(0x1FFFFFFF, Dim.CTRL / 2f, 0, 0) : null);
+            t.setTextColor(f ? 0xFF000000 : on ? 0xFFFFFFFF : 0xFFA4A4AE);
         }
     }
 

@@ -775,6 +775,10 @@ final class MusicView extends Screen implements AudioPlayer.Listener, AlbumView.
         Press.click(djCell.foc, Focus.SCALE, .94f, () -> MusicExtras.dj(act));
         djCell.wrap.setTag(djCell.foc);
         fr.items.addView(djCell.wrap, cardLp(fr));
+        Dpad.Cell quizCell = TvLibraryView.tile(act, MusicExtras.quizItem(), Dim.SQUARE);
+        Press.click(quizCell.foc, Focus.SCALE, .94f, () -> MusicExtras.quiz(act));
+        quizCell.wrap.setTag(quizCell.foc);
+        fr.items.addView(quizCell.wrap, cardLp(fr));
         addTile(fr, PhoneAlbum.mixItem(PhoneAlbum.WEEK));
         addTile(fr, PhoneAlbum.mixItem(PhoneAlbum.DAY));
         addTile(fr, PhoneAlbum.likedItem()); // pinned first, like the phone's library

@@ -356,7 +356,12 @@ final class PhoneAlbum extends Screen implements AudioPlayer.Listener {
                     List<JSONObject> t = MusicApi.items(o.optJSONArray("t"));
                     ui.post(() -> { if (!destroyed) show(t, new ArrayList<>()); });
                 } catch (Exception e) {
-                    ui.post(() -> { if (!destroyed) { msg.setText("Keine Verbindung zum Server."); msg.setVisibility(VISIBLE); } });
+                    ui.post(() -> {
+                        if (destroyed) return;
+                        msg.setText(Jf.netError(e) + " Erneut versuchen");
+                        msg.setVisibility(VISIBLE);
+                        PhoneRows.tap(msg, () -> { msg.setOnClickListener(null); msg.setText("Lädt …"); load(); }, null);
+                    });
                 }
             });
             return;

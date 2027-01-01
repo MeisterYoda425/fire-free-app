@@ -68,7 +68,7 @@ final class Taste {
     // ------------------------------------------------------------------ library queries (blocking)
 
     /** From every music library: songs that exist only for the playlists count too (musicScope() is for the album lists). */
-    static List<JSONObject> songs(MusicApi api, Jf jf, String query) throws Exception {
+    static List<JSONObject> songs(MusicApi api, Jf jf, String query) throws Exception { // to choose from, without MediaSources: those cost the server most of its time; full() fetches them for the chosen few
         return once(api.list("/Items?userId=" + jf.user() + "&IncludeItemTypes=Audio&Recursive=true" + query + MusicApi.TRACKS));
     }
 
@@ -83,10 +83,17 @@ final class Taste {
     static List<JSONObject> byIds(MusicApi api, Jf jf, List<String> ids) throws Exception {
         Map<String, JSONObject> got = new HashMap<>();
         for (int i = 0; i < ids.size(); i += 80)
-            for (JSONObject o : api.list("/Items?userId=" + jf.user() + "&Ids=" + String.join(",", ids.subList(i, Math.min(ids.size(), i + 80))) + MusicApi.TRACKS)) got.put(o.optString("Id"), o);
+            for (JSONObject o : api.list("/Items?userId=" + jf.user() + "&Ids=" + String.join(",", ids.subList(i, Math.min(ids.size(), i + 80))) + MusicApi.DETAILS)) got.put(o.optString("Id"), o);
         List<JSONObject> r = new ArrayList<>();
         for (String id : ids) if (got.containsKey(id)) r.add(got.get(id));
         return r;
+    }
+
+    /** The chosen songs with everything the player shows (quality, size). */
+    static List<JSONObject> full(MusicApi api, Jf jf, List<JSONObject> l) throws Exception {
+        List<String> ids = new ArrayList<>();
+        for (JSONObject o : l) ids.add(o.optString("Id"));
+        return byIds(api, jf, ids);
     }
 
     static String artist(JSONObject o) {
@@ -140,7 +147,7 @@ final class Taste {
         StringBuilder ids = new StringBuilder();
         for (JSONObject o : out) ids.append(ids.length() == 0 ? "" : ",").append(o.optString("Id"));
         if (ids.length() > 0) jf.prefs.edit().putString(key, stamp + "|" + ids).apply();
-        return out;
+        return full(api, jf, out);
     }
 
     /** Songs the user hardly knows (played once at most) by artists and genres they like. */

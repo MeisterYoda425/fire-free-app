@@ -249,7 +249,13 @@ final class Header extends FrameLayout {
     @Override public void onVisibilityAggregated(boolean v) { super.onVisibilityAggregated(v); if (v) syncNp(); }
 
     /** Focus on tab i. */
-    void focusTab(int i) { if (i >= 0 && i < tabs.size()) tabs.get(i).requestFocus(); }
+    void focusTab(int i) {
+        if (i < 0 || i >= tabs.size()) return;
+        h.removeCallbacksAndMessages(null);
+        pendingWas = -1;
+        setActive(i); // a kept page still had the tab the user left it by
+        tabs.get(i).requestFocus();
+    }
 
     /** Index in `focusables` of the tab `i`. */
     int tabView(int i) { return i < 0 || i >= tabs.size() ? focusables.indexOf(tabs.get(0)) : focusables.indexOf(tabs.get(i)); }

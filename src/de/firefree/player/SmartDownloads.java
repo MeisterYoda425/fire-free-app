@@ -222,6 +222,7 @@ final class SmartDownloads {
         MusicApi api = new MusicApi(jf);
         List<org.json.JSONObject> often = Taste.songs(api, jf, "&Filters=IsPlayed&SortBy=PlayCount&SortOrder=Descending&Limit=200");
         often.removeIf(o -> o.optJSONObject("UserData") == null || o.optJSONObject("UserData").optInt("PlayCount") < 3);
+        often = Taste.full(api, jf, often); // with the file size
         java.util.Map<String, Integer> albums = new java.util.LinkedHashMap<>();
         for (org.json.JSONObject o : often) if (!o.optString("AlbumId").isEmpty()) albums.merge(o.optString("AlbumId"), 1, Integer::sum);
         List<org.json.JSONObject> wanted = new ArrayList<>(often);

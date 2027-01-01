@@ -39,6 +39,7 @@ public final class MainActivity extends Activity implements Nav {
 
     /** The launcher opens a page: everything above the start page steps aside first. */
     private void visit(Runnable open) {
+        Focus.kb = true; // the press came from the remote, in the launcher
         endVisit();
         HomeView home = (HomeView) stack.get(0);
         asideTab = home.tab();
@@ -356,6 +357,13 @@ public final class MainActivity extends Activity implements Nav {
     @Override
     public void back() { onBackPressed(); }
 
+    void openQuiz() {
+        if (top() instanceof QuizView) return;
+        final QuizView v = new QuizView(this, jf);
+        push(v);
+        v.firstFocus();
+    }
+
     /** The DJ's page; starts him when he is not at work yet. */
     void openDj() {
         Dj dj = Dj.of(this, jf);
@@ -371,7 +379,7 @@ public final class MainActivity extends Activity implements Nav {
     private void said(String text) {
         if (!resumed || login != null || top() == null || TvKeyboard.put(text)) return; // an open keyboard takes them, a PIN field nothing
         Screen t = top();
-        NowPlayingView np = t instanceof MusicView ? ((MusicView) t).playing() : null;
+        NowPlayingView np = t instanceof MusicView ? ((MusicView) t).playing() : t instanceof NowPlayingView ? (NowPlayingView) t : null;
         boolean dj = t instanceof DjView;
         VoiceLogic.Where where = dj || np != null || t instanceof BookPlayerView ? VoiceLogic.Where.MUSIK : VoiceLogic.Where.SEITE;
         VoiceLogic.Cmd c = VoiceLogic.parse(text, where);
@@ -440,11 +448,34 @@ public final class MainActivity extends Activity implements Nav {
             return;
         }
         closeOverlay();
+        final Screen t = top();
+        if (t instanceof NowPlayingView) return;
+        if (!(t instanceof HomeView || t instanceof MusicView || t == tabScreen)) { playingOver(); return; } // goTab would throw this page away
         final int from = top() instanceof HomeView ? ((HomeView) top()).tab() : tabScreen != null && tabScreen == top() ? tabScreenTab : 3;
         goTab(3);
         Screen s = tabCache.get(3);
         if (s instanceof MusicView) s.post(() -> ((MusicView) s).openNowPlaying(from == 3 ? null : () -> { goTab(from); if (top() != null) top().restoreFocus(); }));
     }
+
+    /** "Läuft gerade" on top of a deeper page (artist, album, title, search): Back returns to exactly that page. */
+    private void playingOver() {
+        AudioPlayer ap = AudioPlayer.get(this, jf);
+        NowPlayingView np = new NowPlayingView(this, jf, ap, new MusicApi(jf), this::leavePlaying);
+        np.beforeNav = this::leavePlaying;
+        np.host = new AlbumView.Host() {
+            @Override public Nav nav() { return MainActivity.this; }
+            @Override public int tab() { return 3; }
+            @Override public AudioPlayer ap() { return ap; }
+            @Override public void closeDetail() { leavePlaying(); }
+            @Override public void openAlbum(org.json.JSONObject al) { openMusic(AlbumView.ALBUM, al); }
+            @Override public void openArtist(org.json.JSONObject ar) { openMusic(AlbumView.ARTIST, ar); }
+        };
+        np.setBackgroundColor(Ui.BG);
+        push(np);
+        np.focusDefault();
+    }
+
+    private void leavePlaying() { if (top() instanceof NowPlayingView) pop(); }
 
     @Override
     public void goTab(int tab) {
@@ -487,8 +518,14 @@ public final class MainActivity extends Activity implements Nav {
     }
 
     /** Puts the focus on the header tab `tab` of a screen (its bar), so the arrow keys carry on along the bar. */
-    private void focusTab(android.view.ViewGroup v, int tab) {
-        for (int i = v.getChildCount() - 1; i >= 0; i--) if (v.getChildAt(i) instanceof Header) { ((Header) v.getChildAt(i)).focusTab(tab); return; }
+    private static boolean focusTab(android.view.ViewGroup v, int tab) {
+        for (int i = v.getChildCount() - 1; i >= 0; i--) {
+            View c = v.getChildAt(i);
+            if (c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof Header) { ((Header) c).focusTab(tab); return true; }
+            if (v instanceof Screen && c instanceof android.view.ViewGroup && focusTab((android.view.ViewGroup) c, tab)) return true; // Musik: one level down, with its sub tabs
+        }
+        return false;
     }
 
     @Override
@@ -615,6 +652,7 @@ public final class MainActivity extends Activity implements Nav {
     private void menuKey() {
         if (overlay != null) { closeOverlay(); return; }
         Screen t = top();
+        if (t instanceof NowPlayingView) { leavePlaying(); return; }
         if (t instanceof MusicView && hasNowPlaying(t)) { t.handleKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)); return; } // BACK closes "Läuft gerade"
         if (t != null && t.menuOnFocus()) return; // a focused card's menu wins over the music player
         AudioPlayer ap = AudioPlayer.peek();
@@ -632,7 +670,7 @@ public final class MainActivity extends Activity implements Nav {
     private boolean channelKey(KeyEvent e) {
         boolean up = e.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_UP;
         AudioPlayer ap = AudioPlayer.peek();
-        if (ap != null && ap.hasTrack() && (ap.playing() || top() instanceof MusicView || top() instanceof DjView)) {
+        if (ap != null && ap.hasTrack() && (ap.playing() || top() instanceof MusicView || top() instanceof NowPlayingView || top() instanceof DjView)) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { if (up) ap.next(); else ap.prev(); }
             return true;
         }
@@ -653,7 +691,7 @@ public final class MainActivity extends Activity implements Nav {
         if (k != KeyEvent.KEYCODE_MEDIA_PLAY && k != KeyEvent.KEYCODE_MEDIA_PAUSE && k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                 && k != KeyEvent.KEYCODE_MEDIA_NEXT && k != KeyEvent.KEYCODE_MEDIA_PREVIOUS) return false;
         AudioPlayer ap = AudioPlayer.peek();
-        if (ap == null || !ap.hasTrack() || top() instanceof MusicView) return false; // the music page handles its own keys
+        if (ap == null || !ap.hasTrack() || top() instanceof MusicView || top() instanceof NowPlayingView) return false; // the music page handles its own keys
         if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
         if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { if (e.getRepeatCount() == 0) ap.toggle(); }
         else if (k == KeyEvent.KEYCODE_MEDIA_PLAY) ap.play();
@@ -691,6 +729,7 @@ public final class MainActivity extends Activity implements Nav {
     public boolean dispatchKeyEvent(KeyEvent e) {
         keyAt = android.os.SystemClock.uptimeMillis();
         if (e.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_UP || e.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_DOWN) return channelKey(e);
+        if (top() instanceof QuizView && top().handleKey(e)) return true; // no media key starts music under the quiz
         if (RadioPlayer.handleKey(e)) return true; // play/pause/stop go to the radio while a station is loaded, on every page
         int k = e.getKeyCode();
         boolean dpad = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;

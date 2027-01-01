@@ -15,7 +15,10 @@ import org.json.JSONObject;
 /** Jellyfin queries of the music and audiobook screens. Every method blocks: call them off the main thread. */
 final class MusicApi {
     static final String ART = "&EnableImageTypes=Primary&ImageTypeLimit=1";
-    static final String TRACKS = "&Fields=MediaSources,Genres" + ART;
+    /** Lists of any length. Without MediaSources: those cost the server about 17 ms per song (856 songs: 17 s instead of 3), past our timeout. */
+    static final String TRACKS = "&Fields=Genres" + ART;
+    /** A few songs with codec, bit rate and size: an album, the songs already chosen. */
+    static final String DETAILS = "&Fields=MediaSources,Genres" + ART;
 
     final Jf jf;
 
@@ -179,7 +182,7 @@ final class MusicApi {
 
     // ---- tracks
     List<JSONObject> albumTracks(String albumId) throws Exception {
-        return list("/Items?" + u() + "&ParentId=" + albumId + "&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName" + TRACKS);
+        return list("/Items?" + u() + "&ParentId=" + albumId + "&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName" + DETAILS);
     }
 
     /** Spotify's "Liked Songs": the favourite tracks, newest first. */
@@ -205,7 +208,7 @@ final class MusicApi {
     }
 
     List<JSONObject> playlistTracks(String id) throws Exception {
-        return list("/Playlists/" + id + "/Items?" + u() + "&Fields=MediaSources,Genres");
+        return list("/Playlists/" + id + "/Items?" + u() + TRACKS);
     }
 
     List<JSONObject> artistAlbums(String artistId) throws Exception {
